@@ -26,7 +26,7 @@ Primi due ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta vertica
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | ready-for-agent | 02, 03, 08     |
-| 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | in corso (30/11): script fatto; workflow e runbook aperti | 02             |
+| 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | in corso (30/11): script, workflow e runbook fatti; aperti decifratura, run da `main`, test di ripristino | 02             |
 
 Promemoria umani legati al 04: test di ripristino (slittato oltre il 29/11, serve il runbook del ticket 04 di `backup-r2`) (`docs/ripristino.md`, ADR 0011); run manuale del backup il 2/12 sera, dopo l'ultimo deploy di funzionalità.
 
