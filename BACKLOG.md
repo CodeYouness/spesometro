@@ -21,14 +21,14 @@ Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi
 
 ## S2
 
-Primi due ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 22/11.
+Primi due ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | ready-for-agent | 02, 03, 08     |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
-Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 2/12 sera, dopo l'ultimo deploy di funzionalità.
+Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
 
 ## Facoltativi
 
