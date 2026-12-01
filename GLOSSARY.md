@@ -150,6 +150,23 @@ _Avoid_: anonimizzazione (lo scontrino resta dell'utente), taglio automatico (no
 Sostituzione, nel testo estratto da uno scontrino, dei dati personali riconoscibili (numero di carta mascherato, codice fiscale, codice fidelity) con un segnaposto che ne dice solo il tipo; avviene prima che il dato venga salvato o tracciato.
 _Avoid_: censura, mascheramento, oscuramento dell'immagine (la redazione agisce sul testo, non sulla foto)
 
+### Estrazione
+
+**`Provider`**:
+Servizio esterno che esegue un modello su immagini e restituisce un JSON conforme a uno schema; non sa nulla di scontrini o volantini.
+_Avoid_: modello (il provider ne offre più d'uno), client
+
+**Fetta**:
+Porzione verticale di uno scontrino troppo lungo per stare in una sola immagine; le fette si sovrappongono e vanno al `Provider` insieme, in ordine, come un unico scontrino.
+_Avoid_: pagina (è del volantino), ritaglio (è quello facoltativo dell'utente)
+
+**Discrepanza**:
+Differenza tra la somma delle righe di uno scontrino, tolti gli sconti, e il totale stampato; zero se lo scontrino torna al centesimo. Una discrepanza fa ripetere l'estrazione una sola volta; se resta, lo scontrino arriva alla conferma dell'utente con la discrepanza dichiarata.
+_Avoid_: errore di somma, tolleranza (non c'è)
+
+**Versione del prompt**:
+Etichetta che identifica istruzioni e parametri con cui è stata fatta un'estrazione; cambia a ogni loro modifica e accompagna l'`estrazione_grezza`.
+
 ### Valutazione
 
 **Golden set**:
