@@ -16,8 +16,8 @@ Procedura per riportare lo schema `public` da un backup su Cloudflare R2 a un da
 
 - **Chiave privata `age`** (`AGE-SECRET-KEY-1…`): nel password manager, più una copia offline. Non sta né su GitHub né su Railway né nel repo.
 - Le variabili `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` e `R2_ENDPOINT` del `.env` locale.
-- Strumenti: AWS CLI, `age`, `psql` (su macOS: `brew install awscli age libpq`; `psql` sta in `/opt/homebrew/opt/libpq/bin/`).
-- Un progetto Supabase **nuovo e vuoto** (Free, regione Central EU – Frankfurt). Dal pannello copia la stringa del **session pooler, porta 5432** (ADR 0001), con la password percent-encoded.
+- Strumenti: AWS CLI, `age`, `psql` (su macOS: `brew install awscli age libpq`; `psql` sta in `/opt/homebrew/opt/libpq/bin/`). Senza `psql` locale va bene anche quello dell'immagine Docker `public.ecr.aws/supabase/postgres`, passando la stringa con `-e RESTORE_DATABASE_URL` e montando la cartella dei file.
+- Un progetto Supabase **nuovo e vuoto** (Free, regione Central EU – Frankfurt). Dal pannello copia la stringa del **session pooler, porta 5432** (ADR 0001), con la password percent-encoded. Il prefisso dell'host (`aws-0`, `aws-1`…) cambia da progetto a progetto: va copiato, non dedotto da quello della produzione. Il progetto appena creato può impiegare qualche minuto prima di accettare connessioni (`tenant/user … not found`).
 
 Tutti i comandi partono dalla root del repo; i file in chiaro stanno in una cartella a parte, fuori dal repo.
 
