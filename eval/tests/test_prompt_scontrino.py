@@ -1,4 +1,4 @@
-"""Il prompt `scontrino-v1` ha una frase per ogni regola numerata degli scontrini della guida."""
+"""Il prompt `scontrino-v2` ha una frase per ogni regola numerata degli scontrini della guida."""
 
 import re
 from pathlib import Path

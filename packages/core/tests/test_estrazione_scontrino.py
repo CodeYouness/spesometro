@@ -55,7 +55,9 @@ async def test_estrazione_riuscita_al_primo_tentativo() -> None:
 
 async def test_la_discrepanza_dell_esito_e_quella_calcolata_dalla_funzione_esistente() -> None:
     sbagliato = {**SCONTRINO, "totale": "4.00"}
-    esito = await estrai_scontrino(ProviderFinto([risposta_finta(sbagliato)]), _foto())
+    # La discrepanza fa scattare il retry (ticket 03): la seconda risposta ripete lo stesso errore.
+    provider = ProviderFinto([risposta_finta(sbagliato), risposta_finta(sbagliato)])
+    esito = await estrai_scontrino(provider, _foto())
 
     assert esito.discrepanza == Decimal("2.16")  # righe 6,16 contro totale 4,00
 
@@ -67,7 +69,7 @@ async def test_estrazione_grezza_con_modello_e_versione_del_prompt() -> None:
 
     assert esito.estrazione_grezza == SCONTRINO
     assert esito.modello == "claude-haiku-5-5"
-    assert esito.versione_prompt == VERSIONE_PROMPT == "scontrino-v1"
+    assert esito.versione_prompt == VERSIONE_PROMPT == "scontrino-v2"
 
 
 async def test_la_redazione_precede_la_validazione_e_i_valori_tolti_non_compaiono_nell_esito() -> (

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
 
-from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider
+from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider, Turno
 from spesometro_core.provider.listino import costo_usd
 from spesometro_core.redazione import Json, redigi
 from spesometro_core.riduzione_immagine import fette_scontrino
@@ -21,7 +21,7 @@ from spesometro_core.scontrino import Scontrino, discrepanza_somma_totale, json_
 
 # Etichetta che cambia a ogni modifica del prompt o dei parametri di un provider (SPEC §3.2):
 # finisce nell'esito, nelle predizioni dell'eval e nelle tracce.
-VERSIONE_PROMPT = "scontrino-v1"
+VERSIONE_PROMPT = "scontrino-v2"
 
 # Le frasi sono coperte da `eval/tests/test_prompt_scontrino.py`, che le confronta con le regole
 # di `eval/COME_ANNOTARE.md`: cambiando una regola nella guida va cambiata anche qui.
@@ -35,6 +35,8 @@ Regole:
 - `prezzo` è il totale della riga prima dello sconto, non il prezzo dopo lo sconto.
 - Lo sconto di riga va sulla riga a cui appartiene (campo `sconto` di quella riga).
 - Un buono o uno sconto non legato a una riga va in `sconti_scontrino`, non come riga.
+- Gli importi di sconto (`sconto` di riga e `importo` in `sconti_scontrino`) sono sempre positivi, \
+anche se sullo scontrino sono stampati col segno meno.
 - `quantita` è in pezzi; per i prodotti a peso è in kg (per esempio 1,250 per 1,250 kg).
 - I resi e i vuoti a rendere sono righe con `prezzo` negativo.
 - `data` e `ora` restano `null` se non si leggono con certezza: non dedurle mai.
@@ -60,12 +62,40 @@ class EsitoEstrazione:
 
 
 async def estrai_scontrino(provider: Provider, dati: bytes) -> EsitoEstrazione:
+    """Un'estrazione e, se la somma delle righe non torna al centesimo, un solo retry.
+
+    Il retry resta nella stessa conversazione: stesse fette, JSON del primo tentativo e il messaggio
+    con somma e totale. Se la discrepanza resta, l'esito la dichiara; mai un secondo retry.
+    """
     inizio = time.perf_counter()
     fette = await asyncio.to_thread(fette_scontrino, dati)
     immagini = [fetta.jpeg for fetta in fette]
+    schema = json_schema_scontrino()
 
-    risposta = await provider.genera(immagini, PROMPT_SCONTRINO, json_schema_scontrino())
-    return _esito(risposta, tentativi=1, costo=_costo(risposta), inizio=inizio)
+    risposta = await provider.genera(immagini, PROMPT_SCONTRINO, schema)
+    costo = _costo(risposta)
+    esito = _esito(risposta, tentativi=1, costo=costo, inizio=inizio)
+    if esito.discrepanza == 0:
+        return esito
+
+    messaggio = _messaggio_discrepanza(esito.scontrino, esito.discrepanza)
+    risposta = await provider.genera(
+        immagini,
+        PROMPT_SCONTRINO,
+        schema,
+        (Turno("assistant", risposta.testo_json), Turno("user", messaggio)),
+    )
+    costo += _costo(risposta)
+    return _esito(risposta, tentativi=2, costo=costo, inizio=inizio)
+
+
+def _messaggio_discrepanza(scontrino: Scontrino, discrepanza: Decimal) -> str:
+    somma = scontrino.totale + discrepanza
+    return f"somma {_euro(somma)}, totale {_euro(scontrino.totale)}: cerca righe sconto"
+
+
+def _euro(importo: Decimal) -> str:
+    return f"{importo:.2f}".replace(".", ",")
 
 
 def _costo(risposta: RispostaProvider) -> Decimal:
