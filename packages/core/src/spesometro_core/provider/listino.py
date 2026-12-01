@@ -31,6 +31,10 @@ LISTINO: dict[str, PrezzoModello] = {
         ingresso_oltre_soglia_per_mtok=Decimal("0.50"),
         uscita_oltre_soglia_per_mtok=Decimal("2.50"),
     ),
+    "mistral-small-2603": PrezzoModello(
+        ingresso_per_mtok=Decimal("0.15"),
+        uscita_per_mtok=Decimal("0.60"),
+    ),
 }
 
 
