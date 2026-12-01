@@ -297,3 +297,39 @@ def test_report_spiega_il_criterio_severo_degli_scontrini(cartelle: Cartelle) ->
     testo = cartelle.report()
     assert "refuso" in testo
     assert "mancante più inventata" in testo
+
+
+def test_report_dichiara_i_limiti_della_testata(cartelle: Cartelle) -> None:
+    cartelle.testata(limiti=["annotazioni precompilate da un modello", "nessuno scontrino Coop"])
+    cartelle.annotazione()
+    cartelle.immagine()
+    cartelle.predizione()
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    testo = cartelle.report()
+    assert "## Limiti del golden set" in testo
+    assert "- annotazioni precompilate da un modello" in testo
+    assert "- nessuno scontrino Coop" in testo
+
+
+def test_report_senza_limiti_non_ha_la_sezione(cartelle: Cartelle) -> None:
+    cartelle.testata()
+    cartelle.annotazione()
+    cartelle.immagine()
+    cartelle.predizione()
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    assert "Limiti del golden set" not in cartelle.report()
+
+
+def test_report_mostra_costo_medio_per_foto(cartelle: Cartelle) -> None:
+    cartelle.testata()
+    cartelle.annotazione()
+    cartelle.immagine()
+    cartelle.predizione(costo_usd="0.0004", tempo_s=2.5)
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    assert "| Costo medio per elemento (USD) | 0.000400 |" in cartelle.report()

@@ -62,6 +62,13 @@ def costruisci_report(
         f"Golden set: versione {golden.testata.versione}, data {golden.testata.data.isoformat()}.",
         f"Scontrini annotati: {len(scontrini)}. Pagine di volantino annotate: {len(pagine)}.",
     ]
+    if golden.testata.limiti:
+        righe += [
+            "",
+            "## Limiti del golden set",
+            "",
+            *[f"- {limite}" for limite in golden.testata.limiti],
+        ]
     for gruppo in sorted(per_gruppo_scontrini.keys() | per_gruppo_pagine.keys()):
         modello, prompt = gruppo
         righe += ["", f"## {modello} (prompt {prompt})"]
@@ -80,7 +87,9 @@ def _costo_e_tempo(gruppo: list[PredizioneScontrino] | list[PredizionePagina]) -
     righe = []
     costi = [p.costo_usd for p in gruppo if p.costo_usd is not None]
     if costi:
-        righe.append(f"| Costo totale (USD) | {sum(costi, Decimal(0))} |")
+        totale = sum(costi, Decimal(0))
+        righe.append(f"| Costo totale (USD) | {totale} |")
+        righe.append(f"| Costo medio per elemento (USD) | {totale / len(costi):.6f} |")
     tempi = [p.tempo_s for p in gruppo if p.tempo_s is not None]
     if tempi:
         righe.append(f"| Tempo medio per elemento (s) | {sum(tempi) / len(tempi):.1f} |")

@@ -16,6 +16,7 @@ class Testata(_Formato):
 
     versione: str = Field(min_length=1)
     data: date
+    limiti: list[str] = Field(default_factory=list)
 
 
 class _DatiPredizione(_Formato):
