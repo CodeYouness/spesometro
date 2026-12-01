@@ -10,6 +10,7 @@ from collections.abc import Callable, Mapping
 
 from spesometro_core.provider.anthropic_provider import ProviderAnthropic
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.mistral_provider import ProviderMistral
 
 VARIABILE_PROVIDER = "VISION_PROVIDER"
 PROVIDER_PREDEFINITO = "anthropic"
@@ -23,6 +24,7 @@ class ErroreConfigurazioneProvider(ValueError):
 # Nome del provider -> (variabile con la chiave, come costruirlo dalla chiave).
 _FABBRICHE: dict[str, tuple[str, Callable[[str], Provider]]] = {
     "anthropic": ("ANTHROPIC_API_KEY", ProviderAnthropic),
+    "mistral": ("MISTRAL_API_KEY", ProviderMistral),
 }
 
 

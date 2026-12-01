@@ -1,0 +1,36 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      content-length:
+      - '55901'
+      content-type:
+      - application/json
+      host:
+      - api.mistral.ai
+      user-agent:
+      - mistral-client-python/3.10.0
+    method: POST
+    uri: https://api.mistral.ai/v1/chat/completions
+  response:
+    body:
+      string: '{"id":"af6fe0d7ca7c47b8a15288b72ddfc6aa","created":1796160612,"model":"mistral-small-2603","usage":{"prompt_tokens":839,"total_tokens":1033,"completion_tokens":194,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":0},"service_tier":"standard"},"object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","tool_calls":null,"content":"{\"catena\":
+        \"lidl\", \"data\": null, \"ora\": null, \"totale\": 11.4, \"righe\": [{\"testo_grezzo\":
+        \"LATTE PS UHT 1L\", \"quantita\": 2, \"prezzo\": 1.29}, {\"testo_grezzo\":
+        \"PASTA SPAGHETTI 500G\", \"quantita\": 3, \"prezzo\": 0.99}, {\"testo_grezzo\":
+        \"YOGURT BIANCO 2X125G\", \"quantita\": 1, \"prezzo\": 3.54}, {\"testo_grezzo\":
+        \"MELE GOLDEN SFUSE\", \"quantita\": 1.25, \"prezzo\": 1.85}], \"sconti_scontrino\":
+        []}"}}]}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1
