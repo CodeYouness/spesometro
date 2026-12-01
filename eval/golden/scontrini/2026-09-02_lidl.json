@@ -1,0 +1,67 @@
+{
+  "immagine": "raw/scontrini/2026-09-02_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-09-02",
+    "ora": "19:14",
+    "totale": "20.79",
+    "righe": [
+      {
+        "testo_grezzo": "PAGNOTTA DI SEMOLA",
+        "quantita": "1",
+        "prezzo": "1.95"
+      },
+      {
+        "testo_grezzo": "SACCH.ORTOFR.BIOGRAD",
+        "quantita": "2",
+        "prezzo": "0.02"
+      },
+      {
+        "testo_grezzo": "POMODORI GRAPPOLO",
+        "quantita": "0.790",
+        "prezzo": "1.97"
+      },
+      {
+        "testo_grezzo": "BARR. GELATO CARAMEL",
+        "quantita": "1",
+        "prezzo": "2.35"
+      },
+      {
+        "testo_grezzo": "FETTI.SCELT.SCOTTONA",
+        "quantita": "0.356",
+        "prezzo": "6.76"
+      },
+      {
+        "testo_grezzo": "LATTUGHINO BIO",
+        "quantita": "1",
+        "prezzo": "0.99"
+      },
+      {
+        "testo_grezzo": "FETT BIO FRUMEN FORM",
+        "quantita": "1",
+        "prezzo": "2.29"
+      },
+      {
+        "testo_grezzo": "CARCIOFI A SPICCHI",
+        "quantita": "1",
+        "prezzo": "1.89"
+      },
+      {
+        "testo_grezzo": "FAGIOLI BORLOTTI",
+        "quantita": "1",
+        "prezzo": "0.49"
+      },
+      {
+        "testo_grezzo": "CIPOLLOTTI PZ",
+        "quantita": "1",
+        "prezzo": "0.79"
+      },
+      {
+        "testo_grezzo": "CETRIOLI LUGHI PZ",
+        "quantita": "1",
+        "prezzo": "1.29"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

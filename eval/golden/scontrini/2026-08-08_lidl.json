@@ -1,0 +1,44 @@
+{
+  "immagine": "raw/scontrini/2026-08-08_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-08-08",
+    "ora": "17:15",
+    "totale": "17.55",
+    "righe": [
+      {
+        "testo_grezzo": "BOCC.GATTO IN GEL",
+        "quantita": "2",
+        "prezzo": "7.18"
+      },
+      {
+        "testo_grezzo": "BOCC.GATTO IN SALSA",
+        "quantita": "1",
+        "prezzo": "3.59"
+      },
+      {
+        "testo_grezzo": "BARILLA PESTO BASILI",
+        "quantita": "1",
+        "prezzo": "1.79",
+        "sconto": "0.36"
+      },
+      {
+        "testo_grezzo": "PATE DI OLIVE NERE",
+        "quantita": "1",
+        "prezzo": "1.59",
+        "sconto": "0.32"
+      },
+      {
+        "testo_grezzo": "TURCH.SCIROPPO MENTA",
+        "quantita": "1",
+        "prezzo": "1.29"
+      },
+      {
+        "testo_grezzo": "BAST.GAT.POLL.FEGATO",
+        "quantita": "1",
+        "prezzo": "2.79"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

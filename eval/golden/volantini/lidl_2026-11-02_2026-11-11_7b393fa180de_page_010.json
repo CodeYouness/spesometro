@@ -1,0 +1,88 @@
+{
+  "immagine": "raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_010.webp",
+  "sha256": "d86c4e1f86055274c749fb525b716f0ce19dcffb75448c22e0c148e86242bd55",
+  "contenuto": {
+    "offerte": [
+      {
+        "testo_grezzo": "Banane Bio",
+        "prezzo_confezione": "1.99",
+        "condizione": "nessuna",
+        "marca": null,
+        "confezione_quantita": "1",
+        "confezione_unita": "kg",
+        "prezzo_unitario": null,
+        "unita": null,
+        "prezzo_barrato": "2.79",
+        "sconto_dichiarato": "28",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-08",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Pere dell'Emilia Romagna IGP",
+        "prezzo_confezione": "1.79",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "0.6",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "2.98",
+        "unita": "kg",
+        "prezzo_barrato": "2.49",
+        "sconto_dichiarato": "28",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-08",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Avocado",
+        "prezzo_confezione": "2.79",
+        "condizione": "nessuna",
+        "marca": null,
+        "confezione_quantita": "0.7",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "3.99",
+        "unita": "kg",
+        "prezzo_barrato": "3.49",
+        "sconto_dichiarato": "20",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-08",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Spinaci",
+        "prezzo_confezione": "1.49",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "0.5",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "2.98",
+        "unita": "kg",
+        "prezzo_barrato": "1.99",
+        "sconto_dichiarato": "25",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-08",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Mango",
+        "prezzo_confezione": "1.11",
+        "condizione": "nessuna",
+        "marca": null,
+        "confezione_quantita": "1",
+        "confezione_unita": "pezzo",
+        "prezzo_unitario": null,
+        "unita": null,
+        "prezzo_barrato": "1.49",
+        "sconto_dichiarato": "25",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-08",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      }
+    ]
+  }
+}

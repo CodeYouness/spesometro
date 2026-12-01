@@ -1,0 +1,33 @@
+{
+  "immagine": "raw/scontrini/2026-10-11_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-10-11",
+    "ora": "11:21",
+    "totale": "12.84",
+    "righe": [
+      {
+        "testo_grezzo": "BAGUETTE",
+        "quantita": "7",
+        "prezzo": "3.43",
+        "sconto": "0.56"
+      },
+      {
+        "testo_grezzo": "YOMO DELTA YOG.GREC.",
+        "quantita": "1",
+        "prezzo": "4.99"
+      },
+      {
+        "testo_grezzo": "PISELLI FINI",
+        "quantita": "1",
+        "prezzo": "1.79"
+      },
+      {
+        "testo_grezzo": "MIELE MILLEF.SQUEEZE",
+        "quantita": "1",
+        "prezzo": "3.19"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

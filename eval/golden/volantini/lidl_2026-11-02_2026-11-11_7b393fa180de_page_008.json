@@ -1,0 +1,40 @@
+{
+  "immagine": "raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_008.webp",
+  "sha256": "e99af30ec70e6e35556fe72f56b35cf2cc5cb247b6ab0810f6f83344a147dde4",
+  "contenuto": {
+    "offerte": [
+      {
+        "testo_grezzo": "Broccoli",
+        "prezzo_confezione": "0.99",
+        "condizione": "nessuna",
+        "marca": null,
+        "confezione_quantita": "0.5",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "1.98",
+        "unita": "kg",
+        "prezzo_barrato": "1.69",
+        "sconto_dichiarato": "41",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Arance",
+        "prezzo_confezione": "2.79",
+        "condizione": "nessuna",
+        "marca": null,
+        "confezione_quantita": "2",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "1.40",
+        "unita": "kg",
+        "prezzo_barrato": "3.99",
+        "sconto_dichiarato": "30",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      }
+    ]
+  }
+}

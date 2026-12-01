@@ -1,0 +1,79 @@
+{
+  "immagine": "raw/scontrini/2026-09-14_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-09-14",
+    "ora": "19:02",
+    "totale": "37.85",
+    "righe": [
+      {
+        "testo_grezzo": "LATTE IT PS NO OGM",
+        "quantita": "1",
+        "prezzo": "0.99"
+      },
+      {
+        "testo_grezzo": "GRAN TRAMEZZINO",
+        "quantita": "1",
+        "prezzo": "1.89"
+      },
+      {
+        "testo_grezzo": "FETT BIO FRUMEN FORM",
+        "quantita": "1",
+        "prezzo": "2.29"
+      },
+      {
+        "testo_grezzo": "MIX FRUTTA A GUSCIO",
+        "quantita": "1",
+        "prezzo": "3.99"
+      },
+      {
+        "testo_grezzo": "CARPACCIO BRESAOLA",
+        "quantita": "2",
+        "prezzo": "4.00"
+      },
+      {
+        "testo_grezzo": "SCAMORZA AFFUMICATA",
+        "quantita": "1",
+        "prezzo": "1.79"
+      },
+      {
+        "testo_grezzo": "YOGURT GRECO COLATO",
+        "quantita": "1",
+        "prezzo": "2.29"
+      },
+      {
+        "testo_grezzo": "BOCCONCINI MELANZANE",
+        "quantita": "1",
+        "prezzo": "1.99",
+        "sconto": "0.40"
+      },
+      {
+        "testo_grezzo": "FOCAC.SCA.UV.PIN",
+        "quantita": "1",
+        "prezzo": "2.69",
+        "sconto": "0.54"
+      },
+      {
+        "testo_grezzo": "RISOTTO ZAFFER.PORC.",
+        "quantita": "1",
+        "prezzo": "0.99"
+      },
+      {
+        "testo_grezzo": "ALI POLLO PICCANTE",
+        "quantita": "2",
+        "prezzo": "7.98"
+      },
+      {
+        "testo_grezzo": "SANT'ANNA ACQUA MIN.",
+        "quantita": "12",
+        "prezzo": "7.80"
+      },
+      {
+        "testo_grezzo": "SHOPPER BIODEGRAD.",
+        "quantita": "1",
+        "prezzo": "0.10"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

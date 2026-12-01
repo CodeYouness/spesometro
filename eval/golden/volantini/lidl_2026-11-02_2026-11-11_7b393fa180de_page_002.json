@@ -1,0 +1,72 @@
+{
+  "immagine": "raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_002.webp",
+  "sha256": "c4dd24597e858374297133a59c6e4b70f75627ec8132c22108b12eb7c8230541",
+  "contenuto": {
+    "offerte": [
+      {
+        "testo_grezzo": "Latte parzialmente scremato senza lattosio",
+        "prezzo_confezione": "0.89",
+        "condizione": "nessuna",
+        "marca": "GRANAROLO",
+        "confezione_quantita": "1",
+        "confezione_unita": "L",
+        "prezzo_unitario": null,
+        "unita": null,
+        "prezzo_barrato": "1.19",
+        "sconto_dichiarato": "25",
+        "validita_da": "2026-11-02",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Prosciutto cotto alta qualità",
+        "prezzo_confezione": "3.89",
+        "condizione": "nessuna",
+        "marca": "ROVAGNATI",
+        "confezione_quantita": "0.32",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "12.16",
+        "unita": "kg",
+        "prezzo_barrato": "4.19",
+        "sconto_dichiarato": "7",
+        "validita_da": "2026-11-02",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Gran Biraghi grattugiato",
+        "prezzo_confezione": "2.89",
+        "condizione": "nessuna",
+        "marca": "BIRAGHI",
+        "confezione_quantita": "0.25",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "11.56",
+        "unita": "kg",
+        "prezzo_barrato": "3.19",
+        "sconto_dichiarato": "9",
+        "validita_da": "2026-11-02",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Le paste fresche di Telesforo - Tortellini al prosciutto crudo",
+        "prezzo_confezione": "1.59",
+        "condizione": "nessuna",
+        "marca": "FINI",
+        "confezione_quantita": "0.4",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "3.98",
+        "unita": "kg",
+        "prezzo_barrato": "1.89",
+        "sconto_dichiarato": "15",
+        "validita_da": "2026-11-02",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      }
+    ]
+  }
+}

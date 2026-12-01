@@ -1,0 +1,38 @@
+{
+  "immagine": "raw/scontrini/2026-08-31_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-08-31",
+    "ora": "19:00",
+    "totale": "11.21",
+    "righe": [
+      {
+        "testo_grezzo": "YOGURT GRECO COLATO",
+        "quantita": "1",
+        "prezzo": "2.29"
+      },
+      {
+        "testo_grezzo": "BARRETTE SEMI MIELE",
+        "quantita": "1",
+        "prezzo": "1.55"
+      },
+      {
+        "testo_grezzo": "KNORR RISOTTO FUNGHI",
+        "quantita": "1",
+        "prezzo": "1.69"
+      },
+      {
+        "testo_grezzo": "KNORR RISOTTO MILAN.",
+        "quantita": "1",
+        "prezzo": "1.69"
+      },
+      {
+        "testo_grezzo": "CONTENIT SALVAFRESC-0496690",
+        "quantita": "1",
+        "prezzo": "4.99",
+        "sconto": "1.00"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

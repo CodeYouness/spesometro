@@ -1,0 +1,27 @@
+{
+  "immagine": "raw/scontrini/2026-11-15_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-11-15",
+    "ora": "13:59",
+    "totale": "7.59",
+    "righe": [
+      {
+        "testo_grezzo": "FIOCCHI DI AVENA",
+        "quantita": "1",
+        "prezzo": "0.95"
+      },
+      {
+        "testo_grezzo": "MUESLI FRUTTA",
+        "quantita": "1",
+        "prezzo": "3.05"
+      },
+      {
+        "testo_grezzo": "BOCC.GATTO IN GEL",
+        "quantita": "1",
+        "prezzo": "3.59"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

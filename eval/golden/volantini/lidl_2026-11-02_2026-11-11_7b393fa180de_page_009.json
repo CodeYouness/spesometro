@@ -1,0 +1,72 @@
+{
+  "immagine": "raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_009.webp",
+  "sha256": "3a39671cedc806c9b5d1bf214ae1f7389a63c9a23eea3685256fd4f289131118",
+  "contenuto": {
+    "offerte": [
+      {
+        "testo_grezzo": "Peperoni Misti",
+        "prezzo_confezione": "1.79",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "0.5",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "3.58",
+        "unita": "kg",
+        "prezzo_barrato": "2.49",
+        "sconto_dichiarato": "28",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Cetrioli snack",
+        "prezzo_confezione": "1.19",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "0.25",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "4.76",
+        "unita": "kg",
+        "prezzo_barrato": "1.49",
+        "sconto_dichiarato": "20",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Patate Selenella",
+        "prezzo_confezione": "2.19",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "1.5",
+        "confezione_unita": "kg",
+        "prezzo_unitario": "1.46",
+        "unita": "kg",
+        "prezzo_barrato": "2.99",
+        "sconto_dichiarato": "26",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      },
+      {
+        "testo_grezzo": "Kiwi",
+        "prezzo_confezione": "2.79",
+        "condizione": "carta_fedelta",
+        "marca": null,
+        "confezione_quantita": "1",
+        "confezione_unita": "kg",
+        "prezzo_unitario": null,
+        "unita": null,
+        "prezzo_barrato": "3.69",
+        "sconto_dichiarato": "24",
+        "validita_da": "2026-11-05",
+        "validita_a": "2026-11-11",
+        "quantita_minima": null,
+        "limite_pezzi": null
+      }
+    ]
+  }
+}

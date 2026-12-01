@@ -1,0 +1,42 @@
+{
+  "immagine": "raw/scontrini/2026-11-14_conad.jpg",
+  "contenuto": {
+    "catena": "altra",
+    "data": "2026-11-14",
+    "ora": "12:41",
+    "totale": "19.42",
+    "righe": [
+      {
+        "testo_grezzo": "PATATE PREF.FORNO",
+        "quantita": "1",
+        "prezzo": "2.19"
+      },
+      {
+        "testo_grezzo": "PATATE PREF.FORNO",
+        "quantita": "1",
+        "prezzo": "2.19"
+      },
+      {
+        "testo_grezzo": "POLLO ARROSTO S & I",
+        "quantita": "1",
+        "prezzo": "10.18"
+      },
+      {
+        "testo_grezzo": "PIZZA ALLA PALA BIAN",
+        "quantita": "1",
+        "prezzo": "2.51"
+      },
+      {
+        "testo_grezzo": "PIZZA ALLA PALA BIAN",
+        "quantita": "1",
+        "prezzo": "2.15"
+      },
+      {
+        "testo_grezzo": "CONAD SPORTINE MEDIE",
+        "quantita": "2",
+        "prezzo": "0.20"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

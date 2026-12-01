@@ -1,0 +1,82 @@
+{
+  "immagine": "raw/scontrini/2026-11-29_iperlando.jpg",
+  "contenuto": {
+    "catena": "altra",
+    "data": "2026-11-29",
+    "ora": "15:33",
+    "totale": "29.34",
+    "righe": [
+      {
+        "testo_grezzo": "BORSA SPESA 52X65",
+        "quantita": "1",
+        "prezzo": "0.25"
+      },
+      {
+        "testo_grezzo": "BORSA BIO 30X10X59",
+        "quantita": "1",
+        "prezzo": "0.10"
+      },
+      {
+        "testo_grezzo": "EX.OLIVA CORICELLI 1",
+        "quantita": "1",
+        "prezzo": "5.50"
+      },
+      {
+        "testo_grezzo": "BRIE PRESIDENT 200GR",
+        "quantita": "1",
+        "prezzo": "2.50"
+      },
+      {
+        "testo_grezzo": "TON. 1884 O.O.G70X6",
+        "quantita": "1",
+        "prezzo": "3.20"
+      },
+      {
+        "testo_grezzo": "MULLERMILK GEOLIER",
+        "quantita": "1",
+        "prezzo": "0.10"
+      },
+      {
+        "testo_grezzo": "MULLERMILK GEOLIER",
+        "quantita": "1",
+        "prezzo": "0.10"
+      },
+      {
+        "testo_grezzo": "YOG.MULLER 2X125GR",
+        "quantita": "1",
+        "prezzo": "0.75"
+      },
+      {
+        "testo_grezzo": "YOG.MULLER 2X125GR",
+        "quantita": "1",
+        "prezzo": "0.75"
+      },
+      {
+        "testo_grezzo": "YOG.MULLER 2X125GR",
+        "quantita": "1",
+        "prezzo": "0.75"
+      },
+      {
+        "testo_grezzo": "YOG.MULLER 2X125GR",
+        "quantita": "1",
+        "prezzo": "0.75"
+      },
+      {
+        "testo_grezzo": "MOZZ.VALLELATA 880GR",
+        "quantita": "1",
+        "prezzo": "2.90"
+      },
+      {
+        "testo_grezzo": "MOZ.VALLELATA 720 GR",
+        "quantita": "1",
+        "prezzo": "5.90"
+      },
+      {
+        "testo_grezzo": "FUSI POLLO MARTINI",
+        "quantita": "1",
+        "prezzo": "5.79"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

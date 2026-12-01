@@ -1,0 +1,22 @@
+{
+  "immagine": "raw/scontrini/2026-10-06_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-10-06",
+    "ora": "13:17",
+    "totale": "4.38",
+    "righe": [
+      {
+        "testo_grezzo": "STAR SAIKEBON MANZO",
+        "quantita": "1",
+        "prezzo": "1.89"
+      },
+      {
+        "testo_grezzo": "BURGER CHEDDAR",
+        "quantita": "1",
+        "prezzo": "2.49"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}

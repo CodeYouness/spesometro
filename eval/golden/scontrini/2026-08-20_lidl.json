@@ -1,0 +1,83 @@
+{
+  "immagine": "raw/scontrini/2026-08-20_lidl.png",
+  "contenuto": {
+    "catena": "lidl",
+    "data": "2026-08-20",
+    "ora": "17:13",
+    "totale": "22.11",
+    "righe": [
+      {
+        "testo_grezzo": "FIOCCHI D'AVENA",
+        "quantita": "1",
+        "prezzo": "1.39"
+      },
+      {
+        "testo_grezzo": "PATE' GA.MANZO VERD.",
+        "quantita": "1",
+        "prezzo": "0.79"
+      },
+      {
+        "testo_grezzo": "MONSTER ORIGINAL",
+        "quantita": "2",
+        "prezzo": "1.98"
+      },
+      {
+        "testo_grezzo": "PATE' GA.POLLO TACCH",
+        "quantita": "2",
+        "prezzo": "1.58"
+      },
+      {
+        "testo_grezzo": "BOCCONCI.GATTO MANZO",
+        "quantita": "1",
+        "prezzo": "0.69"
+      },
+      {
+        "testo_grezzo": "FAGIOLI BORLOTTI",
+        "quantita": "1",
+        "prezzo": "1.45"
+      },
+      {
+        "testo_grezzo": "FETA XXL",
+        "quantita": "1",
+        "prezzo": "2.39"
+      },
+      {
+        "testo_grezzo": "CONTROFIL. DI POLLO",
+        "quantita": "1",
+        "prezzo": "3.69",
+        "sconto": "1.00"
+      },
+      {
+        "testo_grezzo": "YOGURT GRECA CREMOSO",
+        "quantita": "1",
+        "prezzo": "2.99"
+      },
+      {
+        "testo_grezzo": "PINSA ALLA ROMAN.XXL",
+        "quantita": "1",
+        "prezzo": "2.49"
+      },
+      {
+        "testo_grezzo": "SHOPPER BIODEGRAD.",
+        "quantita": "1",
+        "prezzo": "0.10"
+      },
+      {
+        "testo_grezzo": "BANANE",
+        "quantita": "0.786",
+        "prezzo": "0.77"
+      },
+      {
+        "testo_grezzo": "SACCH.ORTOFR.BIOGRAD",
+        "quantita": "1",
+        "prezzo": "0.01"
+      },
+      {
+        "testo_grezzo": "GALBANI GALBANINO",
+        "quantita": "1",
+        "prezzo": "2.79"
+      }
+    ],
+    "sconti_scontrino": []
+  }
+}
