@@ -5,6 +5,7 @@ viene riportato in uscita. Nessun legame con upload o provider (lo fa il ticket 
 """
 
 import io
+import math
 import warnings
 from dataclasses import dataclass
 
@@ -17,12 +18,18 @@ QUALITA_MINIMA = 60
 PASSO_QUALITA = 5
 PASSO_RIDUZIONE = 0.85
 PIXEL_MAX = 50_000_000
+SOVRAPPOSIZIONE_PX = 100
+FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
 _MESSAGGIO_TROPPI_PIXEL = f"immagine con troppi pixel (massimo {PIXEL_MAX})"
 
 
 class ErroreImmagine(ValueError):
     """File non utilizzabile come immagine: il messaggio dice quale dei casi."""
+
+
+class ErroreScontrinoTroppoLungo(ErroreImmagine):
+    """Lo scontrino richiederebbe più di `FETTE_MAX` fette: va caricato in due parti."""
 
 
 @dataclass(frozen=True)
@@ -37,7 +44,42 @@ def riduci_immagine(dati: bytes) -> ImmagineRidotta:
     immagine = ImageOps.exif_transpose(immagine)
     immagine = _in_rgb_su_bianco(immagine)
     immagine.thumbnail((LATO_MAX_PX, LATO_MAX_PX))  # mai ingrandisce
+    return _codifica_entro_il_peso(immagine)
 
+
+def fette_scontrino(dati: bytes) -> list[ImmagineRidotta]:
+    """Scontrino lungo -> fette JPEG dall'alto in basso, sovrapposte di ~`SOVRAPPOSIZIONE_PX`.
+
+    Larghezza portata a `LATO_MAX_PX` senza mai ingrandire; fette alte al più `LATO_MAX_PX`,
+    con altezze uniformi. Oltre `FETTE_MAX` fette: `ErroreScontrinoTroppoLungo`.
+    """
+    immagine = _carica(dati)
+    immagine = ImageOps.exif_transpose(immagine)
+    immagine = _in_rgb_su_bianco(immagine)
+    if immagine.width > LATO_MAX_PX:
+        altezza = max(1, round(immagine.height * LATO_MAX_PX / immagine.width))
+        immagine = immagine.resize((LATO_MAX_PX, altezza), Image.Resampling.LANCZOS)
+
+    totale = immagine.height
+    if totale <= LATO_MAX_PX:
+        return [_codifica_entro_il_peso(immagine)]
+
+    passo_massimo = LATO_MAX_PX - SOVRAPPOSIZIONE_PX
+    numero = math.ceil((totale - SOVRAPPOSIZIONE_PX) / passo_massimo)
+    if numero > FETTE_MAX:
+        raise ErroreScontrinoTroppoLungo(
+            f"scontrino troppo lungo (oltre {FETTE_MAX} fette): caricalo in due parti"
+        )
+    altezza_fetta = math.ceil((totale + (numero - 1) * SOVRAPPOSIZIONE_PX) / numero)
+    fette = []
+    for indice in range(numero):
+        inizio = round(indice * (totale - altezza_fetta) / (numero - 1))
+        ritaglio = immagine.crop((0, inizio, immagine.width, inizio + altezza_fetta))
+        fette.append(_codifica_entro_il_peso(ritaglio))
+    return fette
+
+
+def _codifica_entro_il_peso(immagine: Image.Image) -> ImmagineRidotta:
     while True:
         for qualita in range(QUALITA_INIZIALE, QUALITA_MINIMA - 1, -PASSO_QUALITA):
             jpeg = _codifica(immagine, qualita)
