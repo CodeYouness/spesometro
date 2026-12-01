@@ -24,6 +24,10 @@ FRASI_AGGIUNTIVE = [
     "in ordine dall'alto in basso, e si sovrappongono",
     "contata una volta sola",
 ]
+FRASE_SCONTI_POSITIVI = (
+    "sono sempre positivi, anche se sullo scontrino sono stampati col segno meno"
+)
+FRASI_AGGIUNTIVE.append(FRASE_SCONTI_POSITIVI)
 
 
 def _regole_della_guida() -> dict[int, str]:
@@ -46,3 +50,8 @@ def test_ogni_regola_degli_scontrini_ha_la_sua_frase_nel_prompt(numero: int, fra
 @pytest.mark.parametrize("frase", FRASI_AGGIUNTIVE)
 def test_le_convenzioni_non_numerate_sono_nel_prompt(frase: str) -> None:
     assert frase in PROMPT_SCONTRINO
+
+
+def test_la_convenzione_degli_sconti_positivi_e_nella_guida() -> None:
+    guida = " ".join(GUIDA.read_text().split())
+    assert FRASE_SCONTI_POSITIVI in guida

@@ -1,8 +1,7 @@
 """Scelta del provider da `VISION_PROVIDER` e dalla chiave corrispondente (SPEC §3.2).
 
 Pensata per l'avvio dell'app e dell'eval: un valore sconosciuto o una chiave mancante danno
-errore subito, non alla prima foto. Per aggiungere un provider (`mistral`, ticket 05) basta una
-voce in `_FABBRICHE`.
+errore subito, non alla prima foto. Per aggiungere un provider basta una voce in `_FABBRICHE`.
 """
 
 import os

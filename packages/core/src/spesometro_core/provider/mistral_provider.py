@@ -10,11 +10,11 @@ import base64
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from langsmith import traceable
 from mistralai.client import Mistral
 from mistralai.client.utils import BackoffStrategy, RetryConfig
 
 from spesometro_core.provider.base import MotivoArresto, RispostaProvider, Turno
+from spesometro_core.provider.comune import messaggi, traccia_provider
 from spesometro_core.provider.schema import adatta_schema
 
 MODELLO_MISTRAL = "mistral-small-2603"
@@ -38,11 +38,6 @@ _MOTIVI_ARRESTO = {
 }
 
 
-def _senza_dati(_: dict[str, Any]) -> dict[str, Any]:
-    # Le tracce non portano mai immagini né JSON, anche se LANGSMITH_HIDE_* fosse dimenticata.
-    return {}
-
-
 def _testo(contenuto: Any) -> str:
     if contenuto is None:
         return ""
@@ -52,15 +47,12 @@ def _testo(contenuto: Any) -> str:
 
 
 class ProviderMistral:
+    modello = MODELLO_MISTRAL
+
     def __init__(self, api_key: str | None = None) -> None:
         self.client = Mistral(api_key=api_key, retry_config=CONFIG_RETRY, timeout_ms=TIMEOUT_MS)
 
-    @traceable(
-        run_type="llm",
-        name="provider.mistral",
-        process_inputs=_senza_dati,
-        process_outputs=_senza_dati,
-    )
+    @traccia_provider("mistral")
     async def genera(
         self,
         immagini: Sequence[bytes],
@@ -77,12 +69,10 @@ class ProviderMistral:
             }
             for jpeg in immagini
         ]
-        messaggi: list[dict[str, Any]] = [{"role": "user", "content": contenuto}]
-        messaggi += [{"role": turno.ruolo, "content": turno.testo} for turno in turni_precedenti]
 
         risposta = await self.client.chat.complete_async(
             model=MODELLO_MISTRAL,
-            messages=messaggi,
+            messages=messaggi(contenuto, turni_precedenti),
             temperature=TEMPERATURA,
             response_format={
                 "type": "json_schema",

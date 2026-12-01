@@ -37,6 +37,8 @@ class RispostaProvider:
 
 
 class Provider(Protocol):
+    modello: str  # il modello pinnato: nome della cartella delle predizioni se la chiamata fallisce
+
     async def genera(
         self,
         immagini: Sequence[bytes],

@@ -19,6 +19,7 @@ from spesometro_core.errori_estrazione import (
     OutputNonValido,
     RifiutoDelModello,
     RispostaTroncata,
+    Violazione,
 )
 from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider, Turno
 from spesometro_core.provider.listino import costo_usd
@@ -80,7 +81,7 @@ async def estrai_scontrino(provider: Provider, dati: bytes) -> EsitoEstrazione:
     schema = json_schema_scontrino()
 
     risposta = await provider.genera(immagini, PROMPT_SCONTRINO, schema)
-    costo = _costo(risposta)
+    costo = _costo_risposta(risposta)
     esito = _esito(risposta, tentativi=1, costo=costo, inizio=inizio)
     if esito.discrepanza == 0:
         return esito
@@ -92,7 +93,7 @@ async def estrai_scontrino(provider: Provider, dati: bytes) -> EsitoEstrazione:
         schema,
         (Turno("assistant", risposta.testo_json), Turno("user", messaggio)),
     )
-    costo += _costo(risposta)
+    costo += _costo_risposta(risposta)
     return _esito(risposta, tentativi=2, costo=costo, inizio=inizio)
 
 
@@ -105,7 +106,7 @@ def _euro(importo: Decimal) -> str:
     return f"{importo:.2f}".replace(".", ",")
 
 
-def _costo(risposta: RispostaProvider) -> Decimal:
+def _costo_risposta(risposta: RispostaProvider) -> Decimal:
     return costo_usd(risposta.modello, risposta.token_ingresso, risposta.token_uscita)
 
 
@@ -126,7 +127,10 @@ def _esito(
         dati = cast(Json, json.loads(risposta.testo_json))
     except ValueError:
         raise OutputNonValido(
-            (("", "json_invalid"),), json_grezzo=None, costo_usd=costo, tentativi=tentativi
+            (Violazione("", "json_invalid"),),
+            json_grezzo=None,
+            costo_usd=costo,
+            tentativi=tentativi,
         ) from None
     redatto = redigi(dati)
     grezzo = cast(Mapping[str, Json], redatto.dati) if isinstance(redatto.dati, dict) else None
@@ -162,9 +166,9 @@ def _json_redatto(testo: str) -> Mapping[str, Json] | None:
     return cast(Mapping[str, Json], redigi(cast(Json, dati)).dati)
 
 
-def _violazioni(errore: ValidationError) -> tuple[tuple[str, str], ...]:
+def _violazioni(errore: ValidationError) -> tuple[Violazione, ...]:
     return tuple(
-        (".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
+        Violazione(".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
         for dettaglio in errore.errors(
             include_url=False, include_context=False, include_input=False
         )

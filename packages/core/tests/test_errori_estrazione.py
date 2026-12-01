@@ -17,6 +17,7 @@ from spesometro_core.errori_estrazione import (
     OutputNonValido,
     RifiutoDelModello,
     RispostaTroncata,
+    Violazione,
 )
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import MotivoArresto
@@ -67,7 +68,7 @@ async def test_output_fuori_range_e_un_errore_di_validazione() -> None:
         await estrai_scontrino(provider, _foto())
 
     assert isinstance(errore.value, ErroreEstrazione)
-    assert ("totale", "less_than_equal") in errore.value.violazioni
+    assert Violazione("totale", "less_than_equal") in errore.value.violazioni
 
 
 async def test_schema_violato_e_un_errore_di_validazione() -> None:
@@ -77,8 +78,8 @@ async def test_schema_violato_e_un_errore_di_validazione() -> None:
     with pytest.raises(OutputNonValido) as errore:
         await estrai_scontrino(provider, _foto())
 
-    assert ("totale", "missing") in errore.value.violazioni
-    assert ("campo_inventato", "extra_forbidden") in errore.value.violazioni
+    assert Violazione("totale", "missing") in errore.value.violazioni
+    assert Violazione("campo_inventato", "extra_forbidden") in errore.value.violazioni
 
 
 async def test_json_non_interpretabile_e_un_errore_di_validazione_senza_json_grezzo() -> None:
@@ -88,7 +89,7 @@ async def test_json_non_interpretabile_e_un_errore_di_validazione_senza_json_gre
         await estrai_scontrino(provider, _foto())
 
     assert errore.value.json_grezzo is None
-    assert errore.value.violazioni == (("", "json_invalid"),)
+    assert errore.value.violazioni == (Violazione("", "json_invalid"),)
 
 
 async def test_rifiuto_del_modello_non_e_uno_scontrino_vuoto() -> None:

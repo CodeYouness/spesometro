@@ -41,6 +41,13 @@ class Cartelle:
         return file.read_text()
 
 
+def errore_servizio() -> Exception:
+    import anthropic
+    import httpx2
+
+    return anthropic.APIConnectionError(request=httpx2.Request("POST", "https://esempio.test"))
+
+
 def jpeg() -> bytes:
     buffer = io.BytesIO()
     Image.new("RGB", (200, 300), "white").save(buffer, "JPEG")
@@ -119,9 +126,7 @@ def test_un_estrazione_fallita_non_lascia_file_e_il_comando_prosegue(
     cartelle: Cartelle, capsys: pytest.CaptureFixture[str]
 ) -> None:
     prepara(cartelle, "s1", "s2", "s3")
-    finto = ProviderFinto(
-        [risposta_finta("{rotto"), RuntimeError("servizio giù"), risposta_finta(CONTENUTO)]
-    )
+    finto = ProviderFinto([risposta_finta("{rotto"), errore_servizio(), risposta_finta(CONTENUTO)])
 
     assert main(argomenti(cartelle), provider=finto) == 0
 
@@ -166,3 +171,40 @@ def test_percorso_predefinito_dentro_data() -> None:
     from spesometro_eval.cli import DATA, PREDIZIONI
 
     assert PREDIZIONI.parent == DATA
+
+
+def test_un_errore_imprevisto_non_viene_inghiottito(cartelle: Cartelle) -> None:
+    prepara(cartelle, "s1")
+
+    with pytest.raises(RuntimeError):
+        main(argomenti(cartelle), provider=ProviderFinto([RuntimeError("bug")]))
+
+
+def test_immagine_non_valida_e_saltata(
+    cartelle: Cartelle, capsys: pytest.CaptureFixture[str]
+) -> None:
+    prepara(cartelle, "s1")
+    (cartelle.data / "scontrini" / "s1.jpg").write_bytes(b"non un'immagine")
+
+    assert main(argomenti(cartelle), provider=ProviderFinto([])) == 0
+
+    assert "ErroreImmagine" in capsys.readouterr().err
+
+
+def test_un_estrazione_fallita_toglie_la_predizione_di_una_corsa_precedente(
+    cartelle: Cartelle,
+) -> None:
+    prepara(cartelle, "s1", "s2")
+    main(
+        argomenti(cartelle),
+        provider=ProviderFinto([risposta_finta(CONTENUTO), risposta_finta(CONTENUTO)]),
+    )
+    cartella = cartelle.predizioni / "claude-haiku-5-5"
+    assert sorted(f.name for f in cartella.glob("*.json")) == ["s1.json", "s2.json"]
+
+    main(
+        argomenti(cartelle),
+        provider=ProviderFinto([errore_servizio(), risposta_finta(CONTENUTO)]),
+    )
+
+    assert [f.name for f in cartella.glob("*.json")] == ["s2.json"]

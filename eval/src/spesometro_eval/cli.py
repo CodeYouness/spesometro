@@ -13,8 +13,12 @@ from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 
+import anthropic
+from mistralai.client.errors import MistralError, NoResponseError
+from spesometro_core.errori_estrazione import ErroreEstrazione
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import Provider
+from spesometro_core.riduzione_immagine import ErroreImmagine
 
 from spesometro_eval.caricamento import (
     CARTELLA_SCONTRINI,
@@ -35,6 +39,16 @@ GOLDEN = RADICE / "eval" / "golden"
 DATA = RADICE / "data"
 REPORTS = RADICE / "eval" / "reports"
 PREDIZIONI = DATA / "predizioni"
+
+# Fallimenti attesi di una singola estrazione: si salta lo scontrino. Il resto è un bug e sale.
+_ERRORI_DI_ESTRAZIONE = (
+    ErroreEstrazione,
+    ErroreImmagine,  # anche ErroreScontrinoTroppoLungo
+    anthropic.APIError,
+    MistralError,
+    NoResponseError,
+    OSError,  # immagine mancante o illeggibile
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -161,16 +175,17 @@ def _crea_provider(nome: str | None) -> Provider:
 async def _estrai_tutti(
     args: argparse.Namespace,
     scontrini: list[tuple[Path, AnnotazioneScontrino]],
-    provider: Provider | None,
+    provider: Provider,
 ) -> int:
     # Un solo event loop per tutta la corsa: i client dei provider non sopravvivono al loro loop.
     scritte = 0
     for file, annotazione in scontrini:
         try:
             dati = (args.data / annotazione.immagine).read_bytes()
-            assert provider is not None
             esito = await estrai_scontrino(provider, dati)
-        except Exception as e:  # estrazione fallita: nessun file, si passa allo scontrino dopo
+        except _ERRORI_DI_ESTRAZIONE as e:
+            # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
+            (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
             print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
             continue
         predizione = PredizioneScontrino(
@@ -190,9 +205,10 @@ async def _estrai_tutti(
 
 def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     golden = carica_golden(args.golden, args.data)
-    if golden.scontrini and provider is None:
-        provider = _crea_provider(args.provider)
-    scritte = asyncio.run(_estrai_tutti(args, golden.scontrini, provider))
+    scritte = 0
+    if golden.scontrini:
+        provider = provider or _crea_provider(args.provider)
+        scritte = asyncio.run(_estrai_tutti(args, golden.scontrini, provider))
     print(f"OK: {scritte} predizioni su {len(golden.scontrini)} scontrini in {args.out}")
     return 0
 

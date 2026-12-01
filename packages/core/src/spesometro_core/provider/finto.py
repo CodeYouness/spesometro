@@ -20,6 +20,8 @@ class ProviderFinto:
     """Restituisce in ordine le risposte programmate (un'eccezione programmata viene sollevata)
     e registra ogni chiamata in `chiamate`."""
 
+    modello = "claude-haiku-5-5"
+
     def __init__(self, risposte: Sequence[RispostaProvider | Exception]) -> None:
         self._risposte = list(risposte)
         self.chiamate: list[ChiamataProvider] = []

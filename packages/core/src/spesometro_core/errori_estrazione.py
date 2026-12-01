@@ -13,23 +13,38 @@ Gli errori dell'SDK dopo i retry (429 esauriti, rete, 5xx) e i rifiuti prima del
 """
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from decimal import Decimal
 
 from spesometro_core.redazione import Json
 
 
+@dataclass(frozen=True)
+class Violazione:
+    """Un campo che non passa la validazione: percorso con i punti e codice Pydantic, mai il
+    valore."""
+
+    percorso: str
+    codice: str
+
+
 class ErroreEstrazione(Exception):
-    """Base: l'estrazione è fallita dopo la chiamata al modello."""
+    """Base: l'estrazione è fallita dopo la chiamata al modello.
+
+    Le sottoclassi senza dettagli (rifiuto, troncamento) fissano solo `MESSAGGIO`.
+    """
+
+    MESSAGGIO = "estrazione fallita"
 
     def __init__(
         self,
-        messaggio: str,
         *,
         json_grezzo: Mapping[str, Json] | None,
         costo_usd: Decimal,
         tentativi: int,
+        messaggio: str | None = None,
     ) -> None:
-        super().__init__(messaggio)
+        super().__init__(messaggio or self.MESSAGGIO)
         self.json_grezzo = json_grezzo  # già redatto; None se il modello non ha scritto JSON
         self.costo_usd = costo_usd  # somma di tutti i tentativi fatti
         self.tentativi = tentativi
@@ -40,46 +55,29 @@ class OutputNonValido(ErroreEstrazione):
 
     def __init__(
         self,
-        violazioni: tuple[tuple[str, str], ...],
+        violazioni: tuple[Violazione, ...],
         *,
         json_grezzo: Mapping[str, Json] | None,
         costo_usd: Decimal,
         tentativi: int,
     ) -> None:
-        elenco = "; ".join(f"{percorso or '(radice)'}: {codice}" for percorso, codice in violazioni)
+        elenco = "; ".join(f"{v.percorso or '(radice)'}: {v.codice}" for v in violazioni)
         super().__init__(
-            f"output del modello non valido ({len(violazioni)} violazioni): {elenco}",
             json_grezzo=json_grezzo,
             costo_usd=costo_usd,
             tentativi=tentativi,
+            messaggio=f"output del modello non valido ({len(violazioni)} violazioni): {elenco}",
         )
-        # (percorso del campo con i punti, codice Pydantic): mai i valori.
         self.violazioni = violazioni
 
 
 class RifiutoDelModello(ErroreEstrazione):
     """Il modello ha rifiutato di rispondere: il testo non è un risultato."""
 
-    def __init__(
-        self, *, json_grezzo: Mapping[str, Json] | None, costo_usd: Decimal, tentativi: int
-    ) -> None:
-        super().__init__(
-            "il modello ha rifiutato l'estrazione",
-            json_grezzo=json_grezzo,
-            costo_usd=costo_usd,
-            tentativi=tentativi,
-        )
+    MESSAGGIO = "il modello ha rifiutato l'estrazione"
 
 
 class RispostaTroncata(ErroreEstrazione):
     """La risposta si è fermata al limite di token: il JSON può essere tagliato."""
 
-    def __init__(
-        self, *, json_grezzo: Mapping[str, Json] | None, costo_usd: Decimal, tentativi: int
-    ) -> None:
-        super().__init__(
-            "risposta del modello troncata per limite di token",
-            json_grezzo=json_grezzo,
-            costo_usd=costo_usd,
-            tentativi=tentativi,
-        )
+    MESSAGGIO = "risposta del modello troncata per limite di token"
