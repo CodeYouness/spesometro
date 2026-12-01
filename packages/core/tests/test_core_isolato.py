@@ -12,7 +12,13 @@ AMMESSE = {"pydantic", "pillow", "anthropic", "langsmith"}
 VIETATI = ("nicegui", "fastapi", "starlette", "sqlalchemy", "asyncpg", "psycopg", "httpx", "httpx2")
 # Moduli puri: non caricano nemmeno gli SDK (e quindi `httpx2`). Il pacchetto `provider`
 # si importa solo per percorso esplicito e non è riesportato da `spesometro_core/__init__.py`.
-MODULI_PURI = ["redazione", "riduzione_immagine", "estrazione_scontrino", "provider.base"]
+MODULI_PURI = [
+    "redazione",
+    "riduzione_immagine",
+    "estrazione_scontrino",
+    "errori_estrazione",
+    "provider.base",
+]
 
 
 def test_core_dipende_solo_da_sdk_dei_provider_pydantic_e_pillow() -> None:

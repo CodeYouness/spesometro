@@ -1,0 +1,108 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '55860'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"type":"error","error":{"type":"rate_limit_error","message":"Rate limited"}}'
+    headers:
+      content-type:
+      - application/json
+      retry-after-ms:
+      - '1'
+    status:
+      code: 429
+      message: Too Many Requests
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '55860'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011ChbiDHp5sEjHuKcih8MNn","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"CAQSnwkKEAgUGAI4AUIIdGhpbmtpbmcSDDJjR37AMpE7WHP6OBoMSvZa1ZzyMH1fjCu2IjASR4eZolIo6UOIWX0ItJ5ufcbHujuDV5Kxv7NKVyBhOwdkBPQ2GJ/8/N04/vlbq+YqvAiEDg1ze93/1GU/rskwHy0NC8kVJsM5Ii+0zR/FMhKpJwtC/MH18zfb8G+J/KB+TH19ut6rkPfM6Geqnk3zeJfzEK7SAf1LCcQDQ4NhZ9hUQqBUDPRMxlJpoFe/320EeVPx65fAfiLBqHUgSReeR8G0mA5nVxpVfWLFnMH1Rfms4nsvL/YQGhn1eTpWpffAJLDQFdjJMhT3GkjFJy3u5/wFXO+3FIkj4T22UBYkiM4gcYpkvhsJHJqCzteU6drb4kZrlJ5kZNeT1dC3qR7YP1bQoCo+zJfHa3eyjE16NhMhtx+KehZE6K0cvtFsF9IjICBugrTfrXIESMMBzpYfAZ7TGEAjI9cTbDNacN+zSTdnq+/GveQbpD2i7/ttsXrneT5Enh3MA6ESPhF3DWkbgxGZ80YV+x2ym9IWD3TpfGXVdANc/H4Wgw0vkY2g3dYvj88dXaXn1VU1/6rU1fFd44143s86pngPvnXhlAO7X6lhn1PTuhfNZqdIoqNz+pCD3ORnznh9UCfAh3KJyd7x+E0oggBwK5PSMVXW+CJ3B+Cbjj+MQKdHzdP52QBNXFWJfWtx3qoEhhmdWHM4leDtkI7uBq+xHsEJjmSw+WTF1BxwbnSXARJ5BeHpnQej/qfxKvDtRACmE4yybJhMRNpV7dit/WXwl/XXAuYdVYWUMarluYUujYxS1OyZ00n+8k0t3dAzo++bRH67NABiszGyY9cyTREAE4Bm/vsY9cWZnJBcRS/IcFk0hyr6DBtd1Ut4eYVsuyWdbNgUVnJ+hZLE6ZsaxfsMBSpCrdlTdjil9F1KkrOQAT/GYa0TcadMM4tZoOXe+MtHb7EGR2qCKsiudQqdUK9etHJ+87Apey87MKVoMg5A7BF4vhJmtHUf/50C2kfVE9g5Ugp8Sz/XIA09S/LtWM8NFfcz5xYZvdujgsAFUwY0SOFEdRP/mrSu9e3mOW5g/v9CPKCX5r0WwMwPGW2D0cvWxd8l1dpK1HEqwX+vNsK24yDAGM3ONc5NBLfuesTwz4JV7IhrZ4tu0SSMgOPUk5/pnifWsBWrWQ05Shy5GL0ITcZyWTZtOm88romaiLJmuS4r1+sGK+3kC9Ei3TvoVvl/zV4hTfsQZ9m+f8JJaJDcp3gneK3yii5gDiQxZNDXYP5L72Hj/+VBmc04Rrsc8NsySF14/ODuNmMHS3UIPDeMYhc/UohyTjr6KrUkWN4y+WPTmkMJa3SDtFIp59JgO3vaypjuiQp4+PzqhyHi4PgDKRQEdiCASYB/n0/b2hHejq8JfOuCozLfcOp7F5woST375jedJQUowj4SKR9voqkM3qZMavxKQuXNeSykMcHIxVvfFRtAwSGWFqOGDcL+tfBY59eUm3TyAb4ekHb9zYMI9jSIJI4V/RoMkrc7SvBf+mGJOvYgTB8/QF3ykhulgonL8PG+D5uyEjiFGAE="},{"type":"text","text":"{\"catena\":\"lidl\",\"data\":\"2026-11-02\",\"ora\":\"18:45:00\",\"totale\":11.40,\"righe\":[{\"testo_grezzo\":\"LATTE
+        PS UHT 1L 2 x 1,29\",\"quantita\":2,\"prezzo\":2.58},{\"testo_grezzo\":\"PASTA
+        SPAGHETTI 500G 3 x 0,99\",\"quantita\":3,\"prezzo\":2.97},{\"testo_grezzo\":\"YOGURT
+        BIANCO 2X125G\",\"quantita\":1,\"prezzo\":3.54},{\"testo_grezzo\":\"MELE GOLDEN
+        SFUSE 1.250 x 1,85\",\"quantita\":1.250,\"prezzo\":2.31}],\"sconti_scontrino\":[]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1933,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":563,"output_tokens_details":{"thinking_tokens":309},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1
