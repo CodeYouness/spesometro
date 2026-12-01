@@ -14,7 +14,7 @@ Allineato alla SPEC v1.4 (9/11). Ordine di dipendenza: 01 → 02, 03, 05, 06 →
 | 05 | Minimizzazione: ridimensionamento e redazione del JSON      | 1 h   | fatto (26/11)   | 01             |
 | 06 | Schemi di estrazione, formato del golden set e scorer       | 1,5 h | fatto (25/11)   | 01             |
 | 07 | Annotazione del golden set S1                               | 3 h   | fatto (1/12)    | 06             |
-| 08 | Estrazione scontrini con Provider e guardrail somma/totale  | 3 h   | ready-for-agent | 05, 06, 07     |
+| 08 | Estrazione scontrini con Provider e guardrail somma/totale  | 3 h   | fatto (1/12)    | 05, 06, 07     |
 | 09 | Estrazione volantini e gate di precision S1                 | 3 h   | ready-for-agent | 06, 07, 08     |
 
 Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi).

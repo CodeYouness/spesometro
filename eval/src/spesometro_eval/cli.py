@@ -1,10 +1,24 @@
-"""Comandi: `scheletro`, `valida`, `report`. Nessuna chiamata a modelli, nessuna rete."""
+"""Comandi: `scheletro`, `valida`, `report`, `estrai`.
+
+Solo `estrai` usa la rete (chiama il provider scelto con `VISION_PROVIDER` o `--provider`) e
+scrive le predizioni in `data/predizioni/<modello>/`, fuori da git. Gli altri non toccano
+modelli né rete.
+"""
 
 import argparse
+import asyncio
+import os
 import sys
 from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
+
+import anthropic
+from mistralai.client.errors import MistralError, NoResponseError
+from spesometro_core.errori_estrazione import ErroreEstrazione
+from spesometro_core.estrazione_scontrino import estrai_scontrino
+from spesometro_core.provider.base import Provider
+from spesometro_core.riduzione_immagine import ErroreImmagine
 
 from spesometro_eval.caricamento import (
     CARTELLA_SCONTRINI,
@@ -16,6 +30,7 @@ from spesometro_eval.caricamento import (
     scheletro_pagina,
     sha256_pagina,
 )
+from spesometro_eval.modelli import AnnotazioneScontrino, PredizioneScontrino
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.scorer import SOGLIA_SOMIGLIANZA
 
@@ -23,6 +38,17 @@ RADICE = Path(__file__).resolve().parents[3]
 GOLDEN = RADICE / "eval" / "golden"
 DATA = RADICE / "data"
 REPORTS = RADICE / "eval" / "reports"
+PREDIZIONI = DATA / "predizioni"
+
+# Fallimenti attesi di una singola estrazione: si salta lo scontrino. Il resto è un bug e sale.
+_ERRORI_DI_ESTRAZIONE = (
+    ErroreEstrazione,
+    ErroreImmagine,  # anche ErroreScontrinoTroppoLungo
+    anthropic.APIError,
+    MistralError,
+    NoResponseError,
+    OSError,  # immagine mancante o illeggibile
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -53,6 +79,22 @@ def _parser() -> argparse.ArgumentParser:
         type=float,
         default=SOGLIA_SOMIGLIANZA,
         help="somiglianza minima del nome per accoppiare due offerte (default %(default)s)",
+    )
+
+    estrai = sub.add_parser(
+        "estrai", help="estrae gli scontrini del golden set col provider (usa la rete)"
+    )
+    estrai.add_argument("--golden", type=Path, default=GOLDEN)
+    estrai.add_argument("--data", type=Path, default=DATA)
+    estrai.add_argument(
+        "--out",
+        type=Path,
+        default=PREDIZIONI,
+        help="cartella base: le predizioni vanno in <out>/<modello>/ (default %(default)s)",
+    )
+    estrai.add_argument(
+        "--provider",
+        help="provider (anthropic, mistral...); se omesso vale VISION_PROVIDER",
     )
     return parser
 
@@ -121,10 +163,63 @@ def _report(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
+def _crea_provider(nome: str | None) -> Provider:
+    from spesometro_core.provider.selezione import crea_provider
+
+    env = dict(os.environ)
+    if nome:
+        env["VISION_PROVIDER"] = nome
+    return crea_provider(env)
+
+
+async def _estrai_tutti(
+    args: argparse.Namespace,
+    scontrini: list[tuple[Path, AnnotazioneScontrino]],
+    provider: Provider,
+) -> int:
+    # Un solo event loop per tutta la corsa: i client dei provider non sopravvivono al loro loop.
+    scritte = 0
+    for file, annotazione in scontrini:
+        try:
+            dati = (args.data / annotazione.immagine).read_bytes()
+            esito = await estrai_scontrino(provider, dati)
+        except _ERRORI_DI_ESTRAZIONE as e:
+            # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
+            (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
+            print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
+            continue
+        predizione = PredizioneScontrino(
+            immagine=annotazione.immagine,
+            contenuto=esito.scontrino,
+            modello=esito.modello,
+            versione_prompt=esito.versione_prompt,
+            costo_usd=esito.costo_usd,
+            tempo_s=esito.tempo_s,
+        )
+        destinazione = args.out / esito.modello / f"{file.stem}.json"
+        destinazione.parent.mkdir(parents=True, exist_ok=True)
+        destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
+        scritte += 1
+    return scritte
+
+
+def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
+    golden = carica_golden(args.golden, args.data)
+    scritte = 0
+    if golden.scontrini:
+        provider = provider or _crea_provider(args.provider)
+        scritte = asyncio.run(_estrai_tutti(args, golden.scontrini, provider))
+    print(f"OK: {scritte} predizioni su {len(golden.scontrini)} scontrini in {args.out}")
+    return 0
+
+
+def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None) -> int:
+    """`provider` è il punto d'iniezione dei test; in uso reale lo sceglie `estrai`."""
     args = _parser().parse_args(argv)
     comandi = {"scheletro": _scheletro, "valida": _valida, "report": _report}
     try:
+        if args.comando == "estrai":
+            return _estrai(args, provider)
         return comandi[args.comando](args)
     except ErroreGolden as e:
         print(f"ERRORE {e}", file=sys.stderr)

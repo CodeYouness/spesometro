@@ -1,0 +1,115 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '71367'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011Chbigf8zTpWo2htNfKehc","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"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"},{"type":"text","text":"{\"catena\":\"lidl\",\"data\":\"2026-11-02\",\"ora\":\"09:12:00\",\"totale\":10.09,\"righe\":[{\"testo_grezzo\":\"LATTE
+        PS UHT 1L\",\"quantita\":2,\"prezzo\":2.58},{\"testo_grezzo\":\"BANANE\",\"quantita\":1.25,\"prezzo\":2.31,\"sconto\":0.31},{\"testo_grezzo\":\"PASTA
+        SPAGHETTI 500G\",\"quantita\":3,\"prezzo\":2.97},{\"testo_grezzo\":\"VUOTO
+        A RENDERE\",\"quantita\":1,\"prezzo\":-0.5},{\"testo_grezzo\":\"YOGURT BIANCO
+        2X125G\",\"quantita\":1,\"prezzo\":3.54}],\"sconti_scontrino\":[{\"descrizione\":\"BUONO
+        SCONTO ESEMPIO\",\"importo\":0.5}]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":2092,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":1165,"output_tokens_details":{"thinking_tokens":866},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '72086'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011Chbih4gLcc17zP6pL9hnV","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"CAQSzA8KEAgUGAI4AUIIdGhpbmtpbmcSDD0vM3P6C1dAppCnAxoM3b7aWBaKcHYI1pQ0IjALMlpIgvVM4pscB0Q083vCQ9Vf35oJKafEkRwF9VsEzDFTWt8aEkJyG49aSZK/masq6Q4nCYfI0/j2flgE5NEYTkcCPi1X/Q5AVd5V+hxZHv3rXA3YvCiv6GmD9UhWizV/bJYkE91ZH/pbcWGqTx1EESoRiJjrF0aQJuC5BzVvzEYNMAEO8FODLyaEG5wOc7uU33kJg4OR6TJBSfp2ktQ+8icrM+IPtlPj01OkrL2Tn/uQ+haOM5F6uUkOyxnXKkzOAlzVr3RXFw0o8MZxqjRbupoa4nxv7W7m5X66iI7xQmJnhQNI8YBSn+e1bEqm2/s8p91CVWVUAygD/mOheaXGNjY1fB6SJGDjzEUpPe23NY39aJ1qnac1B6D67QOxB/acJPKW43ah8hlzP7KlcEg1IXOnHKaEbHrcy8PsA9NasGQZ2HWY3wRbK142MvXUL5eJ4V2LsgwX4OrYudNt9BxFqiSp7NZ18cl3tHaDFECDNucNqTEyiHyPVaTtqSVXu6zDeGZq+/RU+znzwWbRSqD6Z8maku2yxm3S5v6EST3z5mj0lDzhpwdk8NFhnF0y539p71dlVkteZ08FyAb2PYj2pqygGa9GkE7Btle0DcHshlph7Dt3qgRQ6hZnevklz28+5eDz6lgzwnA0Se90XR17gwbWW95N38SoAZ6Z80BovJ3FT4r00/o7a0iGCEqzaVm40dXYv26OB5lbALjDdgks4WyCbanCRrqG6gJpgISGqulbBj/WfAUqBsYpu/P8acZlaHNPbcm0K+z/VZajl3iLMK4TD5WUNVN5M2SzVpE3rL+q/Fv4+umNygW/OXsd4wXZtzaQ224q3lBa1KxQ76bxktYpHOrvAuxw+u8zzDNGWAmeHAToEjpcT+ahqqhepg8+NkKfUhbPEFdI2E+Vt7zcX6FKdUqu+IfA6FCjCesNlQttVqgPAaXIJKRlnhJhJJpKSIoKDSzKnpL9NWhZEbUhPushpFI+bpwhg4tV0GaFrYqHDJfY49NfnwebMteCGEdEjZKavoJ7nmPekK6Wn21LMZMIVquWtlQJQr3UWT3epfc9+QB025cxvVRvRhOMgAZCnF7E0mgt0Zfuv1Sa0+9F49nQwQ8bHtGORnmTkxEq0r0P7UDhXUFCjW5jx3hrhU/7EtAQJE5EpPDt1Cas/QrIX5UiIwAVzb50G8SWynj3RJmcWxHvsar5+uB4tKv8JbLFFuUiJwA0VvOOLtzzunm6EibunTAMVNxcDIAVgmHnkNNFZq3by8agTeZtWqGITsmlZzeiPROLbx4GAwZVMnhMpEBjF0pDbpem2T7SKuPGnFSPsb3T8AulSnc94CU6AxT209C7+w+x631hXIzy2O36tKVndqfYstHfFbehCJnjEYagH2AmGxNhcPbGSwnbZmtsd/9BOU6TQC+NycXth/cJc7xTLzLyQ65RDIYRJ9imjeXultfSoo9jp1MoEuHa0xGixLRPlKS1XD+qrswptwbw3azGrnIXfLRpYTYeeSqEvNvj64EdIyUfM/bA+/7Yczq7PZnsYE3BSuD6ATF63/WpXjjmdWW/YaBh5+fcZ/oe3dplPPFko8fhhReo9jM6qeCEuykpsArwTbF6kf+gMYudMR7lJMurUEB/tGblryiuXVDty3936qDIiMX5f13uVwp5dNfd6K6tToj//K9XKZuBYsjOhC3+lzYLCkz9eeEhccJzuL+5A5gJE0O+nWEW15rygHHyiZk0xFs/4ovxqrieXjYgfuzuXgH+9baOvI9wY54x2YU2/vgFkbFrP4l1nV0Ur22SBOKfnyrS3GfczPjIgCbcu15rocYWskqPgd35g8uH/VORXwLou8OGUqme2RIJvtZiwhXHmNP/8K0TRI+rCTMm9hMYEYGLErgnXKdo6pCPGuH/c4l7v4yGWI3FjCy9/7MsJLM4TElpeHgDNg5bcKtKuH4PjcaV2J49XX4ADoCKRbKONrESRMg9FAx9WhxIC/2/2swKxVp0oEuweAXxs1cE3BsTjR2Xxz6f17IWmkwB4cMwOQeZbDlUIhEGt9yaM+V0094VEe09yPLD4dXihkNs/SB3l6snrN+nxXql1esrU1d9dLKpiaHGzl4vyth7/jRSSXrVhAuL7++riA85BfhqdORh0nD9uDPgs0nNjJ1/bCCV8fDtpWILuEy73IkZKQnur8qDVI39Rtv8KmdNtFUvksbP5w+DuZtU0bVx+oUD4Iok6SfCIrqWO+ITvrOTqWwXbZ70+wKZLSCU5yzgVUgtSmxUgfQxtKlIjh0CDLCDme0V2NGEA3I9Lv0KrCRJNNXdBRpND9r3sK78HQC6K1ncvMIJrx/42a2Gi1OJcLSJhRj/tjKAUuJxA7PsoZDS9HjpMUWkecbZcAM9R1bkg4AB9qsJZ/AuYSuOlRSIg6ck4l2DEUi+BwyQT6BT3iqkwxjRc7eTy3MFQBQtH6DqOMTnA/JfmtZc42BHXrsyMmauyEIleGJ1L+Y1018MShdA2FCdJ9oT62lEWysNZRaRP8KwMY/ubkxjnr8pRnQV0p5XFt+YH7BtRspqzjHXL3jHo/wd2vjuNTz8pS2+gJvNjgDLlzDZsFGJIKdvGAE="},{"type":"text","text":"{\"catena\":
+        \"lidl\", \"data\": \"2026-11-02\", \"ora\": \"09:12:00\", \"totale\": 10.09,
+        \"righe\": [{\"testo_grezzo\": \"LATTE PS UHT 1L\", \"quantita\": 2, \"prezzo\":
+        2.58, \"sconto\": 0}, {\"testo_grezzo\": \"BANANE\", \"quantita\": 1.25, \"prezzo\":
+        2.31, \"sconto\": 0.31}, {\"testo_grezzo\": \"PASTA SPAGHETTI 500G\", \"quantita\":
+        3, \"prezzo\": 2.97, \"sconto\": 0}, {\"testo_grezzo\": \"VUOTO A RENDERE\",
+        \"quantita\": 1, \"prezzo\": -0.5, \"sconto\": 0}, {\"testo_grezzo\": \"YOGURT
+        BIANCO 2X125G\", \"quantita\": 1, \"prezzo\": 3.54, \"sconto\": 0}], \"sconti_scontrino\":
+        [{\"descrizione\": \"BUONO SCONTO ESEMPIO\", \"importo\": 0.5}]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":2442,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":939,"output_tokens_details":{"thinking_tokens":583},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

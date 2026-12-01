@@ -102,7 +102,7 @@ Obbligatori per ogni offerta: `testo_grezzo`, `prezzo_confezione`, `condizione`.
 
 1. **La pagina si annota per intero.** Ogni offerta stampata sulla pagina entra nell'annotazione, anche se illeggibile o poco interessante: la recall e la precision (ADR 0015) hanno senso solo se l'elenco è completo.
 2. **Un campo non stampato resta vuoto (`null`) e non si calcola mai.** Niente prezzo al kg ricavato a mente, niente validità dedotta dalla copertina: se la pagina non lo mostra, resta vuoto. La validità mancante sull'offerta viene ereditata dal volantino al salvataggio, non qui.
-3. **Lo sconto di riga va sulla riga a cui si riferisce** (`sconto` di quella riga, come `BANANE` nell'esempio), così il prezzo pagato per quel prodotto è ricostruibile.
+3. **Lo sconto di riga va sulla riga a cui si riferisce** (`sconto` di quella riga, come `BANANE` nell'esempio), così il prezzo pagato per quel prodotto è ricostruibile. Gli importi di sconto (`sconto` di riga e `importo` in `sconti_scontrino`) sono sempre positivi, anche se sullo scontrino sono stampati col segno meno.
 4. **Un buono non legato a una riga è uno sconto di scontrino**: va in `sconti_scontrino`, non come riga.
 5. **Resi e vuoti a rendere sono righe con `prezzo` negativo** (come `VUOTO A RENDERE`).
 6. **Uno scontrino senza data o senza ora resta nel golden set**: `data` o `ora` a `null`. Resta obbligatorio il `totale`.

@@ -1,1 +1,10 @@
-{"versione": "1", "data": "2026-12-01"}
+{
+ "versione": "1",
+ "data": "2026-12-01",
+ "limiti": [
+  "Annotazioni precompilate da un modello e verificate a mano: un errore sistematico del modello può essere sfuggito alla verifica e favorirlo nel confronto.",
+  "Nessuno scontrino Eurospin o Coop: le catene presenti sono Lidl, Conad e Iperlando.",
+  "Solo 10 scontrini: le percentuali per campo hanno un'incertezza ampia e differenze di pochi punti non sono significative.",
+  "Le offerte dei volantini non sono incluse in questa misura."
+ ]
+}

@@ -1,0 +1,289 @@
+{
+  "catena": "lidl",
+  "data": "2026-11-02",
+  "ora": "17:30",
+  "totale": "108.08",
+  "righe": [
+    {
+      "testo_grezzo": "PANE CASSETTA #01",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "LATTE PS UHT 1L #02",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "PASTA PENNE 500G #03",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "RISO CARNAROLI 1KG #04",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "PASSATA POMODORO #05",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "OLIO EVO 1L #06",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "BISCOTTI FROLLINI #07",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "YOGURT BIANCO 2X125G #08",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "MOZZARELLA 125G #09",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "PETTO DI POLLO #10",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "INSALATA MISTA #11",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "ACQUA NAT 6X1.5L #12",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "CAFFE MACINATO #13",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "ZUCCHERO 1KG #14",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "FARINA 00 1KG #15",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "UOVA FRESCHE 6PZ #16",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "PANE CASSETTA #17",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "LATTE PS UHT 1L #18",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "PASTA PENNE 500G #19",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "RISO CARNAROLI 1KG #20",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "PASSATA POMODORO #21",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "OLIO EVO 1L #22",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "BISCOTTI FROLLINI #23",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "YOGURT BIANCO 2X125G #24",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "MOZZARELLA 125G #25",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "PETTO DI POLLO #26",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "INSALATA MISTA #27",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "ACQUA NAT 6X1.5L #28",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "CAFFE MACINATO #29",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "ZUCCHERO 1KG #30",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "FARINA 00 1KG #31",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "UOVA FRESCHE 6PZ #32",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "PANE CASSETTA #33",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "LATTE PS UHT 1L #34",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "PASTA PENNE 500G #35",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "RISO CARNAROLI 1KG #36",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "PASSATA POMODORO #37",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "OLIO EVO 1L #38",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "BISCOTTI FROLLINI #39",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "YOGURT BIANCO 2X125G #40",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "MOZZARELLA 125G #41",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "PETTO DI POLLO #42",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "INSALATA MISTA #43",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "ACQUA NAT 6X1.5L #44",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "CAFFE MACINATO #45",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "ZUCCHERO 1KG #46",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "FARINA 00 1KG #47",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "UOVA FRESCHE 6PZ #48",
+      "quantita": "1",
+      "prezzo": "1.35"
+    },
+    {
+      "testo_grezzo": "PANE CASSETTA #49",
+      "quantita": "1",
+      "prezzo": "1.19"
+    },
+    {
+      "testo_grezzo": "LATTE PS UHT 1L #50",
+      "quantita": "1",
+      "prezzo": "0.99"
+    },
+    {
+      "testo_grezzo": "PASTA PENNE 500G #51",
+      "quantita": "1",
+      "prezzo": "1.49"
+    },
+    {
+      "testo_grezzo": "RISO CARNAROLI 1KG #52",
+      "quantita": "1",
+      "prezzo": "2.29"
+    },
+    {
+      "testo_grezzo": "PASSATA POMODORO #53",
+      "quantita": "1",
+      "prezzo": "0.85"
+    },
+    {
+      "testo_grezzo": "OLIO EVO 1L #54",
+      "quantita": "1",
+      "prezzo": "5.49"
+    },
+    {
+      "testo_grezzo": "BISCOTTI FROLLINI #55",
+      "quantita": "1",
+      "prezzo": "1.79"
+    },
+    {
+      "testo_grezzo": "YOGURT BIANCO 2X125G #56",
+      "quantita": "1",
+      "prezzo": "1.35"
+    }
+  ],
+  "sconti_scontrino": []
+}
