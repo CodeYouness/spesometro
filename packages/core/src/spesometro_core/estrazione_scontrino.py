@@ -13,6 +13,13 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import cast
 
+from pydantic import ValidationError
+
+from spesometro_core.errori_estrazione import (
+    OutputNonValido,
+    RifiutoDelModello,
+    RispostaTroncata,
+)
 from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider, Turno
 from spesometro_core.provider.listino import costo_usd
 from spesometro_core.redazione import Json, redigi
@@ -105,8 +112,31 @@ def _costo(risposta: RispostaProvider) -> Decimal:
 def _esito(
     risposta: RispostaProvider, *, tentativi: int, costo: Decimal, inizio: float
 ) -> EsitoEstrazione:
-    redatto = redigi(cast(Json, json.loads(risposta.testo_json)))
-    scontrino = Scontrino.model_validate(redatto.dati)
+    # Prima il motivo di arresto, poi il JSON: un rifiuto o una risposta tagliata non sono mai
+    # un risultato, anche se il testo per caso si legge.
+    if risposta.motivo_arresto is MotivoArresto.RIFIUTO:
+        raise RifiutoDelModello(
+            json_grezzo=_json_redatto(risposta.testo_json), costo_usd=costo, tentativi=tentativi
+        )
+    if risposta.motivo_arresto is MotivoArresto.TRONCATA:
+        raise RispostaTroncata(
+            json_grezzo=_json_redatto(risposta.testo_json), costo_usd=costo, tentativi=tentativi
+        )
+    try:
+        dati = cast(Json, json.loads(risposta.testo_json))
+    except ValueError:
+        raise OutputNonValido(
+            (("", "json_invalid"),), json_grezzo=None, costo_usd=costo, tentativi=tentativi
+        ) from None
+    redatto = redigi(dati)
+    grezzo = cast(Mapping[str, Json], redatto.dati) if isinstance(redatto.dati, dict) else None
+    try:
+        scontrino = Scontrino.model_validate(redatto.dati)
+    except ValidationError as errore:
+        # `from None`: la ValidationError porta i valori di ingresso, che non devono uscire.
+        raise OutputNonValido(
+            _violazioni(errore), json_grezzo=grezzo, costo_usd=costo, tentativi=tentativi
+        ) from None
     return EsitoEstrazione(
         scontrino=scontrino,
         estrazione_grezza=cast(Mapping[str, Json], redatto.dati),
@@ -118,4 +148,24 @@ def _esito(
         costo_usd=costo,
         tempo_s=time.perf_counter() - inizio,
         motivo_arresto=risposta.motivo_arresto,
+    )
+
+
+def _json_redatto(testo: str) -> Mapping[str, Json] | None:
+    """Il JSON di una risposta che non è un risultato, se si legge, redatto; altrimenti None."""
+    try:
+        dati = json.loads(testo)
+    except ValueError:
+        return None
+    if not isinstance(dati, dict):
+        return None
+    return cast(Mapping[str, Json], redigi(cast(Json, dati)).dati)
+
+
+def _violazioni(errore: ValidationError) -> tuple[tuple[str, str], ...]:
+    return tuple(
+        (".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
+        for dettaglio in errore.errors(
+            include_url=False, include_context=False, include_input=False
+        )
     )
