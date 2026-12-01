@@ -1,0 +1,29 @@
+{
+  "catena": "lidl",
+  "data": "2026-11-02",
+  "ora": "18:45",
+  "totale": "11.40",
+  "righe": [
+    {
+      "testo_grezzo": "LATTE PS UHT 1L",
+      "quantita": "2",
+      "prezzo": "2.58"
+    },
+    {
+      "testo_grezzo": "PASTA SPAGHETTI 500G",
+      "quantita": "3",
+      "prezzo": "2.97"
+    },
+    {
+      "testo_grezzo": "YOGURT BIANCO 2X125G",
+      "quantita": "1",
+      "prezzo": "3.54"
+    },
+    {
+      "testo_grezzo": "MELE GOLDEN SFUSE",
+      "quantita": "1.250",
+      "prezzo": "2.31"
+    }
+  ],
+  "sconti_scontrino": []
+}
