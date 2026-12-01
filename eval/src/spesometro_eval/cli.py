@@ -26,7 +26,7 @@ from spesometro_eval.caricamento import (
     scheletro_pagina,
     sha256_pagina,
 )
-from spesometro_eval.modelli import PredizioneScontrino
+from spesometro_eval.modelli import AnnotazioneScontrino, PredizioneScontrino
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.scorer import SOGLIA_SOMIGLIANZA
 
@@ -158,16 +158,18 @@ def _crea_provider(nome: str | None) -> Provider:
     return crea_provider(env)
 
 
-def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
-    golden = carica_golden(args.golden, args.data)
-    if golden.scontrini and provider is None:
-        provider = _crea_provider(args.provider)
+async def _estrai_tutti(
+    args: argparse.Namespace,
+    scontrini: list[tuple[Path, AnnotazioneScontrino]],
+    provider: Provider | None,
+) -> int:
+    # Un solo event loop per tutta la corsa: i client dei provider non sopravvivono al loro loop.
     scritte = 0
-    for file, annotazione in golden.scontrini:
+    for file, annotazione in scontrini:
         try:
             dati = (args.data / annotazione.immagine).read_bytes()
             assert provider is not None
-            esito = asyncio.run(estrai_scontrino(provider, dati))
+            esito = await estrai_scontrino(provider, dati)
         except Exception as e:  # estrazione fallita: nessun file, si passa allo scontrino dopo
             print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
             continue
@@ -183,6 +185,14 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
         destinazione.parent.mkdir(parents=True, exist_ok=True)
         destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
         scritte += 1
+    return scritte
+
+
+def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
+    golden = carica_golden(args.golden, args.data)
+    if golden.scontrini and provider is None:
+        provider = _crea_provider(args.provider)
+    scritte = asyncio.run(_estrai_tutti(args, golden.scontrini, provider))
     print(f"OK: {scritte} predizioni su {len(golden.scontrini)} scontrini in {args.out}")
     return 0
 

@@ -131,6 +131,28 @@ def test_un_estrazione_fallita_non_lascia_file_e_il_comando_prosegue(
     assert "s1" in err and "s2" in err and "ERRORE" in err
 
 
+def test_tutte_le_estrazioni_girano_nello_stesso_event_loop(cartelle: Cartelle) -> None:
+    # I client asincroni dei provider tengono connessioni legate al loop: un loop per
+    # scontrino le lascia orfane ("Event loop is closed" dal secondo scontrino in poi).
+    import asyncio
+
+    cicli: list[asyncio.AbstractEventLoop] = []
+
+    class Spia(ProviderFinto):
+        async def genera(self, *args: Any, **kwargs: Any) -> Any:
+            cicli.append(asyncio.get_running_loop())
+            return await super().genera(*args, **kwargs)
+
+    prepara(cartelle, "s1", "s2")
+
+    main(
+        argomenti(cartelle),
+        provider=Spia([risposta_finta(CONTENUTO), risposta_finta(CONTENUTO)]),
+    )
+
+    assert len(cicli) == 2 and cicli[0] is cicli[1]
+
+
 def test_immagine_mancante_e_saltata(
     cartelle: Cartelle, capsys: pytest.CaptureFixture[str]
 ) -> None:
