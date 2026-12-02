@@ -71,7 +71,8 @@ def postgres_base_url() -> Iterator[str]:
                 time.sleep(0.5)
         yield url
     finally:
-        subprocess.run(["docker", "rm", "-f", nome], capture_output=True)
+        # `-v`: senza, il volume anonimo dei dati (1,5 GB a sessione) resta sul disco.
+        subprocess.run(["docker", "rm", "-f", "-v", nome], capture_output=True)
 
 
 async def _execute(url: str, sql: str, *args: Any) -> list[asyncpg.Record]:
