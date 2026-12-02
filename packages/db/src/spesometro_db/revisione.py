@@ -1,0 +1,218 @@
+"""Coda di revisione: l'elenco di ciò che il matching ha deciso da solo e le azioni su di esso.
+
+Spec del matching («Coda di revisione», Q12), ADR 0021 e 0014, GLOSSARY («Coda di revisione»).
+La coda non è un cancello: i dati `auto` sono già usati; la revisione è lo `stato` della
+provenienza, non una riga separata.
+
+**Elemento in revisione** (definizione unica, `_alias_in_revisione` e `_prodotto_in_revisione`):
+un `ProductAlias` `auto` (un abbinamento) o un `Product` `auto` (gruppo, formato, attributi).
+`conta_elementi_in_revisione` li conta per utente (la home la riusa); `elementi_in_revisione`
+li elenca a confidenza crescente. `prodotti_da_verificare` elenca a parte i prodotti già
+confermati con gli attributi non verificati: non sono in revisione, ma restano «da verificare».
+
+Le funzioni ricevono la sessione e lavorano dentro la transazione di chi chiama; ogni query e
+ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente, o non più
+`auto`, non scrive nulla e restituisce `False`. Le azioni dei ticket 14–17 (cambia prodotto,
+cambia gruppo, correggi, rifiuta) si aggiungono qui accanto a `conferma_*`.
+"""
+
+import uuid
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
+
+from spesometro_core import StatoProvenienza
+from sqlalchemy import ColumnElement, func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from spesometro_db.models import Product, ProductAlias, ProductGroup
+
+
+@dataclass(frozen=True, slots=True)
+class AbbinamentoInRevisione:
+    """Un alias `auto`: il testo grezzo di una catena abbinato a un prodotto dal matching."""
+
+    id: uuid.UUID
+    confidenza: Decimal | None
+    testo_grezzo: str
+    catena: str
+    product_id: uuid.UUID
+    nome_prodotto: str
+
+
+@dataclass(frozen=True, slots=True)
+class ProdottoInRevisione:
+    """Un `Product` come lo mostra la revisione: nome, marca, gruppo, formato e attributi
+    proposti dal modello. In coda è `auto`; tra i «da verificare» è `rivisto`."""
+
+    id: uuid.UUID
+    confidenza: Decimal | None
+    stato: str
+    nome: str
+    marca: str | None
+    group_id: uuid.UUID | None
+    nome_gruppo: str | None
+    unita_di_vendita: str
+    dimensione_originale_quantita: Decimal | None
+    dimensione_originale_unita: str | None
+    dimensione_base: Decimal | None
+    unita_base: str | None
+    attributi: tuple[str, ...]
+    attributi_verificati: bool
+    dimensione_stimata: bool
+
+
+type ElementoInRevisione = AbbinamentoInRevisione | ProdottoInRevisione
+
+
+def _alias_in_revisione(user_id: uuid.UUID) -> ColumnElement[bool]:
+    return (ProductAlias.user_id == user_id) & (ProductAlias.stato == StatoProvenienza.AUTO.value)
+
+
+def _prodotto_in_revisione(user_id: uuid.UUID) -> ColumnElement[bool]:
+    return (Product.user_id == user_id) & (Product.stato == StatoProvenienza.AUTO.value)
+
+
+def ordina_per_confidenza(elementi: Iterable[ElementoInRevisione]) -> list[ElementoInRevisione]:
+    """A confidenza crescente: prima i casi meno sicuri. Senza confidenza vale come la più
+    bassa; a pari confidenza prima gli abbinamenti, poi per id (ordine stabile)."""
+
+    def chiave(e: ElementoInRevisione) -> tuple[Decimal, int, str]:
+        confidenza = Decimal(-1) if e.confidenza is None else e.confidenza
+        return (confidenza, 0 if isinstance(e, AbbinamentoInRevisione) else 1, str(e.id))
+
+    return sorted(elementi, key=chiave)
+
+
+def _prodotto(riga: Any) -> ProdottoInRevisione:
+    p = riga.Product
+    return ProdottoInRevisione(
+        id=p.id,
+        confidenza=p.confidenza,
+        stato=p.stato,
+        nome=p.nome,
+        marca=p.marca,
+        group_id=p.group_id,
+        nome_gruppo=riga.nome_gruppo,
+        unita_di_vendita=p.unita_di_vendita,
+        dimensione_originale_quantita=p.dimensione_originale_quantita,
+        dimensione_originale_unita=p.dimensione_originale_unita,
+        dimensione_base=p.dimensione_base,
+        unita_base=p.unita_base,
+        attributi=tuple(p.attributi),
+        attributi_verificati=p.attributi_verificati,
+        dimensione_stimata=p.dimensione_stimata,
+    )
+
+
+async def elementi_in_revisione(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> Sequence[ElementoInRevisione]:
+    """Gli elementi in revisione dell'utente, a confidenza crescente."""
+    alias = (
+        await session.execute(
+            select(
+                ProductAlias.id,
+                ProductAlias.confidenza,
+                ProductAlias.testo_grezzo,
+                ProductAlias.catena,
+                ProductAlias.product_id,
+                Product.nome,
+            )
+            .join(
+                Product,
+                (Product.id == ProductAlias.product_id) & (Product.user_id == user_id),
+            )
+            .where(_alias_in_revisione(user_id))
+        )
+    ).all()
+    prodotti = await _prodotti(session, user_id=user_id, dove=_prodotto_in_revisione(user_id))
+    return ordina_per_confidenza([AbbinamentoInRevisione(*riga) for riga in alias] + prodotti)
+
+
+async def prodotti_da_verificare(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> Sequence[ProdottoInRevisione]:
+    """I prodotti `rivisto` dell'utente con gli attributi non ancora verificati, per nome.
+
+    Non sono elementi in revisione (la conferma li ha tolti dalla coda e la home non li conta),
+    ma la pagina continua a segnarli «da verificare»: la conferma non vale per gli attributi
+    (Q20, ADR 0021 punto 10), che si verificano solo con la spunta della correzione."""
+    prodotti = await _prodotti(
+        session,
+        user_id=user_id,
+        dove=(Product.user_id == user_id)
+        & (Product.stato == StatoProvenienza.RIVISTO.value)
+        & Product.attributi_verificati.is_(False),
+    )
+    return sorted(prodotti, key=lambda p: (p.nome, str(p.id)))
+
+
+async def _prodotti(
+    session: AsyncSession, *, user_id: uuid.UUID, dove: ColumnElement[bool]
+) -> list[ProdottoInRevisione]:
+    righe = (
+        await session.execute(
+            select(Product, ProductGroup.nome.label("nome_gruppo"))
+            .outerjoin(
+                ProductGroup,
+                (ProductGroup.id == Product.group_id) & (ProductGroup.user_id == user_id),
+            )
+            .where(dove)
+        )
+    ).all()
+    return [_prodotto(riga) for riga in righe]
+
+
+async def conta_elementi_in_revisione(session: AsyncSession, *, user_id: uuid.UUID) -> int:
+    """Quanti elementi in revisione ha l'utente: alias `auto` più prodotti `auto`."""
+    alias = await session.scalar(
+        select(func.count()).select_from(ProductAlias).where(_alias_in_revisione(user_id))
+    )
+    prodotti = await session.scalar(
+        select(func.count()).select_from(Product).where(_prodotto_in_revisione(user_id))
+    )
+    return (alias or 0) + (prodotti or 0)
+
+
+def valori_conferma_abbinamento() -> dict[str, Any]:
+    """Cosa scrive la conferma di un abbinamento: l'alias passa a `rivisto` e da lì vale per le
+    righe future uguali con confidenza 1 (passo alias). Fonte e confidenza restano quelle del
+    matching: la revisione è lo `stato`."""
+    return {"stato": StatoProvenienza.RIVISTO.value}
+
+
+async def conferma_abbinamento(
+    session: AsyncSession, *, user_id: uuid.UUID, alias_id: uuid.UUID
+) -> bool:
+    """Conferma l'alias `auto` dell'utente; `False` (nulla scritto) se non è suo o non è `auto`."""
+    confermato = await session.scalar(
+        update(ProductAlias)
+        .where(ProductAlias.id == alias_id, _alias_in_revisione(user_id))
+        .values(**valori_conferma_abbinamento())
+        .returning(ProductAlias.id)
+    )
+    return confermato is not None
+
+
+def valori_conferma_prodotto() -> dict[str, Any]:
+    """Cosa scrive la conferma di un prodotto: `rivisto` (vale per abbinamento, gruppo e formato,
+    compresa l'`unita_di_vendita` proposta) e `dimensione_stimata` falsa, così il suo prezzo
+    unitario entra in `price_observation`. Mai `attributi_verificati` (Q20, ADR 0021 punto 10):
+    diventa vero solo con la spunta esplicita della correzione."""
+    return {"stato": StatoProvenienza.RIVISTO.value, "dimensione_stimata": False}
+
+
+async def conferma_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
+) -> bool:
+    """Conferma il `Product` `auto` dell'utente; `False` (nulla scritto) se non è suo o non è
+    `auto`."""
+    confermato = await session.scalar(
+        update(Product)
+        .where(Product.id == product_id, _prodotto_in_revisione(user_id))
+        .values(**valori_conferma_prodotto())
+        .returning(Product.id)
+    )
+    return confermato is not None

@@ -1,0 +1,24 @@
+"""Badge «non rivisto»: il segno di ogni dato deciso dal matching e non ancora rivisto.
+
+La coda di revisione non blocca (ADR 0021): i dati `auto` si usano subito e, dove compaiono, si
+riconoscono da questo badge. Lo usa la pagina di revisione; magazzino e lista lo riuseranno.
+Selettore per i test: `non-rivisto`.
+"""
+
+from nicegui import ui
+from spesometro_core import StatoProvenienza
+
+TESTO_NON_RIVISTO = "non rivisto"
+MARKER_NON_RIVISTO = "non-rivisto"
+
+
+def non_rivisto(stato: str) -> bool:
+    """Il dato con questo `stato` di provenienza porta il badge? Solo se `auto`."""
+    return stato == StatoProvenienza.AUTO.value
+
+
+def badge_non_rivisto(stato: str = StatoProvenienza.AUTO.value) -> ui.badge | None:
+    """Il badge, nel contenitore corrente, se il dato è `auto`; altrimenti nulla."""
+    if not non_rivisto(stato):
+        return None
+    return ui.badge(TESTO_NON_RIVISTO, color="warning").mark(MARKER_NON_RIVISTO)
