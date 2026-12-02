@@ -151,6 +151,70 @@ def test_piu_violazioni_si_nominano_tutte_nell_ordine_dei_campi() -> None:
     ]
 
 
+def _scrivi(bozza: BozzaInModifica, campo: str, valore: str) -> None:
+    match campo.split("."):
+        case ["totale"]:
+            bozza.totale = valore
+        case ["righe", n, nome]:
+            setattr(bozza.righe[int(n)], nome, valore)
+        case ["sconti", n, nome]:
+            setattr(bozza.sconti[int(n)], nome, valore)
+
+
+@pytest.mark.parametrize(
+    ("campo", "valore", "nome"),
+    [
+        # Numeric(10,3): 0,0004 diventerebbe 0 e fallirebbe la CHECK quantita > 0.
+        ("righe.0.quantita", "0,0004", "riga 1, quantità"),
+        ("righe.2.quantita", "1,2345", "riga 3, quantità"),
+        # Numeric(10,2): 1,999 si salverebbe 2,00 senza dirlo.
+        ("righe.0.prezzo", "1,999", "riga 1, prezzo"),
+        ("righe.1.sconto", "0,305", "riga 2, sconto"),
+        ("totale", "10,091", "totale"),
+        ("sconti.0.importo", "0,505", "sconto di scontrino 1, importo"),
+    ],
+)
+def test_piu_decimali_di_quanti_ne_salva_il_database_nominano_il_campo(
+    campo: str, valore: str, nome: str
+) -> None:
+    bozza = bozza_in_modifica(_estratto())
+    _scrivi(bozza, campo, valore)
+
+    assert _non_valida(bozza).campi == [nome]
+
+
+@pytest.mark.parametrize(
+    ("campo", "valore"),
+    [
+        ("righe.0.quantita", "0,001"),
+        ("righe.0.quantita", "1,2500"),  # zeri in coda: lo stesso valore
+        ("righe.0.prezzo", "2,580"),
+        ("totale", "10,090"),
+        ("sconti.0.importo", "0,50"),
+    ],
+)
+def test_i_decimali_che_il_database_salva_passano(campo: str, valore: str) -> None:
+    bozza = bozza_in_modifica(_estratto())
+    _scrivi(bozza, campo, valore)
+
+    _valida(bozza)
+
+
+def test_i_decimali_in_troppo_si_nominano_insieme_alle_altre_violazioni_nell_ordine() -> None:
+    bozza = bozza_in_modifica(_estratto())
+    bozza.totale = "10,091"
+    bozza.righe[0].quantita = "0"
+    bozza.righe[1].prezzo = "2,411"
+    bozza.sconti[0].importo = "-1"
+
+    assert _non_valida(bozza).campi == [
+        "totale",
+        "riga 1, quantità",
+        "riga 2, prezzo",
+        "sconto di scontrino 1, importo",
+    ]
+
+
 def test_il_messaggio_non_ripete_i_valori_scritti() -> None:
     bozza = bozza_in_modifica(_estratto())
     bozza.righe[0].prezzo = "12345"

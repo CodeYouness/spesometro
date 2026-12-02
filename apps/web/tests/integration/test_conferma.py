@@ -12,6 +12,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 from nicegui.testing import User
 from spesometro_core.estrazione_scontrino import VERSIONE_PROMPT
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
@@ -471,3 +472,29 @@ async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_resta
     assert (nuovo["data_ora"], nuovo["totale"]) == (datetime(2026, 11, 2, 18, 45), Decimal("10.19"))
     testi = await _righe(fabbrica, "SELECT testo_grezzo FROM receipt_line")
     assert "LATTE INTERO UHT 1L" in {r["testo_grezzo"] for r in testi}
+
+
+async def test_se_la_conferma_solleva_il_pulsante_torna_attivo_e_il_log_non_ha_dati(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Un errore del database a metà conferma: l'utente deve poter riprovare, e l'errore che
+    # NiceGUI registra non porta righe, prezzi o data dello scontrino.
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _apri_bozza(user, job_id)
+    async with fabbrica() as session, session.begin():
+        await session.execute(text("ALTER TABLE receipt_line RENAME TO receipt_line_altrove"))
+
+    user.find(marker="conferma").click()
+
+    for _ in range(ATTESA):
+        await asyncio.sleep(0.1)
+        if _campo(user, "conferma").enabled:
+            break
+    assert _campo(user, "conferma").enabled
+    await user.should_see(marker="bozza")
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []
+    (errore,) = [r for r in caplog.get_records("call") if r.levelname == "ERROR"]
+    assert "receipt_line" in errore.getMessage()
+    for valore in ("LATTE PS UHT 1L", "2.58", "2026-11-02"):
+        assert valore not in caplog.text
+    caplog.clear()  # l'errore è atteso: il controllo del `user` di NiceGUI non deve vederlo
