@@ -184,7 +184,7 @@ async def test_l_esito_porta_costo_tempo_modello_arresto_e_versione_del_prompt()
     esito = await estrai_pagina_volantino(provider, _pagina())
 
     assert esito.modello == "claude-haiku-5-5"
-    assert esito.versione_prompt == VERSIONE_PROMPT_PAGINA == "volantino-v1"
+    assert esito.versione_prompt == VERSIONE_PROMPT_PAGINA == "volantino-v2"
     assert esito.costo_usd > 0
     assert esito.tempo_s >= 0
     assert esito.motivo_arresto is MotivoArresto.COMPLETA

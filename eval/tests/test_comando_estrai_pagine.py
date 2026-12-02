@@ -103,7 +103,7 @@ def test_tipo_pagine_scrive_le_pagine_col_conteggio_delle_scartate_e_non_tocca_g
     (_, p) = carica_predizioni(cartelle.cartella_modello()).pagine[0]
     assert p.scartate_per_motivo == {"non_valida": 1}
     assert [o.testo_grezzo for o in p.contenuto.offerte] == ["Latte UHT 1L"]
-    assert p.versione_prompt == "volantino-v1"
+    assert p.versione_prompt == "volantino-v2"
     assert len(finto.chiamate) == 1
 
 
@@ -157,7 +157,7 @@ def test_una_predizione_di_pagina_senza_il_campo_nuovo_si_carica(cartelle: Carte
         "sha256": "a" * 64,
         "contenuto": {"offerte": [OFFERTA]},
         "modello": "m",
-        "versione_prompt": "volantino-v1",
+        "versione_prompt": "volantino-v2",
     }
     scrivi(cartelle.predizioni / "m" / "p.json", vecchia)
 

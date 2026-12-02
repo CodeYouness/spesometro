@@ -37,7 +37,7 @@ from spesometro_core.volantino import (
 
 # Etichetta che cambia a ogni modifica del prompt (SPEC §3.2): finisce nell'esito e nelle
 # predizioni.
-VERSIONE_PROMPT_PAGINA = "volantino-v1"
+VERSIONE_PROMPT_PAGINA = "volantino-v2"
 
 # Le frasi sono coperte da `eval/tests/test_prompt_volantino.py`, che le confronta con la sezione
 # «Regole delle pagine di volantino» di `eval/COME_ANNOTARE.md`: cambiando una regola nella guida
@@ -50,7 +50,12 @@ Regole:
 - Leggi la pagina per intero: un'offerta per ogni prodotto in promozione.
 - I campi non stampati restano `null` e non si calcolano mai: niente prezzo al kg ricavato, \
 niente validità dedotta dalla copertina.
-- Copia `testo_grezzo` come stampato; non inventare offerte e non correggere i prezzi.
+- `testo_grezzo` è il nome del prodotto come stampato (stessa grafia e maiuscole della pagina), \
+senza la marca (va in `marca`), senza peso, formato o numero di pezzi (vanno nella confezione), \
+senza prezzi e senza diciture promozionali («L'ETTO», «OFFERTA Family», «Sottocosto», «-28%», \
+«Con Lidl Plus», «Pezzi: 85.392», «100% italiano»). Restano le parole che qualificano il prodotto \
+(«senza lattosio», «grattugiato», «alta qualità», DOP, IGP).
+- Non inventare offerte e non correggere i prezzi.
 - La confezione va nell'unità base (kg, L o pezzo): 500 g diventa 0,5 kg.
 - `prezzo_unitario` è quello stampato, con la sua unità in `unita`: nel campo va solo il numero, \
 con il punto decimale e senza unità né «€» (4,90 €/kg diventa 4.90).
