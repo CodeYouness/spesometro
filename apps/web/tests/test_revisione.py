@@ -1,14 +1,22 @@
 """Coda di revisione, logica pura (in CI, senza database): ordine, effetti della conferma,
-badge «non rivisto», formato in evidenza e attributi «da verificare» (ticket 13)."""
+badge «non rivisto», formato in evidenza e attributi «da verificare» (ticket 13); gruppi
+proponibili e gruppo nuovo (ticket 15)."""
 
 import uuid
 from decimal import Decimal
 from typing import Any
 
+from spesometro_core import TipoDurata, UnitaBase
+from spesometro_core.categorie import Categoria
+from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
+    CampoNonValido,
     ProdottoInRevisione,
+    gruppi_proponibili,
+    leggi_gruppo_nuovo,
     ordina_per_confidenza,
+    valori_cambio_gruppo,
     valori_conferma_abbinamento,
     valori_conferma_prodotto,
 )
@@ -117,3 +125,74 @@ def test_gli_attributi_non_verificati_sono_da_verificare_anche_se_vuoti() -> Non
         "Attributi: lattosio",
     ]
     assert [pagina.da_verificare(p) for p in (con, vuoti, verificati)] == [True, True, False]
+
+
+def _gruppo(n: int, unita_base: UnitaBase, nome: str = "gruppo") -> GruppoCandidato:
+    return GruppoCandidato(uuid.UUID(int=n), nome, Categoria.ALTRO, unita_base)
+
+
+def test_si_propongono_solo_gli_altri_gruppi_con_la_stessa_unita_base_del_prodotto() -> None:
+    attuale = _gruppo(200, UnitaBase.L)
+    in_litri = _gruppo(201, UnitaBase.L)
+    al_kg = _gruppo(202, UnitaBase.KG)
+    a_pezzi = _gruppo(203, UnitaBase.PEZZO)
+    prodotto = _prodotto(group_id=attuale.id, unita_base="L")
+
+    assert gruppi_proponibili([attuale, in_litri, al_kg, a_pezzi], prodotto) == [in_litri]
+    # Senza `unità_base` nessun gruppo è ammissibile.
+    assert gruppi_proponibili([in_litri, al_kg], _prodotto(unita_base=None)) == []
+
+
+def test_il_gruppo_nuovo_eredita_tipo_durata_e_durata_tipica_della_categoria() -> None:
+    assert leggi_gruppo_nuovo("Latte fresco", "latte e panna") == GruppoNuovo(
+        "Latte fresco", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 7
+    )
+    assert leggi_gruppo_nuovo(" Pasta ", "pasta, riso e cereali") == GruppoNuovo(
+        "Pasta", Categoria.PASTA_RISO_E_CEREALI, TipoDurata.NON_DEPERIBILE, None
+    )
+    assert leggi_gruppo_nuovo("Pollo", "carne fresca") == GruppoNuovo(
+        "Pollo", Categoria.CARNE_FRESCA, TipoDurata.SCADENZA_REALE, None
+    )
+
+
+def test_tipo_durata_e_durata_del_gruppo_nuovo_si_possono_cambiare() -> None:
+    assert leggi_gruppo_nuovo("Latte fresco", "latte e panna", durata="5") == GruppoNuovo(
+        "Latte fresco", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 5
+    )
+    assert leggi_gruppo_nuovo(
+        "Latte UHT", "latte e panna", tipo_durata="non_deperibile", durata="5"
+    ) == GruppoNuovo("Latte UHT", Categoria.LATTE_E_PANNA, TipoDurata.NON_DEPERIBILE, None)
+    assert leggi_gruppo_nuovo(
+        "Biscotti", "pasta, riso e cereali", tipo_durata="durata_stimata", durata="60"
+    ) == GruppoNuovo("Biscotti", Categoria.PASTA_RISO_E_CEREALI, TipoDurata.DURATA_STIMATA, 60)
+
+
+def test_il_gruppo_nuovo_non_valido_dice_perche() -> None:
+    casi = [
+        leggi_gruppo_nuovo("", "latte e panna"),
+        leggi_gruppo_nuovo("Latte", ""),
+        leggi_gruppo_nuovo("Latte", "latticini"),
+        leggi_gruppo_nuovo("Latte", "latte e panna", tipo_durata="mensile"),
+        leggi_gruppo_nuovo("Latte", "latte e panna", durata="0"),
+        leggi_gruppo_nuovo("Latte", "latte e panna", durata="una settimana"),
+        leggi_gruppo_nuovo("Pasta", "pasta, riso e cereali", tipo_durata="durata_stimata"),
+    ]
+
+    assert [c.messaggio if isinstance(c, CampoNonValido) else c for c in casi] == [
+        "Il nome del gruppo è obbligatorio.",
+        "Scegli una categoria dalla lista.",
+        "Scegli una categoria dalla lista.",
+        "Scegli il tipo di durata dalla lista.",
+        "La durata tipica è un numero intero di giorni maggiore di zero.",
+        "La durata tipica è un numero intero di giorni maggiore di zero.",
+        "Indica la durata tipica in giorni.",
+    ]
+
+
+def test_lo_spostamento_vale_come_conferma_del_prodotto_nel_gruppo_nuovo() -> None:
+    gruppo = uuid.UUID(int=7)
+    assert valori_cambio_gruppo(gruppo) == {
+        "stato": "rivisto",
+        "dimensione_stimata": False,
+        "group_id": gruppo,
+    }

@@ -1,5 +1,5 @@
 """Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13); cambia
-prodotto (ticket 14).
+prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15).
 
 Postgres usa e getta; il catalogo si prepara inserendo direttamente prodotti, gruppi e alias
 come li scrive il matching (`stato` `auto`). Dati sintetici.
@@ -13,7 +13,10 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from spesometro_core import TipoDurata
+from spesometro_core.categorie import Categoria
 from spesometro_core.decisione_matching import Passo
+from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.matching import abbina_scontrino
@@ -21,6 +24,7 @@ from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, R
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
     ProdottoInRevisione,
+    cambia_gruppo,
     cambia_prodotto,
     cerca_prodotti,
     conferma_abbinamento,
@@ -28,6 +32,7 @@ from spesometro_db.revisione import (
     conta_elementi_in_revisione,
     elementi_in_revisione,
     prodotti_da_verificare,
+    sposta_in_gruppo_nuovo,
 )
 from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -533,3 +538,95 @@ async def test_cambiare_verso_un_prodotto_non_dell_utente_o_su_un_alias_altrui_n
     async with fabbrica() as session:
         conta = select(func.count()).where(ProductAlias.user_id.in_([io, altro]))
         assert await session.scalar(conta) == 3
+
+
+# Cambia gruppo e gruppo nuovo (ticket 15).
+
+
+async def _gruppo_del_prodotto(fabbrica: Fabbrica, product_id: uuid.UUID) -> Any:
+    async with fabbrica() as session:
+        return (
+            await session.execute(
+                select(Product.stato, Product.group_id, Product.dimensione_stimata).where(
+                    Product.id == product_id
+                )
+            )
+        ).one()
+
+
+async def test_spostare_un_prodotto_in_un_gruppo_con_la_stessa_unita_base_lo_porta_a_rivisto(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    vecchio, nuovo = await _gruppo(fabbrica, io), await _gruppo(fabbrica, io)
+    al_kg = await _gruppo(fabbrica, io, unita_base="kg")
+    latte = await _prodotto(fabbrica, io, vecchio, dimensione_stimata=True)
+
+    async with fabbrica() as session, session.begin():
+        assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=al_kg) is False
+    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("auto", vecchio, True)
+
+    async with fabbrica() as session, session.begin():
+        assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=nuovo) is True
+    # Rivisto come alla conferma: gruppo e formato rivisti, il formato non è più stimato.
+    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", nuovo, False)
+    assert latte not in [e.id for e in await _elenco(fabbrica, io)]
+
+
+async def _gruppo_letto(fabbrica: Fabbrica, group_id: uuid.UUID) -> Any:
+    async with fabbrica() as session:
+        return (
+            await session.execute(select(ProductGroup).where(ProductGroup.id == group_id))
+        ).scalar_one()
+
+
+async def test_un_gruppo_nuovo_prende_la_durata_della_categoria_o_quella_scelta(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    vecchio = await _gruppo(fabbrica, io)
+    latte = await _prodotto(fabbrica, io, vecchio, dimensione_base=Decimal("1.5"))
+    panna = await _prodotto(fabbrica, io, vecchio, nome="Panna")
+    di_default = GruppoNuovo("Latte fresco", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 7)
+    scelta = GruppoNuovo("Panna", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 12)
+
+    async with fabbrica() as session, session.begin():
+        primo = await sposta_in_gruppo_nuovo(
+            session, user_id=io, product_id=latte, gruppo=di_default
+        )
+        secondo = await sposta_in_gruppo_nuovo(session, user_id=io, product_id=panna, gruppo=scelta)
+
+    assert primo is not None and secondo is not None
+    gruppo = await _gruppo_letto(fabbrica, primo)
+    assert (gruppo.user_id, gruppo.nome, gruppo.categoria) == (io, "Latte fresco", "latte e panna")
+    assert (gruppo.unita_base, gruppo.formato_riferimento) == ("L", Decimal("1.5"))
+    assert (gruppo.tipo_durata, gruppo.durata_tipica_giorni) == ("durata_stimata", 7)
+    assert (await _gruppo_letto(fabbrica, secondo)).durata_tipica_giorni == 12
+    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", primo, False)
+    assert (await _gruppo_del_prodotto(fabbrica, panna)).group_id == secondo
+
+
+async def test_gruppi_e_prodotti_dell_altro_utente_non_si_toccano(fabbrica: Fabbrica) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    mio_gruppo = await _gruppo(fabbrica, io)
+    mio = await _prodotto(fabbrica, io, mio_gruppo)
+    suo_gruppo = await _gruppo(fabbrica, altro)
+    suo = await _prodotto(fabbrica, altro, suo_gruppo)
+    gruppo = GruppoNuovo("Latte", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 7)
+
+    async with fabbrica() as session, session.begin():
+        assert (
+            await cambia_gruppo(session, user_id=io, product_id=mio, group_id=suo_gruppo) is False
+        )
+        assert (
+            await cambia_gruppo(session, user_id=io, product_id=suo, group_id=mio_gruppo) is False
+        )
+        assert (
+            await sposta_in_gruppo_nuovo(session, user_id=io, product_id=suo, gruppo=gruppo) is None
+        )
+
+    assert tuple(await _gruppo_del_prodotto(fabbrica, mio)) == ("auto", mio_gruppo, False)
+    assert tuple(await _gruppo_del_prodotto(fabbrica, suo)) == ("auto", suo_gruppo, False)
+    async with fabbrica() as session:
+        conta = select(func.count()).where(ProductGroup.user_id.in_([io, altro]))
+        assert await session.scalar(conta) == 2

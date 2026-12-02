@@ -40,7 +40,11 @@ from spesometro_db.revisione import (
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
-from spesometro_web.revisione.dialoghi import ContestoRevisione, pulsante_cambia_prodotto
+from spesometro_web.revisione.dialoghi import (
+    ContestoRevisione,
+    pulsante_cambia_gruppo,
+    pulsante_cambia_prodotto,
+)
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
 
@@ -111,10 +115,11 @@ def _azioni_abbinamento(elemento: AbbinamentoInRevisione, contesto: ContestoRevi
 
 
 def _azioni_prodotto(elemento: ProdottoInRevisione, contesto: ContestoRevisione) -> None:
-    """I pulsanti di un prodotto (ticket 15 e 16 aggiungono cambia gruppo e correggi).
+    """I pulsanti di un prodotto: conferma e cambia gruppo (ticket 16 aggiunge correggi).
     Conferma vale per abbinamento, gruppo e formato, non per gli attributi."""
     with ui.row():
         _pulsante_conferma(elemento, contesto)
+        pulsante_cambia_gruppo(elemento, contesto)
 
 
 def _azioni_da_verificare(prodotto: ProdottoInRevisione, contesto: ContestoRevisione) -> None:

@@ -22,10 +22,14 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import Fonte, StatoProvenienza
+from spesometro_core import Fonte, StatoProvenienza, TipoDurata, UnitaBase
+from spesometro_core.categorie import CATEGORIE, Categoria
+from spesometro_core.decisione_matching import gruppo_ammissibile
+from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
 from sqlalchemy import ColumnElement, Float, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spesometro_db.catalogo import crea_gruppo, valori_gruppo
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 
 
@@ -335,3 +339,143 @@ async def cerca_prodotti(
         ).order_by(somiglianza.desc())
     righe = await session.execute(query.order_by(Product.nome, Product.id).limit(limite))
     return [ProdottoTrovato(r.id, r.nome, r.marca, r.nome_gruppo) for r in righe]
+
+
+# Cambia gruppo, gruppo nuovo (ticket 15).
+
+
+@dataclass(frozen=True, slots=True)
+class CampoNonValido:
+    """Un campo di un'azione della revisione non valido: la pagina mostra `messaggio` e non si
+    scrive nulla."""
+
+    messaggio: str
+
+
+def gruppi_proponibili(
+    gruppi: Iterable[GruppoCandidato], prodotto: ProdottoInRevisione
+) -> list[GruppoCandidato]:
+    """I gruppi verso cui spostare il prodotto: quelli con la sua stessa `unità_base` (ADR 0014
+    punto 9), tranne il suo. Senza `unità_base` nessuno."""
+    if prodotto.unita_base is None:
+        return []
+    unita_base = UnitaBase(prodotto.unita_base)
+    return [
+        g
+        for g in gruppi
+        if g.id != prodotto.group_id
+        and gruppo_ammissibile(unita_base_prodotto=unita_base, unita_base_gruppo=g.unita_base)
+    ]
+
+
+_DURATA_NON_VALIDA = "La durata tipica è un numero intero di giorni maggiore di zero."
+
+
+def leggi_gruppo_nuovo(
+    nome: str, categoria: str, *, tipo_durata: str = "", durata: str = ""
+) -> GruppoNuovo | CampoNonValido:
+    """Il gruppo nuovo dai campi del dialogo (testi; un campo svuotato è `''`, cioè mancante).
+
+    La categoria viene dalla lista chiusa; `tipo_durata` e durata tipica, se mancanti, sono
+    quelli della categoria (spec, «Categorie»), altrimenti quelli scelti dall'utente: il gruppo
+    ha durata propria. Solo `durata_stimata` ha una durata; per `scadenza_reale` e
+    `non_deperibile` la durata scritta si ignora.
+    """
+    nome = nome.strip()
+    if not nome:
+        return CampoNonValido("Il nome del gruppo è obbligatorio.")
+    if categoria not in {c.value for c in Categoria}:
+        return CampoNonValido("Scegli una categoria dalla lista.")
+    di_default = CATEGORIE[Categoria(categoria)]
+    if not tipo_durata:
+        tipo = di_default.tipo_durata
+    elif tipo_durata in {t.value for t in TipoDurata}:
+        tipo = TipoDurata(tipo_durata)
+    else:
+        return CampoNonValido("Scegli il tipo di durata dalla lista.")
+    if tipo is not TipoDurata.DURATA_STIMATA:
+        return GruppoNuovo(nome, Categoria(categoria), tipo, None)
+    durata = durata.strip()
+    if not durata:
+        if di_default.durata_tipica_giorni is None:
+            return CampoNonValido("Indica la durata tipica in giorni.")
+        return GruppoNuovo(nome, Categoria(categoria), tipo, di_default.durata_tipica_giorni)
+    if not durata.isdecimal() or int(durata) <= 0:
+        return CampoNonValido(_DURATA_NON_VALIDA)
+    return GruppoNuovo(nome, Categoria(categoria), tipo, int(durata))
+
+
+def valori_cambio_gruppo(group_id: uuid.UUID) -> dict[str, Any]:
+    """Cosa scrive lo spostamento di un prodotto: il gruppo nuovo e, come alla conferma, `rivisto`
+    con `dimensione_stimata` falsa (la revisione del prodotto vale per gruppo e formato). Mai
+    `attributi_verificati`."""
+    return {**valori_conferma_prodotto(), "group_id": group_id}
+
+
+async def _unita_base_in_revisione(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
+) -> tuple[UnitaBase | None, Decimal | None] | None:
+    """`unità_base` e dimensione del prodotto `auto` dell'utente, bloccato fino al commit;
+    `None` se non è suo o non è più `auto`."""
+    riga = (
+        await session.execute(
+            select(Product.unita_base, Product.dimensione_base)
+            .where(Product.id == product_id, _prodotto_in_revisione(user_id))
+            .with_for_update()
+        )
+    ).one_or_none()
+    if riga is None:
+        return None
+    return (None if riga.unita_base is None else UnitaBase(riga.unita_base)), riga.dimensione_base
+
+
+async def cambia_gruppo(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, group_id: uuid.UUID
+) -> bool:
+    """Sposta il prodotto `auto` dell'utente nel suo gruppo `group_id` e lo porta a `rivisto`.
+
+    `False` (nulla scritto) se il prodotto non è suo o non è più `auto`, se il gruppo non è suo,
+    o se ha un'altra `unità_base` (ADR 0014 punto 9)."""
+    prodotto = await _unita_base_in_revisione(session, user_id=user_id, product_id=product_id)
+    if prodotto is None or prodotto[0] is None:
+        return False
+    unita_base_gruppo = await session.scalar(
+        select(ProductGroup.unita_base).where(
+            ProductGroup.id == group_id, ProductGroup.user_id == user_id
+        )
+    )
+    if unita_base_gruppo is None or not gruppo_ammissibile(
+        unita_base_prodotto=prodotto[0], unita_base_gruppo=UnitaBase(unita_base_gruppo)
+    ):
+        return False
+    await session.execute(
+        update(Product)
+        .where(Product.id == product_id, Product.user_id == user_id)
+        .values(**valori_cambio_gruppo(group_id))
+    )
+    return True
+
+
+async def sposta_in_gruppo_nuovo(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, gruppo: GruppoNuovo
+) -> uuid.UUID | None:
+    """Crea il gruppo nuovo (`leggi_gruppo_nuovo`) con `unità_base` e formato di riferimento del
+    prodotto, ci sposta il prodotto `auto` dell'utente e lo porta a `rivisto`; restituisce l'id
+    del gruppo. `None` (nulla scritto) se il prodotto non è suo, non è più `auto` o non ha
+    `unità_base`."""
+    prodotto = await _unita_base_in_revisione(session, user_id=user_id, product_id=product_id)
+    if prodotto is None or prodotto[0] is None:
+        return None
+    unita_base, dimensione = prodotto
+    group_id = await crea_gruppo(
+        session,
+        valori_gruppo(
+            gruppo, user_id=user_id, unita_base=unita_base, formato_riferimento=dimensione
+        ),
+    )
+    await session.execute(
+        update(Product)
+        .where(Product.id == product_id, Product.user_id == user_id)
+        .values(**valori_cambio_gruppo(group_id))
+    )
+    return group_id
