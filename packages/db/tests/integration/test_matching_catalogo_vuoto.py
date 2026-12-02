@@ -567,22 +567,3 @@ async def test_il_receipt_di_un_altro_utente_non_si_legge_ne_si_scrive(
     assert provider.chiamate == []
     assert await _conteggi(fabbrica) == (0, 0, 0)
     assert (await _riga(fabbrica, "VUOTO A RENDERE"))["non_prodotto"] is False
-
-
-async def test_un_secondo_scontrino_con_la_stessa_riga_non_fallisce_sull_alias(
-    fabbrica: Fabbrica, utente: uuid.UUID
-) -> None:
-    """Senza il passo «alias esatto» (ticket 09) la stessa riga torna al modello: l'alias già
-    presente resta quello e lo scontrino si abbina lo stesso. Il ticket 09 sostituisce questo
-    caso con l'abbinamento per alias, senza modello."""
-    primo = await _scontrino(fabbrica, utente, [("LATTE PS UHT 1L", "1")])
-    secondo = await _scontrino(fabbrica, utente, [("LATTE PS UHT 1L", "1")], ora=18)
-    latte = {**LATTE, "riga": 1}
-    await _abbina(fabbrica, ProviderFinto([_risposta(latte)]), utente, primo)
-
-    await _abbina(fabbrica, ProviderFinto([_risposta(latte)]), utente, secondo)
-
-    righe = await _righe(fabbrica, "SELECT product_id FROM receipt_line")
-    assert all(r["product_id"] is not None for r in righe)
-    (alias,) = await _righe(fabbrica, "SELECT * FROM product_alias")
-    assert alias["fonte_id"] == primo

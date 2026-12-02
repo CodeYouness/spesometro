@@ -166,6 +166,53 @@ async def scontrino_da_abbinare(
     return ScontrinoDaAbbinare(receipt_id, Catena(catena), tuple(ordinate))
 
 
+@dataclass(frozen=True, slots=True)
+class AliasEsatto:
+    """L'alias non rifiutato di un testo grezzo nella catena, col gruppo del suo prodotto."""
+
+    product_id: uuid.UUID
+    group_id: uuid.UUID | None
+    stato: StatoProvenienza
+    confidenza: Decimal | None
+
+
+async def alias_esatti(
+    session: AsyncSession, *, user_id: uuid.UUID, catena: Catena, testi: Collection[str]
+) -> dict[str, AliasEsatto]:
+    """Per ogni testo grezzo che ne ha uno, l'alias dell'utente nella catena (spec, passo 2).
+
+    Vale anche un alias `auto` (ADR 0021, punto 4), mai uno `rifiutato`. Al più uno per testo:
+    l'indice unico degli alias non rifiutati (ADR 0014, punto 11).
+    """
+    if not testi:
+        return {}
+    righe = await session.execute(
+        select(
+            ProductAlias.testo_grezzo,
+            ProductAlias.product_id,
+            Product.group_id,
+            ProductAlias.stato,
+            ProductAlias.confidenza,
+        )
+        .join(
+            Product,
+            (Product.user_id == ProductAlias.user_id) & (Product.id == ProductAlias.product_id),
+        )
+        .where(
+            ProductAlias.user_id == user_id,
+            ProductAlias.catena == catena.value,
+            ProductAlias.testo_grezzo.in_(list(testi)),
+            ProductAlias.stato != StatoProvenienza.RIFIUTATO.value,
+        )
+    )
+    return {
+        r.testo_grezzo: AliasEsatto(
+            r.product_id, r.group_id, StatoProvenienza(r.stato), r.confidenza
+        )
+        for r in righe
+    }
+
+
 async def blocca_righe_da_abbinare(
     session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
 ) -> set[uuid.UUID]:

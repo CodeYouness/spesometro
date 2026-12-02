@@ -5,9 +5,10 @@ solo il `Job`. `abbina_scontrino` restituisce l'esito riga per riga, che il `Job
 conteggi.
 
 Passi per riga (spec, «Passi del matching»): (1) «non prodotto» per regola → `non_prodotto`
-vero; (2) alias esatto, (3) candidati a trigrammi e (4) scelta del modello tra i candidati
-arrivano con i ticket 09–12; (5) altrimenti il modello propone prodotto e gruppo, creati `auto`.
-Ogni abbinamento crea un `ProductAlias` `auto` e scrive `product_id` sulla riga.
+vero; (2) alias esatto (stesso utente, catena e testo grezzo, non rifiutato) → il suo prodotto,
+senza modello; (3) candidati a trigrammi e (4) scelta del modello tra i candidati arrivano con i
+ticket 10–12; (5) altrimenti il modello propone prodotto e gruppo, creati `auto`. Ogni
+abbinamento nuovo crea un `ProductAlias` `auto` e scrive `product_id` sulla riga.
 
 Righe identiche (stessa catena e stesso testo grezzo) si decidono una volta sola e portano allo
 stesso `Product`. I gruppi nuovi con la stessa chiave (`chiave_gruppo_nuovo`) nello stesso
@@ -26,7 +27,7 @@ from dataclasses import dataclass, replace
 from decimal import Decimal
 
 from spesometro_core import UnitaBase, UnitaDiVendita
-from spesometro_core.decisione_matching import Passo, chiave_gruppo_nuovo
+from spesometro_core.decisione_matching import Passo, chiave_gruppo_nuovo, confidenza_alias
 from spesometro_core.matching_modello import (
     DimensioneBase,
     EsitoRiga,
@@ -43,9 +44,11 @@ from spesometro_core.provider.base import Provider
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.catalogo import (
+    AliasEsatto,
     RigaDaAbbinare,
     ScontrinoDaAbbinare,
     abbina_righe,
+    alias_esatti,
     blocca_righe_da_abbinare,
     crea_alias,
     crea_gruppo,
@@ -121,6 +124,8 @@ class _TestoDaDecidere:
     testo_grezzo: str
     righe: tuple[RigaDaAbbinare, ...]
     normalizzata: RigaNormalizzata
+    alias: AliasEsatto | None = None
+    """L'alias esatto del testo nella catena, se c'è: la riga non va al modello."""
 
 
 async def abbina_scontrino(
@@ -139,17 +144,29 @@ async def abbina_scontrino(
     """
     async with session_factory() as session:
         scontrino = await scontrino_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
-    if scontrino is None:
-        return None
-    normalizzate = {
-        r.id: normalizza_riga(r.testo_grezzo, scontrino.catena, r.quantita) for r in scontrino.righe
-    }
-    non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
-    da_decidere = _per_testo(scontrino, normalizzate)
+        if scontrino is None:
+            return None
+        normalizzate = {
+            r.id: normalizza_riga(r.testo_grezzo, scontrino.catena, r.quantita)
+            for r in scontrino.righe
+        }
+        non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
+        testi = _per_testo(scontrino, normalizzate)
+        alias = await alias_esatti(
+            session,
+            user_id=user_id,
+            catena=scontrino.catena,
+            testi=[t.testo_grezzo for t in testi],
+        )
+    testi = [replace(t, alias=alias.get(t.testo_grezzo)) for t in testi]
+    al_modello = [t for t in testi if t.alias is None]
     # Ticket 12: i gruppi dell'utente come candidati. Qui ogni prodotto nuovo ha un gruppo nuovo.
     decisione = await decidi_righe(
-        provider, [_riga_da_decidere(t, scontrino) for t in da_decidere], gruppi=[]
+        provider, [_riga_da_decidere(t, scontrino) for t in al_modello], gruppi=[]
     )
+    dal_modello = {
+        t.testo_grezzo: esito for t, esito in zip(al_modello, decisione.decisioni, strict=True)
+    }
     async with session_factory() as session, session.begin():
         ancora = await blocca_righe_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
         esiti: dict[uuid.UUID, EsitoRigaMatching] = {}
@@ -158,11 +175,12 @@ async def abbina_scontrino(
         for riga in non_prodotti:
             esiti[riga] = EsitoRigaMatching(riga, Passo.NON_PRODOTTO)
         scrittura = _Scrittura(session, user_id=user_id, scontrino=scontrino)
-        for testo, esito_riga in zip(da_decidere, decisione.decisioni, strict=True):
+        for testo in testi:
             righe = [r.id for r in testo.righe if r.id in ancora]
             if righe:
+                decisa = testo.alias or dal_modello[testo.testo_grezzo]
                 for riga, esito in zip(
-                    righe, await scrittura.applica(testo, righe, esito_riga), strict=True
+                    righe, await scrittura.applica(testo, righe, decisa), strict=True
                 ):
                     esiti[riga] = esito
     return EsitoMatching(
@@ -224,10 +242,15 @@ class _Scrittura:
         self._gruppi_nuovi: dict[str, tuple[uuid.UUID, UnitaBase]] = {}
 
     async def applica(
-        self, testo: _TestoDaDecidere, righe: Sequence[uuid.UUID], esito: EsitoRiga
+        self,
+        testo: _TestoDaDecidere,
+        righe: Sequence[uuid.UUID],
+        esito: AliasEsatto | EsitoRiga,
     ) -> list[EsitoRigaMatching]:
         """Un esito per ognuna delle `righe` (tutte con lo stesso testo grezzo)."""
         match esito:
+            case AliasEsatto():
+                return await self._alias(righe, esito)
             case RigaNonValida(motivo=motivo):
                 return [EsitoRigaMatching(r, None, motivo=motivo) for r in righe]
             case SceltaCandidato():
@@ -235,6 +258,26 @@ class _Scrittura:
                 raise NotImplementedError("scelta tra candidati: ticket 11")
             case ProdottoNuovo():
                 return await self._prodotto_nuovo(testo, righe, esito)
+
+    async def _alias(
+        self, righe: Sequence[uuid.UUID], alias: AliasEsatto
+    ) -> list[EsitoRigaMatching]:
+        """Le righe al prodotto dell'alias: nessun alias nuovo, la confidenza è quella dell'alias
+        (1 se `rivisto`)."""
+        await abbina_righe(
+            self._session, user_id=self._user_id, righe=righe, product_id=alias.product_id
+        )
+        confidenza = confidenza_alias(alias.stato, alias.confidenza)
+        return [
+            EsitoRigaMatching(
+                r,
+                Passo.ALIAS,
+                product_id=alias.product_id,
+                group_id=alias.group_id,
+                confidenza=confidenza,
+            )
+            for r in righe
+        ]
 
     async def _prodotto_nuovo(
         self, testo: _TestoDaDecidere, righe: Sequence[uuid.UUID], proposta: ProdottoNuovo
