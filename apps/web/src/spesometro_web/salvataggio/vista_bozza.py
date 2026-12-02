@@ -15,7 +15,8 @@ Punti di aggancio: `mostra_bozza` riceve un `ContestoBozza` con le dipendenze de
 `aggiorna`, che rilegge il `Job` e ridisegna la pagina (per esempio dopo conferma o scarto).
 Selettori per i test: `campo-catena|data|ora|totale`, `riga-<n>-testo|quantita|prezzo|sconto`,
 `togli-riga-<n>`, `aggiungi-riga`, `sconto-<n>-descrizione|importo`, `togli-sconto-<n>`,
-`aggiungi-sconto`, `conferma`, `conferma-bloccata` (`<n>` è la posizione, da 1).
+`aggiungi-sconto`, `conferma`, `conferma-bloccata`, `scarta`, `dialogo-scarto`,
+`scarta-conferma`, `scarta-annulla` (`<n>` è la posizione, da 1).
 """
 
 import uuid
@@ -40,12 +41,16 @@ from spesometro_core import (
 from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.orologio import Orologio
-from spesometro_web.salvataggio.conferma import Bloccata, conferma_bozza
+from spesometro_web.salvataggio.conferma import Bloccata, conferma_bozza, scarta_bozza
 from spesometro_web.storage import Storage
 
 MANCANTE = "mancante"
 AVVISO_CONFERMA_CON_DISCREPANZA = (
     "La somma non torna: confermando, lo scontrino si salva con la discrepanza."
+)
+AVVISO_SCARTO = (
+    "Scartare la bozza? La foto viene eliminata e le correzioni si perdono; "
+    "lo stesso file si potrà caricare di nuovo."
 )
 
 NOMI_CATENA = {
@@ -438,7 +443,36 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
         riepilogo()
         bloccata = ui.label().classes("text-negative").mark("conferma-bloccata")
         bloccata.visible = False
-        _azione_conferma(bozza, contesto, bloccata)
+        with ui.row():
+            _azione_conferma(bozza, contesto, bloccata)
+            _azione_scarto(contesto)
+
+
+def _azione_scarto(contesto: ContestoBozza) -> None:
+    """Il pulsante di scarto, accanto alla conferma, con un dialog che chiede conferma.
+
+    Lo scarto elimina l'originale e perde le correzioni: prima l'avviso. Il dialog si chiude
+    anche con un clic fuori (Quasar 2.35), e vale come «Annulla». Dopo lo scarto
+    `contesto.aggiorna()` ridisegna la pagina con il messaggio della bozza scartata.
+    """
+
+    async def scarta() -> None:
+        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga.
+        dialogo.close()
+        await scarta_bozza(
+            contesto.session_factory,
+            contesto.storage,
+            user_id=contesto.user_id,
+            job_id=contesto.job_id,
+        )
+        await contesto.aggiorna()
+
+    with ui.dialog().mark("dialogo-scarto") as dialogo, ui.card():
+        ui.label(AVVISO_SCARTO)
+        with ui.row():
+            ui.button("Annulla", on_click=dialogo.close).props("flat").mark("scarta-annulla")
+            ui.button("Scarta", on_click=scarta).props("color=negative").mark("scarta-conferma")
+    ui.button("Scarta la bozza", on_click=dialogo.open).props("flat color=negative").mark("scarta")
 
 
 def _azione_conferma(bozza: BozzaInModifica, contesto: ContestoBozza, bloccata: ui.label) -> None:

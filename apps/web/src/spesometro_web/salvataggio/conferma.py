@@ -1,9 +1,10 @@
-"""Conferma della bozza: nasce il `Receipt` (ticket 06).
+"""Conferma della bozza: nasce il `Receipt` (ticket 06); scarto della bozza (ticket 14).
 
 Logica pura, testata in CI senza database: `decidi` (bozza da confermare, già confermata o
 nessuna bozza), `da_salvare` (dalla bozza, più `risultato` e payload del `Job`, ai valori di
 `Receipt` e `ReceiptLine`, o il blocco) e `messaggio_doppione` (la bozza ritrova uno scontrino
-già salvato, ticket 13). `conferma_bozza` le usa dentro una sola transazione.
+già salvato, ticket 13). `conferma_bozza` le usa dentro una sola transazione; `scarta_bozza`
+(ticket 14) usa `decidi` per scartare solo una bozza `da_confermare`.
 
 Forma di `receipt.estrazione_grezza`: `json` (il JSON redatto del modello, l'`estrazione_grezza`
 del `risultato`), `modello`, `versione_prompt`, `discrepanza` (stringa decimale), `tentativi`.
@@ -212,14 +213,55 @@ async def conferma_bozza(
         }
         await session.execute(update(Job).where(Job.id == job_id).values(risultato=risultato))
         percorso = (job.payload or {}).get("percorso")
-    if percorso:
-        try:
-            await storage.elimina(percorso)
-        except ErroreStorage:
-            # Lo scontrino è salvato: l'originale lo elimina la pulizia (ticket 15).
-            log.warning("Job %s: originale non eliminato dopo la conferma", job_id)
+    await _elimina_originale(storage, percorso, job_id=job_id, dopo="la conferma")
     log.info("Job %s: bozza confermata", job_id)
     return Confermata(receipt_id)
+
+
+async def scarta_bozza(
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+) -> bool:
+    """Scarta la bozza del `Job` `job_id` dell'utente `user_id`; `True` se l'ha scartata.
+
+    Si scarta solo una bozza `da_confermare` dell'utente (la stessa decisione della conferma,
+    `decidi`): un `Job` altrui, inesistente, in corso, fallito o già chiuso, confermato
+    compreso, non cambia. Prima l'esito `scartata` nel `risultato`, con la riga del `Job`
+    bloccata (`FOR UPDATE`) come nella conferma; lo `stato` resta `done`. Poi l'eliminazione
+    dell'originale: se fallisce l'esito resta e ci pensa la pulizia. Nessun `Receipt`.
+    """
+    async with session_factory() as session, session.begin():
+        job = (
+            await session.execute(
+                select(Job.stato, Job.risultato, Job.payload)
+                .where(Job.id == job_id, Job.user_id == user_id, Job.tipo == TIPO_ESTRAZIONE)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if job is None or not isinstance(decidi(job.stato, job.risultato), Procedi):
+            return False
+        risultato = {**job.risultato, CHIAVE_ESITO: EsitoBozza.SCARTATA.value}
+        await session.execute(update(Job).where(Job.id == job_id).values(risultato=risultato))
+        percorso = (job.payload or {}).get("percorso")
+    await _elimina_originale(storage, percorso, job_id=job_id, dopo="lo scarto")
+    log.info("Job %s: bozza scartata", job_id)
+    return True
+
+
+async def _elimina_originale(
+    storage: Storage, percorso: str | None, *, job_id: uuid.UUID, dopo: str
+) -> None:
+    """Toglie l'originale di una bozza chiusa. Se non riesce l'esito resta: lo toglie la
+    pulizia (ticket 15)."""
+    if not percorso:
+        return
+    try:
+        await storage.elimina(percorso)
+    except ErroreStorage:
+        log.warning("Job %s: originale non eliminato dopo %s", job_id, dopo)
 
 
 def messaggio_doppione(chiave: ChiaveNaturale) -> str:
