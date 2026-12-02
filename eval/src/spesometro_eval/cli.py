@@ -10,9 +10,10 @@ import argparse
 import asyncio
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Protocol
 
 import anthropic
 from mistralai.client.errors import MistralError, NoResponseError
@@ -47,6 +48,12 @@ GOLDEN = RADICE / "eval" / "golden"
 DATA = RADICE / "data"
 REPORTS = RADICE / "eval" / "reports"
 PREDIZIONI = DATA / "predizioni"
+
+
+class _Esito(Protocol):
+    @property
+    def modello(self) -> str: ...
+
 
 # Fallimenti attesi di una singola estrazione: si salta lo scontrino. Il resto è un bug e sale.
 _ERRORI_DI_ESTRAZIONE = (
@@ -186,10 +193,31 @@ def _crea_provider(nome: str | None) -> Provider:
     return crea_provider(env)
 
 
-def _scrivi(args: argparse.Namespace, modello: str, nome: str, predizione: BaseModel) -> None:
-    destinazione = args.out / modello / f"{nome}.json"
+def _scrivi_predizione(cartella_base: Path, modello: str, nome: str, predizione: BaseModel) -> None:
+    destinazione = cartella_base / modello / f"{nome}.json"
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
+
+
+async def _estrai_e_scrivi[E: _Esito](
+    args: argparse.Namespace,
+    provider: Provider,
+    file: Path,
+    immagine: str,
+    estrai: Callable[[Provider, bytes], Awaitable[E]],
+    predizione_di: Callable[[E], BaseModel],
+) -> bool:
+    """Estrae una immagine e ne scrive la predizione; False se l'estrazione è fallita."""
+    try:
+        dati = (args.data / immagine).read_bytes()
+        esito = await estrai(provider, dati)
+    except _ERRORI_DI_ESTRAZIONE as e:
+        # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
+        (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
+        print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+    _scrivi_predizione(args.out, esito.modello, file.stem, predizione_di(esito))
+    return True
 
 
 async def _estrai_tutti(
@@ -202,20 +230,14 @@ async def _estrai_tutti(
     # Scontrini e pagine in sequenza.
     scritte = 0
     for file, annotazione in scontrini:
-        try:
-            dati = (args.data / annotazione.immagine).read_bytes()
-            esito = await estrai_scontrino(provider, dati)
-        except _ERRORI_DI_ESTRAZIONE as e:
-            # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
-            (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
-            print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
-            continue
-        _scrivi(
+        scritte += await _estrai_e_scrivi(
             args,
-            esito.modello,
-            file.stem,
-            PredizioneScontrino(
-                immagine=annotazione.immagine,
+            provider,
+            file,
+            annotazione.immagine,
+            estrai_scontrino,
+            lambda esito, a=annotazione: PredizioneScontrino(
+                immagine=a.immagine,
                 contenuto=esito.scontrino,
                 modello=esito.modello,
                 versione_prompt=esito.versione_prompt,
@@ -223,40 +245,36 @@ async def _estrai_tutti(
                 tempo_s=esito.tempo_s,
             ),
         )
-        scritte += 1
     for file, pagina in pagine:
-        try:
-            dati = (args.data / pagina.immagine).read_bytes()
-            esito_pagina = await estrai_pagina_volantino(provider, dati)
-        except _ERRORI_DI_ESTRAZIONE as e:
-            (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
-            print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
-            continue
-        _scrivi(
+        scritte += await _estrai_e_scrivi(
             args,
-            esito_pagina.modello,
-            file.stem,
-            PredizionePagina(
-                immagine=pagina.immagine,
-                sha256=pagina.sha256,
-                contenuto=esito_pagina.pagina,
-                modello=esito_pagina.modello,
-                versione_prompt=esito_pagina.versione_prompt,
-                costo_usd=esito_pagina.costo_usd,
-                tempo_s=esito_pagina.tempo_s,
-                scartate_per_motivo={
-                    motivo.value: n for motivo, n in esito_pagina.scartate_per_motivo.items()
-                },
+            provider,
+            file,
+            pagina.immagine,
+            estrai_pagina_volantino,
+            lambda esito, p=pagina: PredizionePagina(
+                immagine=p.immagine,
+                sha256=p.sha256,
+                contenuto=esito.pagina,
+                modello=esito.modello,
+                versione_prompt=esito.versione_prompt,
+                costo_usd=esito.costo_usd,
+                tempo_s=esito.tempo_s,
+                scartate_per_motivo=esito.scartate_per_motivo,
             ),
         )
-        scritte += 1
     return scritte
+
+
+def _vuole(args: argparse.Namespace, tipo: str) -> bool:
+    """`--tipo` chiede questo tipo di elemento (`tutti` li chiede entrambi)."""
+    return args.tipo in (tipo, "tutti")
 
 
 def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     golden = carica_golden(args.golden, args.data)
-    scontrini = golden.scontrini if args.tipo in ("scontrini", "tutti") else []
-    pagine = golden.pagine if args.tipo in ("pagine", "tutti") else []
+    scontrini = golden.scontrini if _vuole(args, "scontrini") else []
+    pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
     if scontrini or pagine:
         provider = provider or _crea_provider(args.provider)

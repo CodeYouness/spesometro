@@ -47,19 +47,19 @@ Criteri (ADR 0015). **Gate**: nella stessa pagina, un'offerta estratta è corret
 
 Gate di S1 (precision gate ≥ 70%): superato.
 
-| Livello | Estratte | Annotate | Precision (gate) | Recall (gate) | Precision (severo) | Recall (severo) |
-|---|---|---|---|---|---|---|
-| Totale | 50 | 50 | 100,0% | 100,0% | 16,0% | 16,0% |
-| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298 | 13 | 13 | 100,0% | 100,0% | 15,4% | 15,4% |
-| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4 | 14 | 14 | 100,0% | 100,0% | 42,9% | 42,9% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de | 23 | 23 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298/page_002.webp | 13 | 13 | 100,0% | 100,0% | 15,4% | 15,4% |
-| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4/page_002.webp | 14 | 14 | 100,0% | 100,0% | 42,9% | 42,9% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_002.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_003.webp | 8 | 8 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_008.webp | 2 | 2 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_009.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_010.webp | 5 | 5 | 100,0% | 100,0% | 0,0% | 0,0% |
+| Livello | Estratte | Annotate | Precision (gate) | Recall (gate) | Precision (severo) | Recall (severo) | Costo (USD) | Tempo (s) |
+|---|---|---|---|---|---|---|---|---|
+| Totale | 50 | 50 | 100,0% | 100,0% | 16,0% | 16,0% |  |  |
+| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298 | 13 | 13 | 100,0% | 100,0% | 15,4% | 15,4% |  |  |
+| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4 | 14 | 14 | 100,0% | 100,0% | 42,9% | 42,9% |  |  |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de | 23 | 23 | 100,0% | 100,0% | 0,0% | 0,0% |  |  |
+| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298/page_002.webp | 13 | 13 | 100,0% | 100,0% | 15,4% | 15,4% | 0.002381 | 14.1 |
+| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4/page_002.webp | 14 | 14 | 100,0% | 100,0% | 42,9% | 42,9% | 0.00366 | 23.4 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_002.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% | 0.0012065 | 7.1 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_003.webp | 8 | 8 | 100,0% | 100,0% | 0,0% | 0,0% | 0.001624 | 10.0 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_008.webp | 2 | 2 | 100,0% | 100,0% | 0,0% | 0,0% | 0.0007545 | 3.5 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_009.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% | 0.001041 | 6.0 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_010.webp | 5 | 5 | 100,0% | 100,0% | 0,0% | 0,0% | 0.001421 | 12.0 |
 
 | Metrica | Valore |
 |---|---|

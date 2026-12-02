@@ -6,9 +6,12 @@ from typing import Any
 
 import pytest
 from PIL import Image
+from pydantic import ValidationError
+from spesometro_core.estrazione_pagina_volantino import MotivoScarto
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_eval.caricamento import carica_predizioni
 from spesometro_eval.cli import main
+from spesometro_eval.modelli import PredizionePagina
 
 MODELLO = "claude-haiku-5-5"
 IMMAGINE = "raw/volantini/lidl/2026-11-01_2026-12-31_abc/page_001.webp"
@@ -164,6 +167,27 @@ def test_una_predizione_di_pagina_senza_il_campo_nuovo_si_carica(cartelle: Carte
     (_, p) = carica_predizioni(cartelle.predizioni / "m").pagine[0]
 
     assert p.scartate_per_motivo == {}
+
+
+def test_i_motivi_di_scarto_salvati_si_leggono_come_enum_e_un_motivo_ignoto_e_rifiutato(
+    cartelle: Cartelle,
+) -> None:
+    salvata = {
+        "immagine": IMMAGINE,
+        "sha256": "a" * 64,
+        "contenuto": {"offerte": [OFFERTA]},
+        "modello": "m",
+        "versione_prompt": "volantino-v2",
+        "scartate_per_motivo": {"prezzi_incoerenti": 2},
+    }
+    scrivi(cartelle.predizioni / "m" / "p.json", salvata)
+
+    (_, p) = carica_predizioni(cartelle.predizioni / "m").pagine[0]
+
+    assert p.scartate_per_motivo == {MotivoScarto.PREZZI_INCOERENTI: 2}
+    assert all(type(motivo) is MotivoScarto for motivo in p.scartate_per_motivo)
+    with pytest.raises(ValidationError):
+        PredizionePagina.model_validate(salvata | {"scartate_per_motivo": {"inventato": 1}})
 
 
 def test_il_report_mostra_il_totale_delle_scartate_per_motivo(cartelle: Cartelle) -> None:

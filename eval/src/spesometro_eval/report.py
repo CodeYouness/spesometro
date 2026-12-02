@@ -3,6 +3,7 @@
 from collections import Counter, defaultdict
 from decimal import Decimal
 
+from spesometro_core.estrazione_pagina_volantino import MotivoScarto
 from spesometro_core.provider.anthropic_provider import MODELLO_ANTHROPIC
 
 from spesometro_eval.caricamento import GoldenSet, Predizioni
@@ -203,8 +204,8 @@ def _sezione_volantini(
 
 def _scartate(gruppo: list[PredizionePagina]) -> list[str]:
     """Totale delle offerte scartate in estrazione (ADR 0018), per motivo."""
-    totali: Counter[str] = Counter()
+    totali: Counter[MotivoScarto] = Counter()
     for predizione in gruppo:
         totali.update(predizione.scartate_per_motivo)
-    dettaglio = ", ".join(f"{motivo}: {n}" for motivo, n in sorted(totali.items()))
+    dettaglio = ", ".join(f"{motivo.value}: {n}" for motivo, n in sorted(totali.items()))
     return ["", f"Offerte scartate: {totali.total()}" + (f" ({dettaglio})" if dettaglio else "")]

@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 from spesometro_core import PaginaVolantino, Scontrino
+from spesometro_core.estrazione_pagina_volantino import MotivoScarto
 
 
 class _Formato(BaseModel):
@@ -51,6 +52,6 @@ class AnnotazionePagina(_Formato):
 class PredizionePagina(AnnotazionePagina, _DatiPredizione):
     """Un'annotazione di pagina più modello, versione del prompt, costo e tempo."""
 
-    scartate_per_motivo: dict[str, int] = Field(default_factory=dict)
+    scartate_per_motivo: dict[MotivoScarto, int] = Field(default_factory=dict)
     """Offerte scartate dall'estrazione, per motivo (ADR 0018). Vuoto se non ce ne sono o se la
     predizione è precedente a questo campo."""

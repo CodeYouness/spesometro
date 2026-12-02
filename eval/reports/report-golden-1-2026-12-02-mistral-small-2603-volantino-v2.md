@@ -45,21 +45,21 @@ Le annotazioni senza predizione contano come estrazione vuota: offerte, righe e 
 
 Criteri (ADR 0015). **Gate**: nella stessa pagina, un'offerta estratta è corretta se si accoppia uno a uno con un'annotata per `prezzo_confezione` identico al centesimo e nome normalizzato simile (soglia di somiglianza 0,6). **Severo**, solo informativo: un accoppiamento uno a uno massimo, calcolato a parte, sulle sole coppie del gate con tutti i campi uguali; confronta anche `testo_grezzo` carattere per carattere.
 
-Gate di S1 (precision gate ≥ 70%): superato.
+Soglia di precision gate (≥ 70%): raggiunta. Non è un gate: il gate di S1 si dichiara su `claude-haiku-5-5`.
 
-| Livello | Estratte | Annotate | Precision (gate) | Recall (gate) | Precision (severo) | Recall (severo) |
-|---|---|---|---|---|---|---|
-| Totale | 49 | 50 | 91,8% | 90,0% | 0,0% | 0,0% |
-| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298 | 12 | 13 | 75,0% | 69,2% | 0,0% | 0,0% |
-| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4 | 14 | 14 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de | 23 | 23 | 95,7% | 95,7% | 0,0% | 0,0% |
-| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298/page_002.webp | 12 | 13 | 75,0% | 69,2% | 0,0% | 0,0% |
-| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4/page_002.webp | 14 | 14 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_002.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_003.webp | 8 | 8 | 87,5% | 87,5% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_008.webp | 2 | 2 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_009.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% |
-| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_010.webp | 5 | 5 | 100,0% | 100,0% | 0,0% | 0,0% |
+| Livello | Estratte | Annotate | Precision (gate) | Recall (gate) | Precision (severo) | Recall (severo) | Costo (USD) | Tempo (s) |
+|---|---|---|---|---|---|---|---|---|
+| Totale | 49 | 50 | 91,8% | 90,0% | 0,0% | 0,0% |  |  |
+| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298 | 12 | 13 | 75,0% | 69,2% | 0,0% | 0,0% |  |  |
+| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4 | 14 | 14 | 100,0% | 100,0% | 0,0% | 0,0% |  |  |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de | 23 | 23 | 95,7% | 95,7% | 0,0% | 0,0% |  |  |
+| raw/volantini/coop/2026-09-11_2027-01-03_coop-3791298/page_002.webp | 12 | 13 | 75,0% | 69,2% | 0,0% | 0,0% | 0.00098025 | 5.4 |
+| raw/volantini/eurospin/2026-10-22_2026-11-01_fd83389800d4/page_002.webp | 14 | 14 | 100,0% | 100,0% | 0,0% | 0,0% | 0.0017061 | 10.3 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_002.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% | 0.00072675 | 3.7 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_003.webp | 8 | 8 | 87,5% | 87,5% | 0,0% | 0,0% | 0.00113355 | 6.6 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_008.webp | 2 | 2 | 100,0% | 100,0% | 0,0% | 0,0% | 0.00053895 | 2.3 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_009.webp | 4 | 4 | 100,0% | 100,0% | 0,0% | 0,0% | 0.00070515 | 3.4 |
+| raw/volantini/lidl/2026-11-02_2026-11-11_7b393fa180de/page_010.webp | 5 | 5 | 100,0% | 100,0% | 0,0% | 0,0% | 0.00083655 | 4.8 |
 
 | Metrica | Valore |
 |---|---|

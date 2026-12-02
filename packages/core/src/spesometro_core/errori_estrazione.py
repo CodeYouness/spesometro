@@ -17,6 +17,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 
+from pydantic import ValidationError
+
 from spesometro_core.redazione import Json
 
 
@@ -27,6 +29,16 @@ class Violazione:
 
     percorso: str
     codice: str
+
+
+def violazioni_di(errore: ValidationError) -> tuple[Violazione, ...]:
+    """Le violazioni di una `ValidationError` senza i valori: solo percorso e codice."""
+    return tuple(
+        Violazione(".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
+        for dettaglio in errore.errors(
+            include_url=False, include_context=False, include_input=False
+        )
+    )
 
 
 class ErroreEstrazione(Exception):

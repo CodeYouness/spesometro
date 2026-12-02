@@ -24,6 +24,7 @@ from spesometro_core.errori_estrazione import (
     RifiutoDelModello,
     RispostaTroncata,
     Violazione,
+    violazioni_di,
 )
 from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider
 from spesometro_core.provider.listino import costo_usd
@@ -162,7 +163,9 @@ def _valida_offerte(
         except ValidationError as errore:
             # Niente `raise ... from`: la ValidationError porta i valori di ingresso.
             scartate.append(
-                OffertaScartata(MotivoScarto.NON_VALIDA, _testo_grezzo(grezza), _violazioni(errore))
+                OffertaScartata(
+                    MotivoScarto.NON_VALIDA, _testo_grezzo(grezza), violazioni_di(errore)
+                )
             )
             continue
         if not _prezzi_coerenti(offerta):
@@ -220,13 +223,4 @@ def _struttura_sbagliata(
 ) -> OutputNonValido:
     return OutputNonValido(
         (Violazione(percorso, codice),), json_grezzo=grezzo, costo_usd=costo, tentativi=1
-    )
-
-
-def _violazioni(errore: ValidationError) -> tuple[Violazione, ...]:
-    return tuple(
-        Violazione(".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
-        for dettaglio in errore.errors(
-            include_url=False, include_context=False, include_input=False
-        )
     )
