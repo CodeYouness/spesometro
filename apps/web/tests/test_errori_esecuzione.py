@@ -1,12 +1,15 @@
 """Errori dell'estrazione, senza database: la decisione (fallisci subito o rimetti in coda), il
-testo di `errore` e il `risultato` del fallimento (ticket 09).
+testo di `errore` e il `risultato` del fallimento (ticket 09); la chiave naturale e il `risultato`
+del doppione (ticket 10).
 
 Gli errori tipizzati sono quelli veri di `core`; gli errori dell'SDK sono costruiti a mano.
 """
 
 import asyncio
 import io
+import json
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
 import anthropic
@@ -19,9 +22,19 @@ from spesometro_core.errori_estrazione import (
     RispostaTroncata,
     Violazione,
 )
+from spesometro_core.estrazione_scontrino import VERSIONE_PROMPT, estrai_scontrino
+from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_core.riduzione_immagine import ErroreImmagine, ErroreScontrinoTroppoLungo
+from spesometro_core.scontrino import Scontrino
 from spesometro_db import JobPreso
-from spesometro_web.salvataggio.esecuzione import Decisione, esegui_estrazione, fallimento_di
+from spesometro_web.salvataggio.esecuzione import (
+    ChiaveNaturale,
+    Decisione,
+    chiave_naturale,
+    esegui_estrazione,
+    fallimento_di,
+    risultato_duplicata,
+)
 from spesometro_web.storage import ErroreStorage, StorageFinto
 
 COSTO = Decimal("0.0042")
@@ -149,3 +162,47 @@ async def test_la_cancellazione_sale_senza_toccare_il_job_ne_l_originale() -> No
         )
 
     assert "utente/job" in storage.oggetti
+
+
+# --- Chiave naturale e `risultato` del doppione (ticket 10) ----------------------------------
+
+
+def _scontrino(**campi: object) -> Scontrino:
+    base: dict[str, object] = {
+        "catena": "lidl",
+        "data": "2026-11-02",
+        "ora": "18:45",
+        "totale": "11.40",
+        "righe": [{"testo_grezzo": "LATTE PS UHT 1L", "quantita": "2", "prezzo": "11.40"}],
+    }
+    return Scontrino.model_validate(base | campi)
+
+
+def test_la_chiave_naturale_unisce_data_e_ora_senza_fuso() -> None:
+    assert chiave_naturale(_scontrino()) == ChiaveNaturale(
+        catena="lidl", data_ora=datetime(2026, 11, 2, 18, 45), totale=Decimal("11.40")
+    )
+
+
+@pytest.mark.parametrize("mancante", ["data", "ora"])
+def test_senza_data_o_senza_ora_non_c_e_chiave_naturale(mancante: str) -> None:
+    assert chiave_naturale(_scontrino(**{mancante: None})) is None
+
+
+async def test_il_risultato_del_doppione_porta_il_receipt_gia_salvato_e_l_estrazione() -> None:
+    buffer = io.BytesIO()
+    Image.new("RGB", (800, 600), "white").save(buffer, format="PNG")
+    provider = ProviderFinto([risposta_finta(_scontrino().model_dump(mode="json"))])
+    esito = await estrai_scontrino(provider, buffer.getvalue())
+    receipt_id = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+    risultato = risultato_duplicata(esito, receipt_id)
+
+    assert risultato["esito"] == "duplicata"
+    assert risultato["receipt_id"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    assert risultato["modello"] == "claude-haiku-5-5"
+    assert risultato["versione_prompt"] == VERSIONE_PROMPT
+    assert risultato["tentativi"] == 1
+    assert Decimal(risultato["costo_usd"]) > 0
+    assert risultato["estrazione_grezza"]["totale"] == "11.40"
+    json.dumps(risultato)  # va in una colonna JSONB così com'è
