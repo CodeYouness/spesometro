@@ -1,0 +1,56 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '150124'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011ChdDyzdcodMjDu3Ubs7N2","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"CAQSog0KEAgUGAI4AUIIdGhpbmtpbmcSDItsLyZUsImMHQJCfhoMhSEuSsxJKKdETr9hIjC5Ywfbf28Jvk/din6E50kLiR54q5YqdE1pB8N41VFW4JXXpbv/njPUpacLiqSxrMkqvwzG9PpuhywOf/HmgWKPUF+Iszvj4Tu+OgsUsclv7Xce20+5jqLtTrnbdi+Z8fum0i/E+AtC9DZP/Frg2SYVqVl0hFM6tyyu2X8E7HzJOezm71tImhkQKEAkovl3D9y5NGMu9CiZPfCcy0j9WVz0zv4lN6Pz/6g1eTLOH2ULSduLUlORbvWvleoh34dCXr7g7XBOQUNLtPjwbbisN8Qn8XnojlnqykKxG+ebDoEq6dhfnPNmScIbFLMM5Es/n4/TRiwFibxavf5tNhOMavF+rwMs2WIjP1bB3ZpC8e+nheI0Y1Mog/LjFH/UAQrZsnu5fKNPSBC16oMsrfil9BWpHKeW7CnalcgX1f7nW/sEBB9ur0rX9hxR/7kvmY9P8P2FN5SjcRNND52/74B77/cbijuo6ZncVqE1FZ/npVHUHCp7hGQ5D6LyLjKemhmNNKurR4wr+C/SHbB9nES2ETQBuxSKIh2lNM2ri5vgHujp0mSTTKkSruU11IAjZKsxiefJircwQZm+UoaxMrsZBLXCAPMscd9vvKZba6miiChGq/vY8XJwWS6fVxRgXrviDkmif0Z1bmCxi7wGvSQphaVx0yM4YlaLABgLzn7T+RZrFvej2CrxS2t3EPQIrKgXxJJ1RtofuKgTS0Nkv5j1Oz/R7aCj2/xT8dyXCa9Vnvzj6MjRBBwAhsS5IHL1Ni55i+Z/Y+imhWYiNM3I3BejQ1lP1I3mb/byYXFttuNO2vUDyqWZe03UYldJ/VOpKCC/9cW5bDW9Lf3FRIp0OitJ7dBs6qAw3+Si/wr2s9uCP00akIUxIakZ3GYMqV/OfkZTyNjjudg9jrXyWXFh8XjUfwKTzOEARtHMskOEzdwR2UlXfCYl27DwrPrxs0BQbsIXoKyEl1xUmgrDAwRP3/U2r8Wxn2l1KTYpHcIlSsPg9C6C6rqH5sw0fPcnP8uVxVSDavnlh80wapk9UNGtFwfa1V68ytfnDg92G+jEEzVLGIIrHGvEj214nfhDvwU7HsUFW9o57g6Xqi+ZHB21aNLr8OeJb76i0SjF2wt5uidMKblKZsR5grphDhEXu4BSMiP8H9wTxPRINxGLS2jMqtqr5v8O8+qNhBsRbuPK2TKqGn1mPZHlXmMd4ARgy7sJ6w7W8OO/EtBcNTljgzck/mx2uHXy7AQEVvIgCbNF2emzEgQm4mVUWzx9SNxs5vO9EC775ViaLWBg0G+7SZROjJFChU2c4RMCxFoN0P+7AOJIm/IfjRnuLi93rK4I9fsO3B4gqeuIMCL2rLhwRjDoCvmHn4luH8gAc84mqj9VuvnPJz87rCNR0+uC9xc83HYSGsIlyYa353vcVnW36TBmDnkOJo7g4yVtxGHI+I6RtSBPNX0G100LNS+MNpUFzkk38YG22x93moSDqr62dxhCDLRPKj2P2RUr1MDn5TOfQxXVzQlBoFraNH8fg1iXFvyBP45/YfgQEWsRf8+dkrISVY73Q22tVajMfIo8lg0KkGWXoTa2YZlACg68o8ZIgQGENgmmoCa8PaJEIXStZ4Sc9VOkVe6m+pa4WN88VFahE8KEWF3LCENDE9eAPtMxmCReuusP6rnez3yT5GJt/p5xp48oJv956INvzveWfxMdjs/JdLiWv9+fQAR3pXkCfoikI946Nvavdt1s+55XHNMvgtGwR13L8HGdBgBZ49rAjKAnjxyib40gnjPRPrWeNMfpGYfCMmHuyIStMnZaX/5XQ0p354rHR/JrnR5qGl9FKx7zDzB24mx2ps/57gkiLHEfDIKo+uU5DjXIORcq/kwyISsvsNceMfUaSj+xC5HjrZaWd/vpADr2HEOr+yaY+w/8WgKCcPhSVFAif1fDTv3U59+avgJydTomd1xfQOtVulnO3x2zvaESa+1joPEJrxqf4o61L+gDkXxNgW4zrHg0rUDUDz0bznS3QEPSU0Cf2JuxEUJhedFOySp5eYAILMYP0VnXD/P3oeoqx725PqOybdSjz0Ri2kseP8s2ScMxPvE/wf2y1K0gFHCSbOtw9CqgP9mZa/Xx0XRAY8vyP+4C51UsYc0WqA6ysn+8nU9SFf84Fag76whcVwJiWTYENCXTHRHlX/QIp4/gqwcLhVB/wVWeqO/NUAcYAQ=="},{"type":"text","text":"{\"offerte\":[{\"testo_grezzo\":\"PASTA
+        PENNE RIGATE confezione 500 g prezzo al kg: 1,78 EUR 0,89\",\"prezzo_confezione\":0.89,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.5,\"confezione_unita\":\"kg\",\"prezzo_unitario\":1.78,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"LATTE
+        UHT INTERO confezione 1 L prezzo al litro: 1,15 EUR 1,15\",\"prezzo_confezione\":1.15,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":1,\"confezione_unita\":\"L\",\"prezzo_unitario\":1.15,\"unita\":\"L\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"PASSATA
+        DI POMODORO confezione 700 g prezzo al kg: 1,50 EUR 1,05\",\"prezzo_confezione\":1.05,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.7,\"confezione_unita\":\"kg\",\"prezzo_unitario\":1.5,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"BISCOTTI
+        FROLLINI confezione 750 g prezzo al kg: 4,90 EUR 1,49\",\"prezzo_confezione\":1.49,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.75,\"confezione_unita\":\"kg\",\"prezzo_unitario\":4.9,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null}]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":2877,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":1288,"output_tokens_details":{"thinking_tokens":532},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

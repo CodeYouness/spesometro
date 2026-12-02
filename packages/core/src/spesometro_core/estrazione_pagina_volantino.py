@@ -52,7 +52,8 @@ Regole:
 niente validità dedotta dalla copertina.
 - Copia `testo_grezzo` come stampato; non inventare offerte e non correggere i prezzi.
 - La confezione va nell'unità base (kg, L o pezzo): 500 g diventa 0,5 kg.
-- `prezzo_unitario` è quello stampato, con la sua unità.
+- `prezzo_unitario` è quello stampato, con la sua unità in `unita`: nel campo va solo il numero, \
+con il punto decimale e senza unità né «€» (4,90 €/kg diventa 4.90).
 - Le offerte riservate ai titolari di carta o ai soci (Lidl Plus, Family, soci Coop) hanno \
 condizione `carta_fedelta`.
 - 3×2, «il secondo a metà prezzo» e simili hanno condizione `multi_acquisto` con \
