@@ -7,8 +7,9 @@ l'originale esce dallo Storage; senza data o ora il controllo si rimanda alla co
 non conosce il tipo di lavoro: la politica degli errori
 sta qui (`fallimento_di`, ADR 0020): un errore senza rimedio porta il `Job` a `failed` subito, uno
 passeggero lo rimette in coda finché restano tentativi; quando il `Job` è `failed` l'originale
-esce dallo Storage. Il backoff tra un tentativo e l'altro è quello dell'SDK (dentro il
-`Provider`) e il giro del worker: nessun ciclo di retry scritto a mano.
+esce dallo Storage. Tra un tentativo e l'altro c'è il backoff dell'SDK (dentro il `Provider`) e
+l'attesa della coda (`attesa_prima_del_nuovo_tentativo`, dall'orologio del worker): nessun ciclo
+di retry scritto a mano.
 
 Forma del `risultato` (ADR 0020), un oggetto JSON:
 
@@ -43,6 +44,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Receipt
 from sqlalchemy import select
 
+from spesometro_web.orologio import Orologio
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -163,6 +165,7 @@ async def esegui_estrazione(
     session_factory: FabbricaSessioni,
     storage: Storage,
     provider: Provider,
+    orologio: Orologio,
 ) -> None:
     """Scarica l'originale, estrae e completa il `Job` con la bozza `da_confermare`.
 
@@ -177,7 +180,9 @@ async def esegui_estrazione(
     except asyncio.CancelledError:
         raise
     except Exception as errore:
-        await _registra_fallimento(job, errore, session_factory=session_factory, storage=storage)
+        await _registra_fallimento(
+            job, errore, session_factory=session_factory, storage=storage, adesso=orologio()
+        )
         return
     # Un doppione non è un errore: il lavoro è eseguito e l'esito lo dice.
     chiave = chiave_naturale(esito.scontrino)
@@ -229,14 +234,19 @@ async def _elimina_originale(job: JobPreso, storage: Storage) -> None:
 
 
 async def _registra_fallimento(
-    job: JobPreso, errore: Exception, *, session_factory: FabbricaSessioni, storage: Storage
+    job: JobPreso,
+    errore: Exception,
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    adesso: datetime,
 ) -> None:
     fallimento = fallimento_di(errore)
     if fallimento.decisione is Decisione.FALLISCI_SUBITO:
         await fallisci(session_factory, job.id, fallimento.errore, risultato=fallimento.risultato)
         stato = StatoJob.FAILED
     else:
-        stato = await rimetti_in_coda(session_factory, job.id, fallimento.errore)
+        stato = await rimetti_in_coda(session_factory, job.id, fallimento.errore, adesso=adesso)
     log.warning(
         "Job %s: estrazione non riuscita (%s), ora %s", job.id, type(errore).__name__, stato
     )

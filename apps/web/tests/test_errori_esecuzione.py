@@ -9,7 +9,7 @@ import asyncio
 import io
 import json
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import anthropic
@@ -159,6 +159,7 @@ async def test_la_cancellazione_sale_senza_toccare_il_job_ne_l_originale() -> No
             session_factory=_nessun_database,  # type: ignore[arg-type]
             storage=storage,
             provider=_ProviderCancellato(),  # type: ignore[arg-type]
+            orologio=lambda: datetime(2026, 11, 25, 12, 0, tzinfo=UTC),
         )
 
     assert "utente/job" in storage.oggetti

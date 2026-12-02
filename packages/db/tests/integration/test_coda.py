@@ -235,23 +235,71 @@ async def test_rimetti_in_coda_torna_pending_poi_al_terzo_tentativo_failed_con_l
 ) -> None:
     job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
 
+    istante = ADESSO
     for tentativo in (1, 2):
-        await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
-        assert await rimetti_in_coda(fabbrica, job_id, "ConnectError") is StatoJob.PENDING
+        assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=istante) is not None
+        stato = await rimetti_in_coda(fabbrica, job_id, "ConnectError", adesso=istante)
+        assert stato is StatoJob.PENDING
         riga = await _job(fabbrica, job_id)
         assert riga["stato"] == "pending"
         assert riga["tentativi"] == tentativo
-        assert riga["lease_scade_il"] is None
+        assert riga["lease_scade_il"] == istante + timedelta(seconds=30 * tentativo)
+        istante = riga["lease_scade_il"]
 
-    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
-    assert await rimetti_in_coda(fabbrica, job_id, "ConnectError") is StatoJob.FAILED
+    assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=istante) is not None
+    stato = await rimetti_in_coda(fabbrica, job_id, "ConnectError", adesso=istante)
+    assert stato is StatoJob.FAILED
 
     riga = await _job(fabbrica, job_id)
     assert riga["stato"] == "failed"
     assert riga["tentativi"] == 3
     assert riga["errore"] == "ConnectError"
     assert riga["lease_scade_il"] is None
+    assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=istante) is None
+
+
+async def test_un_job_rimesso_in_coda_si_riprende_solo_finita_l_attesa(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    # Un errore passeggero (Storage 503 per pochi secondi) non va riprovato subito.
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    await rimetti_in_coda(fabbrica, job_id, "ErroreStorage", adesso=ADESSO)
+
     assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO) is None
+    prima = ADESSO + timedelta(seconds=29)
+    assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=prima) is None
+    assert (await _job(fabbrica, job_id))["tentativi"] == 1
+
+    ripreso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO + timedelta(seconds=30))
+    assert ripreso is not None and ripreso.id == job_id
+    assert ripreso.tentativi == 2
+
+
+async def test_un_job_in_attesa_non_blocca_quelli_dopo_di_lui(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    in_attesa = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    await rimetti_in_coda(fabbrica, in_attesa, "ErroreStorage", adesso=ADESSO)
+    nuovo = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+
+    assert preso is not None and preso.id == nuovo
+
+
+async def test_la_liberazione_dei_lease_non_tocca_un_job_in_attesa_del_nuovo_tentativo(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    await rimetti_in_coda(fabbrica, job_id, "ErroreStorage", adesso=ADESSO)
+    prima = await _job(fabbrica, job_id)
+
+    assert await libera_lease_scaduti(fabbrica, adesso=ADESSO + timedelta(days=1)) == 0
+
+    assert await _job(fabbrica, job_id) == prima
 
 
 async def test_la_liberazione_dei_lease_non_tocca_job_di_altri_stati(
