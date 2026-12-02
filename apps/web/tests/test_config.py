@@ -11,6 +11,8 @@ COMPLETE = {
     "SUPABASE_SECRET_KEY": "sb_secret_x",
     # `VISION_PROVIDER` assente: vale `anthropic`, e la sua chiave è obbligatoria.
     "ANTHROPIC_API_KEY": "chiave-finta",
+    # `TEXT_PROVIDER` assente: vale `mistral` (matching), e la sua chiave è obbligatoria.
+    "MISTRAL_API_KEY": "chiave-finta-testo",
 }
 
 
@@ -23,6 +25,7 @@ def test_legge_le_variabili() -> None:
     assert impostazioni.storage_secret == "s"
     assert impostazioni.supabase_chiave_segreta == "sb_secret_x"
     assert isinstance(impostazioni.provider, ProviderAnthropic)
+    assert isinstance(impostazioni.provider_testo, ProviderMistral)
 
 
 @pytest.mark.parametrize("mancante", list(COMPLETE))
@@ -37,13 +40,30 @@ def test_variabile_mancante_o_vuota_ferma_l_avvio_nominandola(mancante: str, vuo
 
 
 def test_il_provider_scelto_con_vision_provider_vuole_la_sua_chiave() -> None:
-    ambiente = {**COMPLETE, "VISION_PROVIDER": "mistral"}
+    ambiente = {k: v for k, v in COMPLETE.items() if k != "ANTHROPIC_API_KEY"}
+    ambiente["VISION_PROVIDER"] = "mistral"
+    ambiente["TEXT_PROVIDER"] = "anthropic"
 
-    with pytest.raises(RuntimeError, match="MISTRAL_API_KEY"):
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         Impostazioni.da_ambiente(ambiente)
 
-    impostazioni = Impostazioni.da_ambiente({**ambiente, "MISTRAL_API_KEY": "chiave-finta"})
+    impostazioni = Impostazioni.da_ambiente({**ambiente, "ANTHROPIC_API_KEY": "chiave-finta"})
     assert isinstance(impostazioni.provider, ProviderMistral)
+    assert isinstance(impostazioni.provider_testo, ProviderAnthropic)
+
+
+def test_senza_la_chiave_del_provider_di_testo_l_avvio_si_ferma_nominandola() -> None:
+    ambiente = {k: v for k, v in COMPLETE.items() if k != "MISTRAL_API_KEY"}
+
+    with pytest.raises(RuntimeError, match="MISTRAL_API_KEY") as errore:
+        Impostazioni.da_ambiente(ambiente)
+
+    assert "TEXT_PROVIDER" in str(errore.value)
+
+
+def test_un_provider_di_testo_sconosciuto_ferma_l_avvio_nominando_la_variabile() -> None:
+    with pytest.raises(RuntimeError, match="TEXT_PROVIDER"):
+        Impostazioni.da_ambiente({**COMPLETE, "TEXT_PROVIDER": "gpt"})
 
 
 def test_un_provider_sconosciuto_ferma_l_avvio_nominando_la_variabile() -> None:
@@ -79,3 +99,4 @@ def test_nessuna_chiave_nel_repr() -> None:
     testo = repr(Impostazioni.da_ambiente(COMPLETE))
 
     assert "chiave-finta" not in testo
+    assert "chiave-finta-testo" not in testo

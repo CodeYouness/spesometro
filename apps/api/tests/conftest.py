@@ -6,8 +6,9 @@ os.environ.setdefault("SUPABASE_URL", "https://prog.supabase.co")
 os.environ.setdefault("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_test")
 os.environ.setdefault("SUPABASE_SECRET_KEY", "sb_secret_test")
 os.environ.setdefault("DATABASE_URL", "postgresql://u:p@localhost:5432/db")
-# La chiave del provider scelto è obbligatoria all'avvio; il worker non la usa mai qui
-# (database irraggiungibile, nessun `Job`).
+# Le chiavi dei provider scelti (visione ed estrazione, testo e matching) sono obbligatorie
+# all'avvio; il worker non le usa mai qui (database irraggiungibile, nessun `Job`).
 os.environ.setdefault("VISION_PROVIDER", "anthropic")
 os.environ.setdefault("ANTHROPIC_API_KEY", "sk-ant-test")
+os.environ.setdefault("TEXT_PROVIDER", "mistral")
 os.environ.setdefault("MISTRAL_API_KEY", "mistral-test")

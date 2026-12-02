@@ -14,8 +14,8 @@ from spesometro_web.orologio import orologio_utc
 from spesometro_web.storage import ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 
-# Senza una variabile obbligatoria (compresa la chiave del provider scelto con
-# `VISION_PROVIDER`) l'app non parte e l'errore la nomina.
+# Senza una variabile obbligatoria (comprese le chiavi dei provider scelti con
+# `VISION_PROVIDER` e `TEXT_PROVIDER`) l'app non parte e l'errore la nomina.
 impostazioni = Impostazioni.da_ambiente()
 
 # Un solo engine condiviso (pool entro il limite di `spesometro_db`).
@@ -31,6 +31,7 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         session_factory=_session_factory,
         storage=_storage,
         provider=impostazioni.provider,
+        provider_testo=impostazioni.provider_testo,
         orologio=orologio_utc,
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")

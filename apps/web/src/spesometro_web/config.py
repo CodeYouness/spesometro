@@ -1,11 +1,15 @@
 """Configurazione da variabili d'ambiente: l'app non parte se ne manca una."""
 
 import os
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from spesometro_core.provider.base import Provider
-from spesometro_core.provider.selezione import ErroreConfigurazioneProvider, crea_provider
+from spesometro_core.provider.selezione import (
+    ErroreConfigurazioneProvider,
+    crea_provider,
+    crea_provider_testo,
+)
 
 
 @dataclass(frozen=True)
@@ -18,6 +22,8 @@ class Impostazioni:
     supabase_chiave_segreta: str
     # Il `Provider` di visione scelto con `VISION_PROVIDER` (ADR 0012), per il worker.
     provider: Provider = field(repr=False)
+    # Il `Provider` di testo scelto con `TEXT_PROVIDER` (ADR 0021), per il matching nel worker.
+    provider_testo: Provider = field(repr=False)
     # Kill switch dell'upload (`CARICAMENTO_SCONTRINI`): lo legge solo la pagina di
     # caricamento, mai il worker, così i `Job` già in coda proseguono.
     caricamento_acceso: bool = True
@@ -38,7 +44,8 @@ class Impostazioni:
             database_url=richiesta("DATABASE_URL"),
             storage_secret=richiesta("NICEGUI_STORAGE_SECRET"),
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
-            provider=_provider(ambiente),
+            provider=_provider(crea_provider, ambiente),
+            provider_testo=_provider(crea_provider_testo, ambiente),
             caricamento_acceso=_caricamento_acceso(ambiente),
         )
 
@@ -58,10 +65,12 @@ def _caricamento_acceso(ambiente: Mapping[str, str]) -> bool:
         ) from None
 
 
-def _provider(ambiente: Mapping[str, str]) -> Provider:
+def _provider(
+    crea: Callable[[Mapping[str, str]], Provider], ambiente: Mapping[str, str]
+) -> Provider:
     """Il provider scelto; senza la sua chiave l'avvio si ferma nominando la variabile."""
     try:
-        return crea_provider(ambiente)
+        return crea(ambiente)
     except ErroreConfigurazioneProvider as errore:
         # Il messaggio nomina la variabile, mai il valore di una chiave.
         raise RuntimeError(str(errore)) from None
