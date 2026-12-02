@@ -6,8 +6,9 @@ L'orologio è fisso: i test che lo spostano scrivono in sessione.
 
 Database e Storage: i test `integration` (`tests/integration/conftest.py`) mettono in
 `app.state.dipendenze_di_test` la session factory del Postgres usa e getta e uno Storage finto.
-Senza, un engine su un URL finto che non si connette mai (l'engine è pigro) e uno Storage finto
-vuoto: i test del login girano senza Docker.
+Senza, un engine su un URL finto che non si connette mai (l'engine è pigro), uno Storage finto
+vuoto e una lettura delle bozze aperte finta e vuota (la home non tocca il database): i test
+del login girano senza Docker.
 """
 
 import uuid
@@ -24,6 +25,7 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
+from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.storage import StorageFinto
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")
@@ -49,12 +51,19 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+async def nessuna_bozza(user_id: uuid.UUID) -> list[BozzaAperta]:
+    return []
+
+
 dipendenze = getattr(app.state, "dipendenze_di_test", None)
 if dipendenze is None:
     session_factory = create_session_factory(create_engine(DATABASE_URL_FINTO, pool_size=1))
     storage = StorageFinto()
+    # La home elenca le bozze aperte: senza database, una lettura finta e vuota.
+    bozze_aperte: LetturaBozzeAperte | None = nessuna_bozza
 else:
     session_factory, storage = dipendenze
+    bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
 
 mount_ui(
     fastapi_app,
@@ -65,6 +74,7 @@ mount_ui(
     orologio=lambda: ADESSO,
     # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
     caricamento_acceso=getattr(app.state, "caricamento_acceso_di_test", True),
+    bozze_aperte=bozze_aperte,
 )
 
 
