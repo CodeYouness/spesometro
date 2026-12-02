@@ -1,6 +1,6 @@
 """Report markdown: versione e data del golden set, metriche, costo e tempo se presenti."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
 
 from spesometro_eval.caricamento import GoldenSet, Predizioni
@@ -166,4 +166,13 @@ def _sezione_volantini(
     costo_e_tempo = _costo_e_tempo(gruppo)
     if costo_e_tempo:
         righe += ["", "| Metrica | Valore |", "|---|---|", *costo_e_tempo]
-    return righe
+    return righe + _scartate(gruppo)
+
+
+def _scartate(gruppo: list[PredizionePagina]) -> list[str]:
+    """Totale delle offerte scartate in estrazione (ADR 0018), per motivo."""
+    totali: Counter[str] = Counter()
+    for predizione in gruppo:
+        totali.update(predizione.scartate_per_motivo)
+    dettaglio = ", ".join(f"{motivo}: {n}" for motivo, n in sorted(totali.items()))
+    return ["", f"Offerte scartate: {totali.total()}" + (f" ({dettaglio})" if dettaglio else "")]
