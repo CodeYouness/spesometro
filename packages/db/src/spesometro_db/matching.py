@@ -6,8 +6,9 @@ conteggi.
 
 Passi per riga (spec, «Passi del matching»): (1) «non prodotto» per regola → `non_prodotto`
 vero; (2) alias esatto (stesso utente, catena e testo grezzo, non rifiutato) → il suo prodotto,
-senza modello; (3) candidati a trigrammi e (4) scelta del modello tra i candidati arrivano con i
-ticket 10–12; (5) altrimenti il modello propone prodotto e gruppo, creati `auto`. Ogni
+senza modello; (3) i primi 10 candidati per somiglianza a trigrammi; (4) somiglianza ≥ soglia
+alta → il primo candidato, senza modello (la scelta del modello tra i candidati arriva con il
+ticket 11); (5) altrimenti il modello propone prodotto e gruppo, creati `auto`. Ogni
 abbinamento nuovo crea un `ProductAlias` `auto` e scrive `product_id` sulla riga.
 
 Righe identiche (stessa catena e stesso testo grezzo) si decidono una volta sola e portano allo
@@ -26,8 +27,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
-from spesometro_core import UnitaBase, UnitaDiVendita
-from spesometro_core.decisione_matching import Passo, chiave_gruppo_nuovo, confidenza_alias
+from spesometro_core import Catena, UnitaBase, UnitaDiVendita
+from spesometro_core.decisione_matching import (
+    Candidato,
+    DecisionePasso,
+    Passo,
+    chiave_gruppo_nuovo,
+    confidenza_alias,
+    decidi_passo,
+)
 from spesometro_core.matching_modello import (
     DimensioneBase,
     EsitoRiga,
@@ -50,9 +58,11 @@ from spesometro_db.catalogo import (
     abbina_righe,
     alias_esatti,
     blocca_righe_da_abbinare,
+    candidati_simili,
     crea_alias,
     crea_gruppo,
     crea_prodotto,
+    gruppi_dei_prodotti,
     scontrino_da_abbinare,
     segna_non_prodotto,
     valori_alias,
@@ -66,8 +76,10 @@ class EsitoRigaMatching:
     """Com'è finita una riga che era da abbinare.
 
     `passo` `None`: la riga resta da abbinare e `motivo` dice perché. `product_id`, `group_id` e
-    `confidenza` valgono per una riga abbinata. `miglior_candidato` e `somiglianza`: il primo
-    candidato a trigrammi, quando ci saranno (ticket 10).
+    `confidenza` valgono per una riga abbinata. `candidati`: i primi 10 a trigrammi, in ordine di
+    somiglianza, anche se la riga non è stata abbinata per somiglianza (servono all'eval per la
+    curva precision–soglia e per la soglia bassa); vuoti per le righe risolte prima dei
+    trigrammi («non prodotto», alias esatto).
     """
 
     receipt_line_id: uuid.UUID
@@ -76,8 +88,16 @@ class EsitoRigaMatching:
     group_id: uuid.UUID | None = None
     confidenza: Decimal | None = None
     motivo: MotivoRigaNonValida | None = None
-    miglior_candidato: uuid.UUID | None = None
-    somiglianza: Decimal | None = None
+    candidati: tuple[Candidato, ...] = ()
+
+    @property
+    def miglior_candidato(self) -> uuid.UUID | None:
+        return self.candidati[0].product_id if self.candidati else None
+
+    @property
+    def somiglianza(self) -> Decimal | None:
+        """La somiglianza del miglior candidato."""
+        return self.candidati[0].somiglianza if self.candidati else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,7 +145,14 @@ class _TestoDaDecidere:
     righe: tuple[RigaDaAbbinare, ...]
     normalizzata: RigaNormalizzata
     alias: AliasEsatto | None = None
-    """L'alias esatto del testo nella catena, se c'è: la riga non va al modello."""
+    """L'alias esatto del testo nella catena, se c'è: niente trigrammi, niente modello."""
+    candidati: tuple[Candidato, ...] = ()
+    """I primi 10 a trigrammi, se non c'è l'alias."""
+
+    @property
+    def passo(self) -> DecisionePasso:
+        """Dove va il testo dopo i trigrammi (funzione del dominio, soglie comprese)."""
+        return decidi_passo(self.candidati)
 
 
 async def abbina_scontrino(
@@ -152,14 +179,14 @@ async def abbina_scontrino(
         }
         non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
         testi = _per_testo(scontrino, normalizzate)
-        alias = await alias_esatti(
+        testi = await _con_alias_e_candidati(session, user_id, scontrino.catena, testi)
+        # Il gruppo dei prodotti scelti per somiglianza, per l'esito.
+        gruppi = await gruppi_dei_prodotti(
             session,
             user_id=user_id,
-            catena=scontrino.catena,
-            testi=[t.testo_grezzo for t in testi],
+            prodotti=[t.passo.product_id for t in testi if _per_somiglianza(t)],
         )
-    testi = [replace(t, alias=alias.get(t.testo_grezzo)) for t in testi]
-    al_modello = [t for t in testi if t.alias is None]
+    al_modello = [t for t in testi if t.alias is None and not _per_somiglianza(t)]
     # Ticket 12: i gruppi dell'utente come candidati. Qui ogni prodotto nuovo ha un gruppo nuovo.
     decisione = await decidi_righe(
         provider, [_riga_da_decidere(t, scontrino) for t in al_modello], gruppi=[]
@@ -174,15 +201,18 @@ async def abbina_scontrino(
         await segna_non_prodotto(session, user_id=user_id, righe=non_prodotti)
         for riga in non_prodotti:
             esiti[riga] = EsitoRigaMatching(riga, Passo.NON_PRODOTTO)
-        scrittura = _Scrittura(session, user_id=user_id, scontrino=scontrino)
+        scrittura = _Scrittura(session, user_id=user_id, scontrino=scontrino, gruppi=gruppi)
         for testo in testi:
             righe = [r.id for r in testo.righe if r.id in ancora]
-            if righe:
-                decisa = testo.alias or dal_modello[testo.testo_grezzo]
-                for riga, esito in zip(
-                    righe, await scrittura.applica(testo, righe, decisa), strict=True
-                ):
-                    esiti[riga] = esito
+            if not righe:
+                continue
+            decisa = testo.alias or (
+                testo.passo if _per_somiglianza(testo) else dal_modello[testo.testo_grezzo]
+            )
+            for riga, esito in zip(
+                righe, await scrittura.applica(testo, righe, decisa), strict=True
+            ):
+                esiti[riga] = replace(esito, candidati=testo.candidati)
     return EsitoMatching(
         receipt_id=receipt_id,
         righe=tuple(esiti[r.id] for r in scontrino.righe if r.id in esiti),
@@ -191,6 +221,30 @@ async def abbina_scontrino(
         costo_usd=decisione.costo_usd,
         tempo_s=decisione.tempo_s,
     )
+
+
+async def _con_alias_e_candidati(
+    session: AsyncSession, user_id: uuid.UUID, catena: Catena, testi: list[_TestoDaDecidere]
+) -> list[_TestoDaDecidere]:
+    """I testi con l'alias esatto (passo 2) o, se non c'è, i candidati a trigrammi (passo 3)."""
+    alias = await alias_esatti(
+        session, user_id=user_id, catena=catena, testi=[t.testo_grezzo for t in testi]
+    )
+    completi = []
+    for testo in testi:
+        if testo.testo_grezzo in alias:
+            completi.append(replace(testo, alias=alias[testo.testo_grezzo]))
+            continue
+        candidati = await candidati_simili(
+            session, user_id=user_id, catena=catena, testo_normalizzato=testo.normalizzata.testo
+        )
+        completi.append(replace(testo, candidati=candidati))
+    return completi
+
+
+def _per_somiglianza(testo: _TestoDaDecidere) -> bool:
+    """Abbinato al primo candidato per somiglianza ≥ soglia alta (passo 4), senza modello."""
+    return testo.alias is None and testo.passo.passo is Passo.TRIGRAMMI
 
 
 def _per_testo(
@@ -233,11 +287,18 @@ class _Scrittura:
     """Scrive le decisioni di uno scontrino, nella transazione aperta da `abbina_scontrino`."""
 
     def __init__(
-        self, session: AsyncSession, *, user_id: uuid.UUID, scontrino: ScontrinoDaAbbinare
+        self,
+        session: AsyncSession,
+        *,
+        user_id: uuid.UUID,
+        scontrino: ScontrinoDaAbbinare,
+        gruppi: dict[uuid.UUID, uuid.UUID | None],
     ) -> None:
         self._session = session
         self._user_id = user_id
         self._scontrino = scontrino
+        # Prodotto → gruppo, dei prodotti già in catalogo che le decisioni nominano.
+        self._gruppi = gruppi
         # Chiave del gruppo nuovo → id e `unita_base` del gruppo già creato in questo scontrino.
         self._gruppi_nuovi: dict[str, tuple[uuid.UUID, UnitaBase]] = {}
 
@@ -245,12 +306,19 @@ class _Scrittura:
         self,
         testo: _TestoDaDecidere,
         righe: Sequence[uuid.UUID],
-        esito: AliasEsatto | EsitoRiga,
+        esito: AliasEsatto | DecisionePasso | EsitoRiga,
     ) -> list[EsitoRigaMatching]:
         """Un esito per ognuna delle `righe` (tutte con lo stesso testo grezzo)."""
         match esito:
             case AliasEsatto():
                 return await self._alias(righe, esito)
+            case DecisionePasso(passo=Passo.TRIGRAMMI, product_id=uuid.UUID() as product_id):
+                assert esito.confidenza is not None  # garantito da `decidi_passo`
+                return await self._abbina(
+                    testo, righe, Passo.TRIGRAMMI, product_id, esito.confidenza
+                )
+            case DecisionePasso():
+                raise ValueError(f"passo senza abbinamento: {esito.passo}")
             case RigaNonValida(motivo=motivo):
                 return [EsitoRigaMatching(r, None, motivo=motivo) for r in righe]
             case SceltaCandidato():
@@ -275,6 +343,36 @@ class _Scrittura:
                 product_id=alias.product_id,
                 group_id=alias.group_id,
                 confidenza=confidenza,
+            )
+            for r in righe
+        ]
+
+    async def _abbina(
+        self,
+        testo: _TestoDaDecidere,
+        righe: Sequence[uuid.UUID],
+        passo: Passo,
+        product_id: uuid.UUID,
+        confidenza: Decimal,
+    ) -> list[EsitoRigaMatching]:
+        """Le righe a un prodotto già in catalogo, con un `ProductAlias` `auto` (passo 5)."""
+        await crea_alias(
+            self._session,
+            valori_alias(
+                user_id=self._user_id,
+                catena=self._scontrino.catena,
+                testo_grezzo=testo.testo_grezzo,
+                testo_normalizzato=testo.normalizzata.testo,
+                product_id=product_id,
+                receipt_id=self._scontrino.receipt_id,
+                confidenza=confidenza,
+            ),
+        )
+        await abbina_righe(self._session, user_id=self._user_id, righe=righe, product_id=product_id)
+        group_id = self._gruppi.get(product_id)
+        return [
+            EsitoRigaMatching(
+                r, passo, product_id=product_id, group_id=group_id, confidenza=confidenza
             )
             for r in righe
         ]

@@ -9,6 +9,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 from spesometro_core.categorie import Categoria
+from spesometro_core.decisione_matching import Candidato
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.matching_modello import (
     GruppoNuovo,
@@ -17,7 +18,12 @@ from spesometro_core.matching_modello import (
     RigaNonValida,
 )
 from spesometro_core.normalizzazione import normalizza_riga
-from spesometro_db.catalogo import valori_alias, valori_gruppo, valori_prodotto
+from spesometro_db.catalogo import (
+    candidati_da_trigrammi,
+    valori_alias,
+    valori_gruppo,
+    valori_prodotto,
+)
 from spesometro_db.matching import prodotto_della_riga
 
 UTENTE = uuid.uuid4()
@@ -213,3 +219,41 @@ def test_una_riga_a_quantita_intera_tiene_la_proposta_del_modello() -> None:
     proposta = _yogurt()
 
     assert prodotto_della_riga(proposta, riga) == proposta
+
+
+# Ticket 10: dai risultati della query a trigrammi ai candidati.
+
+
+def test_dai_trigrammi_un_candidato_per_prodotto_con_la_somiglianza_piu_alta() -> None:
+    latte, yogurt = uuid.uuid4(), uuid.uuid4()
+    # Un prodotto trovato due volte: dal suo nome e da un alias della catena.
+    trovati = [(latte, 0.5), (yogurt, 0.6), (latte, 0.9)]
+
+    candidati = candidati_da_trigrammi(trovati)
+
+    assert candidati == (
+        Candidato(latte, Decimal("0.900")),
+        Candidato(yogurt, Decimal("0.600")),
+    )
+
+
+def test_dai_trigrammi_i_primi_dieci_in_ordine_di_somiglianza() -> None:
+    prodotti = [uuid.uuid4() for _ in range(12)]
+    trovati = [(p, 0.05 * (n + 1)) for n, p in enumerate(prodotti)]
+
+    candidati = candidati_da_trigrammi(trovati)
+
+    assert [c.product_id for c in candidati] == prodotti[::-1][:10]
+    assert candidati[0].somiglianza == Decimal("0.600")
+
+
+def test_la_somiglianza_di_postgres_si_arrotonda_alla_precisione_della_confidenza() -> None:
+    prodotto = uuid.uuid4()
+    # Il `real` di `pg_trgm` letto come `float`: 0,85 arriva appena sotto.
+    (candidato,) = candidati_da_trigrammi([(prodotto, 0.8499999642372131)])
+
+    assert candidato.somiglianza == Decimal("0.850")
+
+
+def test_senza_risultati_nessun_candidato() -> None:
+    assert candidati_da_trigrammi([]) == ()
