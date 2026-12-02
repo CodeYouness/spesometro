@@ -7,15 +7,23 @@ chiama; ogni query filtra per `user_id` (il catalogo è per utente, ADR 0014 pun
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
 from spesometro_core import Catena, Fonte, StatoProvenienza, UnitaBase
-from spesometro_core.matching_modello import GruppoNuovo, ProdottoNuovo
+from spesometro_core.categorie import Categoria
+from spesometro_core.decisione_matching import Candidato, riduci_candidati
+from spesometro_core.matching_modello import (
+    CandidatoProdotto,
+    DimensioneBase,
+    GruppoCandidato,
+    GruppoNuovo,
+    ProdottoNuovo,
+)
 from spesometro_core.normalizzazione import Dimensione
-from sqlalchemy import insert, select, text, update
+from sqlalchemy import Float, func, insert, select, text, union_all, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,6 +172,153 @@ async def scontrino_da_abbinare(
         key=lambda r: (r.testo_grezzo, str(r.id)),
     )
     return ScontrinoDaAbbinare(receipt_id, Catena(catena), tuple(ordinate))
+
+
+@dataclass(frozen=True, slots=True)
+class AliasEsatto:
+    """L'alias non rifiutato di un testo grezzo nella catena, col gruppo del suo prodotto."""
+
+    product_id: uuid.UUID
+    group_id: uuid.UUID | None
+    stato: StatoProvenienza
+    confidenza: Decimal | None
+
+
+async def alias_esatti(
+    session: AsyncSession, *, user_id: uuid.UUID, catena: Catena, testi: Collection[str]
+) -> dict[str, AliasEsatto]:
+    """Per ogni testo grezzo che ne ha uno, l'alias dell'utente nella catena (spec, passo 2).
+
+    Vale anche un alias `auto` (ADR 0021, punto 4), mai uno `rifiutato`. Al più uno per testo:
+    l'indice unico degli alias non rifiutati (ADR 0014, punto 11).
+    """
+    if not testi:
+        return {}
+    righe = await session.execute(
+        select(
+            ProductAlias.testo_grezzo,
+            ProductAlias.product_id,
+            Product.group_id,
+            ProductAlias.stato,
+            ProductAlias.confidenza,
+        )
+        .join(
+            Product,
+            (Product.user_id == ProductAlias.user_id) & (Product.id == ProductAlias.product_id),
+        )
+        .where(
+            ProductAlias.user_id == user_id,
+            ProductAlias.catena == catena.value,
+            ProductAlias.testo_grezzo.in_(list(testi)),
+            ProductAlias.stato != StatoProvenienza.RIFIUTATO.value,
+        )
+    )
+    return {
+        r.testo_grezzo: AliasEsatto(
+            r.product_id, r.group_id, StatoProvenienza(r.stato), r.confidenza
+        )
+        for r in righe
+    }
+
+
+def candidati_da_trigrammi(trovati: Iterable[tuple[uuid.UUID, float]]) -> tuple[Candidato, ...]:
+    """Dai risultati della query a trigrammi (prodotto, somiglianza `real` di `pg_trgm`) ai
+    candidati: uno per prodotto con la somiglianza più alta tra le sue fonti, i primi 10, in
+    ordine di somiglianza (spec, passo 3)."""
+    return tuple(riduci_candidati(Candidato.da_trigrammi(p, s) for p, s in trovati))
+
+
+def _somiglianza(colonna: Any, testo: str) -> Any:
+    # `pg_trgm` sta nello schema `extensions` (ADR 0014, punto 19): nel Postgres dei test non è
+    # nel `search_path`, su Supabase sì; il nome qualificato vale in entrambi.
+    return func.extensions.similarity(colonna, testo, type_=Float)
+
+
+async def candidati_simili(
+    session: AsyncSession, *, user_id: uuid.UUID, catena: Catena, testo_normalizzato: str
+) -> tuple[Candidato, ...]:
+    """I primi 10 prodotti dell'utente simili al testo normalizzato di una riga (spec, passo 3).
+
+    Fonti: (a) il `testo_normalizzato` degli alias non rifiutati della stessa catena (ADR 0021,
+    punto 8), (b) il nome di ogni `Product` dell'utente, a prescindere dalla catena. Scansione
+    esatta, senza indice (ADR 0010: con qualche centinaio di prodotti non serve).
+    """
+    da_alias = _somiglianza(ProductAlias.testo_normalizzato, testo_normalizzato)
+    da_nome = _somiglianza(Product.nome, testo_normalizzato)
+    trovati = union_all(
+        select(ProductAlias.product_id.label("product_id"), da_alias.label("somiglianza")).where(
+            ProductAlias.user_id == user_id,
+            ProductAlias.catena == catena.value,
+            ProductAlias.stato != StatoProvenienza.RIFIUTATO.value,
+            da_alias > 0,
+        ),
+        select(Product.id.label("product_id"), da_nome.label("somiglianza")).where(
+            Product.user_id == user_id, da_nome > 0
+        ),
+    ).subquery()
+    righe = await session.execute(
+        select(trovati.c.product_id, trovati.c.somiglianza).order_by(
+            trovati.c.somiglianza.desc(), trovati.c.product_id
+        )
+    )
+    return candidati_da_trigrammi((r.product_id, r.somiglianza) for r in righe)
+
+
+async def prodotti_candidati(
+    session: AsyncSession, *, user_id: uuid.UUID, prodotti: Collection[uuid.UUID]
+) -> dict[uuid.UUID, CandidatoProdotto]:
+    """Nome, marca, formato e gruppo di ognuno dei `prodotti` dell'utente, come li riceve il
+    modello (spec, «Chiamata al modello»); quelli di altri utenti non ci sono."""
+    if not prodotti:
+        return {}
+    righe = await session.execute(
+        select(
+            Product.id,
+            Product.nome,
+            Product.marca,
+            Product.dimensione_base,
+            Product.unita_base,
+            Product.group_id,
+        ).where(Product.user_id == user_id, Product.id.in_(list(prodotti)))
+    )
+    return {
+        r.id: CandidatoProdotto(
+            id=r.id,
+            nome=r.nome,
+            marca=r.marca,
+            dimensione=(
+                DimensioneBase(r.dimensione_base, UnitaBase(r.unita_base))
+                if r.dimensione_base is not None and r.unita_base is not None
+                else None
+            ),
+            gruppo_id=r.group_id,
+        )
+        for r in righe
+    }
+
+
+def categoria_del_gruppo(valore: str | None) -> Categoria | None:
+    """La categoria di un gruppo dalla lista chiusa; `None` se manca o è fuori lista (la colonna
+    non ha CHECK): il gruppo resta candidato, senza categoria."""
+    return Categoria(valore) if valore in {c.value for c in Categoria} else None
+
+
+async def gruppi_dell_utente(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> tuple[GruppoCandidato, ...]:
+    """Tutti i gruppi dell'utente, candidati per ogni prodotto nuovo (spec, «Chiamata al
+    modello»: Q18), in ordine di nome. Nessun gruppo di altri utenti."""
+    righe = await session.execute(
+        select(
+            ProductGroup.id, ProductGroup.nome, ProductGroup.categoria, ProductGroup.unita_base
+        ).where(ProductGroup.user_id == user_id)
+    )
+    gruppi = (
+        GruppoCandidato(r.id, r.nome, categoria_del_gruppo(r.categoria), UnitaBase(r.unita_base))
+        for r in righe
+    )
+    # Ordinati in Python: l'ordine non dipende dalla collation del database.
+    return tuple(sorted(gruppi, key=lambda g: (g.nome, str(g.id))))
 
 
 async def blocca_righe_da_abbinare(
