@@ -14,6 +14,7 @@ from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio import pagina_caricamento, pagina_job
 from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
 from spesometro_web.salvataggio.esecuzione import esegui_estrazione
+from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Worker
 from spesometro_web.storage import Storage
 
@@ -45,11 +46,17 @@ def crea_worker(
 ) -> Worker:
     """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
 
-    Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`.
+    Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`. Il worker fa anche le
+    pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora.
     """
     esecutori = {
         TIPO_ESTRAZIONE: partial(
             esegui_estrazione, session_factory=session_factory, storage=storage, provider=provider
         ),
     }
-    return Worker(session_factory=session_factory, esecutori=esecutori, orologio=orologio)
+    return Worker(
+        session_factory=session_factory,
+        esecutori=esecutori,
+        orologio=orologio,
+        pulizie=partial(esegui_pulizie, session_factory=session_factory, storage=storage),
+    )

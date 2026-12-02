@@ -13,8 +13,10 @@ from typing import Any
 
 import pytest
 from nicegui.testing import User
+from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import JobPreso, accoda, crea_profilo
 from spesometro_db.models import Job
+from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.caricamento import carica_scontrino
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Pulizie, Worker
@@ -189,6 +191,31 @@ async def test_la_passata_parte_all_avvio_del_worker(
         fabbrica, storage, stato="done", risultato=_bozza("da_confermare"), eta=timedelta(days=8)
     )
     worker = _worker(fabbrica, partial(esegui_pulizie, session_factory=fabbrica, storage=storage))
+
+    ciclo = asyncio.create_task(worker.esegui())
+    try:
+        for _ in range(100):
+            if await _esito(fabbrica, scaduta) == "scaduta" and not storage.oggetti:
+                break
+            await asyncio.sleep(0.05)
+    finally:
+        await _ferma(ciclo)
+
+    assert await _esito(fabbrica, scaduta) == "scaduta"
+    assert storage.oggetti == {}
+
+
+async def test_il_worker_dell_app_fa_le_pulizie(fabbrica: Fabbrica, storage: StorageFinto) -> None:
+    """`crea_worker` collega le pulizie: senza, in produzione non girerebbero mai."""
+    scaduta = await _job(
+        fabbrica, storage, stato="done", risultato=_bozza("da_confermare"), eta=timedelta(days=8)
+    )
+    worker = crea_worker(
+        session_factory=fabbrica,
+        storage=storage,
+        provider=ProviderFinto([]),
+        orologio=lambda: ADESSO,
+    )
 
     ciclo = asyncio.create_task(worker.esegui())
     try:
