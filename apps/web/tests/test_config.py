@@ -6,6 +6,7 @@ COMPLETE = {
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_x",
     "DATABASE_URL": "postgresql://u:p@h:5432/db",
     "NICEGUI_STORAGE_SECRET": "s",
+    "SUPABASE_SECRET_KEY": "sb_secret_x",
 }
 
 
@@ -16,6 +17,7 @@ def test_legge_le_variabili() -> None:
     assert impostazioni.supabase_chiave_pubblicabile == "sb_publishable_x"
     assert impostazioni.database_url == "postgresql://u:p@h:5432/db"
     assert impostazioni.storage_secret == "s"
+    assert impostazioni.supabase_chiave_segreta == "sb_secret_x"
 
 
 @pytest.mark.parametrize("mancante", list(COMPLETE))

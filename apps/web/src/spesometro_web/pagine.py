@@ -15,6 +15,7 @@ from spesometro_web.esiti import (
     TroppiTentativi,
 )
 from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
 from spesometro_web.sessione import CHIAVE_EMAIL, apri_sessione, sessione_presente
 
 type FunzioneAccesso = Callable[[str, str, str], Awaitable[Esito]]
@@ -83,4 +84,5 @@ def registra_pagine(*, accedi: FunzioneAccesso, orologio: Orologio) -> None:
 
         ui.label("Spesometro").classes("text-2xl")
         ui.label(app.storage.user[CHIAVE_EMAIL]).mark("email-utente")
+        ui.link("Carica uno scontrino", PERCORSO_CARICAMENTO).mark("link-caricamento")
         ui.button("Esci", on_click=esci).mark("esci")

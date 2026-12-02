@@ -11,6 +11,8 @@ class Impostazioni:
     supabase_chiave_pubblicabile: str
     database_url: str
     storage_secret: str
+    # Chiave segreta (sb_secret_...): solo lato server, per lo Storage; mai nel browser.
+    supabase_chiave_segreta: str
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -27,4 +29,5 @@ class Impostazioni:
             supabase_chiave_pubblicabile=richiesta("SUPABASE_PUBLISHABLE_KEY"),
             database_url=richiesta("DATABASE_URL"),
             storage_secret=richiesta("NICEGUI_STORAGE_SECRET"),
+            supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
         )

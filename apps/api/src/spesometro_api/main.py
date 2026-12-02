@@ -9,6 +9,7 @@ from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
 from spesometro_web.orologio import orologio_utc
+from spesometro_web.storage import ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 
 # Senza una variabile obbligatoria l'app non parte e l'errore la nomina.
@@ -46,5 +47,7 @@ mount_ui(
         orologio=orologio_utc,
         limite=LimiteTentativi(),  # una sola istanza: stato del processo
     ),
+    session_factory=_session_factory,
+    storage=ClienteSupabaseStorage(impostazioni.supabase_url, impostazioni.supabase_chiave_segreta),
     orologio=orologio_utc,
 )
