@@ -285,6 +285,22 @@ def test_scontrino_porta_i_suoi_sconti_di_scontrino() -> None:
     assert colonna.server_default is not None
 
 
+def test_non_prodotto_e_dimensione_stimata_booleane_non_nulle_con_default_falso() -> None:
+    """Righe «non prodotto» e formati proposti dal modello (ADR 0021, punti 2 e 3)."""
+    for colonna in (ReceiptLine.__table__.c.non_prodotto, Product.__table__.c.dimensione_stimata):
+        assert type(colonna.type).__name__ == "Boolean", colonna.name
+        assert not colonna.nullable, colonna.name
+        assert str(colonna.server_default.arg) == "false", colonna.name
+
+
+def test_alias_porta_il_testo_normalizzato_non_nullo() -> None:
+    """I trigrammi confrontano il testo normalizzato in Python (ADR 0021, punto 8)."""
+    colonna = ProductAlias.__table__.c.testo_normalizzato
+    assert type(colonna.type).__name__ == "Text"
+    assert not colonna.nullable
+    assert colonna.server_default is None
+
+
 def test_check_di_scrittura_su_quantita_e_dimensione() -> None:
     nomi = {c.name for c in ReceiptLine.__table__.constraints}
     assert "ck_receipt_line_quantita_positiva" in nomi

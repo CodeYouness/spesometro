@@ -187,6 +187,40 @@ def test_prodotto_a_pezzo_senza_dimensione_non_compare(migrated: Config, sql: Sq
     assert _osservazioni(sql, uid) == []
 
 
+def test_riga_di_un_prodotto_a_dimensione_stimata_entra_solo_dopo_la_conferma(
+    migrated: Config, sql: Sql
+) -> None:
+    # Un formato proposto dal modello non fa il prezzo di riferimento finché non è rivisto
+    # (ADR 0021, punto 2); il ramo dei volantini non cambia.
+    uid, gid = _utente_e_gruppo(sql, "L")
+    pid = _prodotto(sql, uid, gid, dimensione_base="6")
+    sql("UPDATE product SET dimensione_stimata = true WHERE id = $1", pid)
+    _riga_scontrino(sql, uid, pid, "1", "5.34")
+    _offerta(sql, uid, pid, "settimanale")
+    assert [r["fonte"] for r in _osservazioni(sql, uid)] == ["volantino"]
+
+    sql("UPDATE product SET dimensione_stimata = false WHERE id = $1", pid)
+    fonti = sorted(r["fonte"] for r in _osservazioni(sql, uid))
+    assert fonti == ["scontrino", "volantino"]
+
+
+def test_la_vista_resta_security_invoker(migrated: Config, sql: Sql) -> None:
+    [riga] = sql("SELECT reloptions FROM pg_class WHERE relname = 'price_observation'")
+    assert "security_invoker=true" in riga["reloptions"]
+
+
+def test_downgrade_a_0002_riporta_le_righe_a_dimensione_stimata_nella_vista(
+    migrated: Config, sql: Sql
+) -> None:
+    command.downgrade(migrated, "0002")
+    uid, gid = _utente_e_gruppo(sql, "L")
+    pid = _prodotto(sql, uid, gid, dimensione_base="6")
+    _riga_scontrino(sql, uid, pid, "1", "5.34")
+    assert [r["fonte"] for r in _osservazioni(sql, uid)] == ["scontrino"]
+    [riga] = sql("SELECT reloptions FROM pg_class WHERE relname = 'price_observation'")
+    assert "security_invoker=true" in riga["reloptions"]
+
+
 def test_offerta_di_un_volantino_catalogo_ha_promo_falso(migrated: Config, sql: Sql) -> None:
     uid, gid = _utente_e_gruppo(sql, "L")
     pid = _prodotto(sql, uid, gid)
