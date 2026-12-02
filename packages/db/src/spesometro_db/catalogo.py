@@ -242,6 +242,12 @@ async def candidati_simili(
     Fonti: (a) il `testo_normalizzato` degli alias non rifiutati della stessa catena (ADR 0021,
     punto 8), (b) il nome di ogni `Product` dell'utente, a prescindere dalla catena. Scansione
     esatta, senza indice (ADR 0010: con qualche centinaio di prodotti non serve).
+
+    Un prodotto rifiutato dall'utente per questo testo in questa catena (alias `rifiutato`,
+    ticket 17) non è mai candidato: così non torna né per somiglianza né come scelta del
+    modello, che sceglie solo tra i candidati. Il testo si riconosce dal `testo_normalizzato`
+    dell'alias rifiutato, l'unico che arriva fin qui: vale per il testo grezzo rifiutato e per
+    quelli che si normalizzano nello stesso modo.
     """
     da_alias = _somiglianza(ProductAlias.testo_normalizzato, testo_normalizzato)
     da_nome = _somiglianza(Product.nome, testo_normalizzato)
@@ -256,10 +262,16 @@ async def candidati_simili(
             Product.user_id == user_id, da_nome > 0
         ),
     ).subquery()
+    rifiutati = select(ProductAlias.product_id).where(
+        ProductAlias.user_id == user_id,
+        ProductAlias.catena == catena.value,
+        ProductAlias.testo_normalizzato == testo_normalizzato,
+        ProductAlias.stato == StatoProvenienza.RIFIUTATO.value,
+    )
     righe = await session.execute(
-        select(trovati.c.product_id, trovati.c.somiglianza).order_by(
-            trovati.c.somiglianza.desc(), trovati.c.product_id
-        )
+        select(trovati.c.product_id, trovati.c.somiglianza)
+        .where(trovati.c.product_id.not_in(rifiutati))
+        .order_by(trovati.c.somiglianza.desc(), trovati.c.product_id)
     )
     return candidati_da_trigrammi((r.product_id, r.somiglianza) for r in righe)
 

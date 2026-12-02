@@ -1,4 +1,5 @@
-"""Pagina della coda di revisione (ticket 13): utente di test di NiceGUI, Postgres usa e getta.
+"""Pagina della coda di revisione (ticket 13; azioni dei ticket 14–17): utente di test di
+NiceGUI, Postgres usa e getta.
 
 Il catalogo si prepara inserendo prodotti, gruppi e alias `auto` come li scrive il matching,
 per l'utente del login finto (`UID`). Dati sintetici. Si guarda ciò che vede l'utente.
@@ -8,7 +9,9 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
+from nicegui import ui
 from nicegui.testing import User
+from spesometro_db import crea_profilo
 from spesometro_db.models import Product, ProductAlias, ProductGroup
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -159,3 +162,270 @@ async def test_un_prodotto_confermato_resta_da_verificare_negli_attributi(
     await user.should_see(marker=f"da-verificare-{latte}")
     await user.should_not_see(marker="non-rivisto")
     await user.should_see("Formato: 1,5 L")
+
+
+# Cambia prodotto (ticket 14).
+
+
+def _dialogo(user: User, marker: str) -> ui.dialog:
+    (dialogo,) = user.find(marker=marker).elements
+    assert isinstance(dialogo, ui.dialog)
+    return dialogo
+
+
+async def _prodotto_dell_alias(fabbrica: Fabbrica, alias: uuid.UUID) -> tuple[str, uuid.UUID]:
+    async with fabbrica() as session:
+        riga = (
+            await session.execute(
+                select(ProductAlias.stato, ProductAlias.product_id).where(ProductAlias.id == alias)
+            )
+        ).one()
+    return riga.stato, riga.product_id
+
+
+async def test_cercare_scegliere_e_confermare_un_altro_prodotto_toglie_l_abbinamento(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    sbagliato = await _prodotto(fabbrica, stato="rivisto")
+    giusto = await _prodotto(fabbrica, nome="Latte intero", stato="rivisto")
+    biscotti = await _prodotto(fabbrica, nome="Biscotti", stato="rivisto")
+    alias = await _alias(fabbrica, sbagliato)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-prodotto-{alias}").click()
+    # Aperto, il dialogo mostra il catalogo, senza il prodotto dell'abbinamento.
+    await user.should_see(marker=f"scegli-prodotto-{biscotti}")
+    assert _dialogo(user, f"dialogo-cambia-prodotto-{alias}").value is True
+    await user.should_not_see(marker=f"scegli-prodotto-{sbagliato}")
+    user.find(marker=f"cerca-prodotto-{alias}").type("intero")
+    user.find(marker=f"cerca-{alias}").click()
+    await user.should_not_see(marker=f"scegli-prodotto-{biscotti}")
+    user.find(marker=f"scegli-prodotto-{giusto}").click()
+    await user.should_see("Scelto: Latte intero")
+    user.find(marker=f"conferma-cambio-{alias}").click()
+
+    await user.should_not_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("rifiutato", sbagliato)
+
+
+async def test_chiudere_il_dialogo_del_cambio_prodotto_non_cambia_nulla(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    sbagliato = await _prodotto(fabbrica, stato="rivisto")
+    giusto = await _prodotto(fabbrica, nome="Latte intero", stato="rivisto")
+    alias = await _alias(fabbrica, sbagliato)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-prodotto-{alias}").click()
+    # Aperto, il dialogo mostra il catalogo (ricerca vuota): si sceglie senza confermare.
+    await user.should_see(marker=f"scegli-prodotto-{giusto}")
+    user.find(marker=f"scegli-prodotto-{giusto}").click()
+    # Mousedown fuori (Quasar 2.35): il dialogo si chiude senza conferma.
+    _dialogo(user, f"dialogo-cambia-prodotto-{alias}").value = False
+
+    await user.should_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("auto", sbagliato)
+
+
+# Cambia gruppo e gruppo nuovo (ticket 15).
+
+
+async def _gruppo(
+    fabbrica: Fabbrica, nome: str, *, unita_base: str = "L", **altri: Any
+) -> uuid.UUID:
+    valori = {
+        "user_id": UID,
+        "nome": nome,
+        "categoria": "latte e panna",
+        "unita_base": unita_base,
+        "tipo_durata": "durata_stimata",
+        "durata_tipica_giorni": 7,
+        **altri,
+    }
+    async with fabbrica() as session, session.begin():
+        return await session.scalar(
+            insert(ProductGroup).values(**valori).returning(ProductGroup.id)
+        )
+
+
+async def _gruppo_del_prodotto(fabbrica: Fabbrica, prodotto: uuid.UUID) -> tuple[str, uuid.UUID]:
+    async with fabbrica() as session:
+        riga = (
+            await session.execute(
+                select(Product.stato, Product.group_id).where(Product.id == prodotto)
+            )
+        ).one()
+    return riga.stato, riga.group_id
+
+
+async def test_spostare_il_prodotto_in_un_altro_gruppo_dal_dialogo_lo_toglie_dall_elenco(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    in_litri = await _gruppo(fabbrica, "latte fresco")
+    al_kg = await _gruppo(fabbrica, "formaggi", unita_base="kg")
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    suo = await _gruppo(fabbrica, "suo", user_id=altro)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-gruppo-{latte}").click()
+    await user.should_see(marker=f"scegli-gruppo-{in_litri}")
+    assert _dialogo(user, f"dialogo-cambia-gruppo-{latte}").value is True
+    # Solo i gruppi dell'utente con la stessa `unità_base` del prodotto.
+    await user.should_not_see(marker=f"scegli-gruppo-{al_kg}")
+    await user.should_not_see(marker=f"scegli-gruppo-{suo}")
+    user.find(marker=f"scegli-gruppo-{in_litri}").click()
+    await user.should_see("Scelto: latte fresco")
+    user.find(marker=f"conferma-gruppo-{latte}").click()
+
+    await user.should_not_see(marker=f"elemento-{latte}")
+    assert await _gruppo_del_prodotto(fabbrica, latte) == ("rivisto", in_litri)
+
+
+async def test_creare_un_gruppo_nuovo_dal_dialogo_ci_sposta_il_prodotto(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-gruppo-{latte}").click()
+    user.find(marker=f"nome-gruppo-{latte}").type("Latte a lunga conservazione")
+    # La categoria eredita tipo di durata e durata tipica; la durata si può cambiare.
+    (categoria,) = user.find(marker=f"categoria-gruppo-{latte}").elements
+    categoria.value = "latte e panna"
+    (durata,) = user.find(marker=f"durata-gruppo-{latte}").elements
+    assert durata.value == "7"
+    durata.value = "90"
+    user.find(marker=f"crea-gruppo-{latte}").click()
+
+    await user.should_not_see(marker=f"elemento-{latte}")
+    stato, group_id = await _gruppo_del_prodotto(fabbrica, latte)
+    async with fabbrica() as session:
+        gruppo = (
+            await session.execute(select(ProductGroup).where(ProductGroup.id == group_id))
+        ).scalar_one()
+    assert stato == "rivisto"
+    assert (gruppo.nome, gruppo.categoria, gruppo.unita_base) == (
+        "Latte a lunga conservazione",
+        "latte e panna",
+        "L",
+    )
+    assert (gruppo.tipo_durata, gruppo.durata_tipica_giorni) == ("durata_stimata", 90)
+
+
+async def test_un_gruppo_nuovo_senza_nome_non_si_crea_e_il_dialogo_dice_perche(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-gruppo-{latte}").click()
+    (categoria,) = user.find(marker=f"categoria-gruppo-{latte}").elements
+    categoria.value = "latte e panna"
+    user.find(marker=f"crea-gruppo-{latte}").click()
+
+    await user.should_see("Il nome del gruppo è obbligatorio.")
+    assert _dialogo(user, f"dialogo-cambia-gruppo-{latte}").value is True
+    assert (await _gruppo_del_prodotto(fabbrica, latte))[0] == "auto"
+
+
+# Correggi nome, marca, formato e attributi (ticket 16).
+
+
+def _campo(user: User, marker: str) -> Any:
+    (campo,) = user.find(marker=marker).elements
+    return campo
+
+
+async def _prodotto_letto(fabbrica: Fabbrica, prodotto: uuid.UUID) -> Product:
+    async with fabbrica() as session:
+        return (await session.execute(select(Product).where(Product.id == prodotto))).scalar_one()
+
+
+async def test_correggere_il_formato_dal_dialogo_toglie_il_prodotto_dalla_coda(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"correggi-{latte}").click()
+    assert _dialogo(user, f"dialogo-correggi-{latte}").value is True
+    # Il dialogo parte da ciò che ha proposto il modello.
+    assert _campo(user, f"correggi-nome-{latte}").value == "Latte UHT"
+    assert _campo(user, f"correggi-quantita-{latte}").value == "1,5"
+    assert _campo(user, f"correggi-unita-{latte}").value == "l"
+    _campo(user, f"correggi-marca-{latte}").value = "Bontà"
+    _campo(user, f"correggi-quantita-{latte}").value = "1"
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_not_see(marker=f"elemento-{latte}")
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_stimata, letto.marca) == ("rivisto", False, "Bontà")
+    assert letto.dimensione_base == Decimal("1")
+    # Senza spunta gli attributi restano da verificare.
+    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+
+
+async def test_un_formato_incompatibile_col_gruppo_non_si_salva_e_la_pagina_dice_perche(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"correggi-{latte}").click()
+    _campo(user, f"correggi-quantita-{latte}").value = "500"
+    _campo(user, f"correggi-unita-{latte}").value = "g"
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_see(
+        "Il formato è in kg, ma il gruppo è in L: scegli un formato in L o cambia gruppo."
+    )
+    assert _dialogo(user, f"dialogo-correggi-{latte}").value is True
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_base, letto.unita_base) == ("auto", Decimal("1.5"), "L")
+
+
+async def test_la_spunta_attributi_verificati_toglie_il_prodotto_da_quelli_da_verificare(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica, stato="rivisto", dimensione_stimata=False)
+    await _entra(user)
+    await user.open(PERCORSO)
+    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+
+    user.find(marker=f"correggi-{latte}").click()
+    assert _campo(user, f"correggi-attributi-{latte}").value == ["lattosio"]
+    _campo(user, f"correggi-attributi-{latte}").value = ["glutine", "lattosio"]
+    user.find(marker=f"attributi-verificati-{latte}").click()
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_not_see(marker=f"prodotto-da-verificare-{latte}")
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.attributi, letto.attributi_verificati) == (["glutine", "lattosio"], True)
+
+
+# Rifiuta (ticket 17).
+
+
+async def test_il_pulsante_di_rifiuto_toglie_l_abbinamento_dall_elenco(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica, stato="rivisto")
+    alias = await _alias(fabbrica, latte)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"rifiuta-{alias}").click()
+
+    await user.should_not_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("rifiutato", latte)
+    # Il prodotto resta nel catalogo.
+    assert (await _prodotto_letto(fabbrica, latte)).stato == "rivisto"

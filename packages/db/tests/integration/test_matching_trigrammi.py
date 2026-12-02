@@ -7,6 +7,9 @@ Il catalogo è scritto direttamente nel database; righe sintetiche (ADR 0011).
 Somiglianze di riferimento (`pg_trgm`, misurate): «biscotti frolini 350g» ~ «biscotti frollini
 350g» 0,875; «latte parzialmente scremato uht 1l» ~ «Latte parzialmente scremato UHT» 0,912;
 «latte intero uht 1l» ~ «latte parzialmente scremato uht 1l» 0,35.
+
+Un prodotto rifiutato per un testo in una catena (ticket 17) non torna candidato per le righe
+con quel testo in quella catena.
 """
 
 import itertools
@@ -19,10 +22,12 @@ from typing import Any
 import pytest
 from spesometro_core import Fonte
 from spesometro_core.decisione_matching import Candidato, Passo
+from spesometro_core.matching_modello import MotivoRigaNonValida
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.matching import EsitoMatching, EsitoRigaMatching, abbina_scontrino
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.revisione import rifiuta_abbinamento
 from sqlalchemy import RowMapping, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -295,3 +300,83 @@ async def test_i_prodotti_dell_altro_utente_non_sono_mai_candidati(
         fabbrica, "SELECT user_id FROM product WHERE id = :id", id=riga.product_id
     )
     assert prodotto["user_id"] == utente
+
+
+# Prodotti rifiutati (ticket 17).
+
+
+async def _rifiuta(fabbrica: Fabbrica, user_id: uuid.UUID, testo: str) -> None:
+    """Rifiuta dalla coda l'abbinamento `auto` del testo nella catena Lidl."""
+    (alias,) = await _righe(
+        fabbrica,
+        "SELECT id FROM product_alias WHERE user_id = :u AND testo_grezzo = :t AND stato = 'auto'",
+        u=user_id,
+        t=testo,
+    )
+    async with fabbrica() as session, session.begin():
+        assert await rifiuta_abbinamento(session, user_id=user_id, alias_id=alias["id"])
+
+
+def _scelta(riga: int, prodotto_id: str) -> dict[str, Any]:
+    return {"riga": riga, "prodotto_id": prodotto_id, "prodotto_nuovo": None, "confidenza": 0.7}
+
+
+async def test_dopo_il_rifiuto_riprovando_il_prodotto_rifiutato_non_e_candidato_un_altro_si(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    # Il nome del rifiutato è il testo della riga (somiglianza 1): senza l'esclusione vincerebbe
+    # per somiglianza. L'altro prodotto è in zona grigia (0,793).
+    rifiutato = await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    cacao = await _prodotto(
+        fabbrica,
+        utente,
+        "Cacao",
+        alias=[("lidl", "BISCOTTI FROLLINI CACAO 350G", "biscotti frollini cacao 350g")],
+    )
+    receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
+    (prima,) = (await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)).righe
+    assert prima.product_id == rifiutato
+    await _rifiuta(fabbrica, utente, "BISCOTTI FROLLINI 350G")
+
+    # «Riprova»: il matching rigira sulle righe tornate da abbinare.
+    provider = ProviderFinto([_risposta(_scelta(1, "p1"))])
+    (riga,) = (await _abbina(fabbrica, provider, utente, receipt_id)).righe
+
+    assert [c.product_id for c in riga.candidati] == [cacao]
+    assert len(provider.chiamate) == 1
+    assert (riga.passo, riga.product_id) == (Passo.MODELLO_CANDIDATI, cacao)
+
+
+async def test_dopo_il_rifiuto_il_prodotto_rifiutato_scelto_dal_modello_non_e_accettato(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
+    await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)
+    await _rifiuta(fabbrica, utente, "BISCOTTI FROLLINI 350G")
+
+    # Il modello prova a scegliere un prodotto: senza candidati la scelta non vale.
+    provider = ProviderFinto([_risposta(_scelta(1, "p1"))])
+    (riga,) = (await _abbina(fabbrica, provider, utente, receipt_id)).righe
+
+    assert riga.candidati == ()
+    assert (riga.passo, riga.motivo) == (None, MotivoRigaNonValida.PRODOTTO_NON_CANDIDATO)
+    (letta,) = await _righe(
+        fabbrica, "SELECT product_id FROM receipt_line WHERE receipt_id = :r", r=receipt_id
+    )
+    assert letta["product_id"] is None
+
+
+async def test_il_rifiuto_vale_solo_per_quella_catena(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    biscotti = await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
+    await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)
+    await _rifiuta(fabbrica, utente, "BISCOTTI FROLLINI 350G")
+
+    riga = await _unica(
+        fabbrica, ProviderFinto([]), utente, "BISCOTTI FROLLINI 350G", catena="eurospin"
+    )
+
+    assert (riga.passo, riga.product_id) == (Passo.TRIGRAMMI, biscotti)
