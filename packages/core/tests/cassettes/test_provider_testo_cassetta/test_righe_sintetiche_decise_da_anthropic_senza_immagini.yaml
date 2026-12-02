@@ -1,0 +1,54 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '5326'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011ChdWtoLYumcg1MdoB559F","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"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"},{"type":"text","text":"{\"righe\":[{\"riga\":1,\"prodotto_id\":\"p1\",\"prodotto_nuovo\":null,\"confidenza\":0.97},{\"riga\":2,\"prodotto_id\":null,\"prodotto_nuovo\":{\"nome\":\"Banane\",\"marca\":null,\"unita_di_vendita\":\"peso_variabile\",\"dimensione\":null,\"unita_base\":\"kg\",\"categoria\":\"frutta\",\"attributi\":[],\"gruppo_id\":null,\"gruppo_nuovo\":{\"nome\":\"banane\",\"tipo_durata\":\"durata_stimata\"}},\"confidenza\":0.9},{\"riga\":3,\"prodotto_id\":null,\"prodotto_nuovo\":{\"nome\":\"Spaghetti\",\"marca\":null,\"unita_di_vendita\":\"pezzo\",\"dimensione\":null,\"unita_base\":\"kg\",\"categoria\":\"pasta,
+        riso e cereali\",\"attributi\":[\"glutine\"],\"gruppo_id\":null,\"gruppo_nuovo\":{\"nome\":\"pasta
+        di semola di grano duro\",\"tipo_durata\":\"non_deperibile\"}},\"confidenza\":0.88}]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":3084,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":956,"output_tokens_details":{"thinking_tokens":584},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1
