@@ -19,10 +19,20 @@ from spesometro_web.storage import Storage
 
 
 def registra_pagine(
-    *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    orologio: Orologio,
+    caricamento_acceso: bool = True,
 ) -> None:
-    """Caricamento e pagina del `Job`."""
-    pagina_caricamento.registra(session_factory=session_factory, storage=storage)
+    """Caricamento e pagina del `Job`.
+
+    `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alla pagina di
+    caricamento: il worker non lo legge.
+    """
+    pagina_caricamento.registra(
+        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+    )
     pagina_job.registra(session_factory=session_factory, storage=storage, orologio=orologio)
 
 

@@ -68,4 +68,6 @@ mount_ui(
     session_factory=_session_factory,
     storage=_storage,
     orologio=orologio_utc,
+    # Kill switch dell'upload: solo la pagina di caricamento; il worker non lo riceve.
+    caricamento_acceso=impostazioni.caricamento_acceso,
 )

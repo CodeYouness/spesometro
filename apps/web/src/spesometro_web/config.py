@@ -18,6 +18,9 @@ class Impostazioni:
     supabase_chiave_segreta: str
     # Il `Provider` di visione scelto con `VISION_PROVIDER` (ADR 0012), per il worker.
     provider: Provider = field(repr=False)
+    # Kill switch dell'upload (`CARICAMENTO_SCONTRINI`): lo legge solo la pagina di
+    # caricamento, mai il worker, così i `Job` già in coda proseguono.
+    caricamento_acceso: bool = True
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -36,7 +39,23 @@ class Impostazioni:
             storage_secret=richiesta("NICEGUI_STORAGE_SECRET"),
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
             provider=_provider(ambiente),
+            caricamento_acceso=_caricamento_acceso(ambiente),
         )
+
+
+VARIABILE_CARICAMENTO = "CARICAMENTO_SCONTRINI"
+_VALORI_CARICAMENTO = {"acceso": True, "spento": False}
+
+
+def _caricamento_acceso(ambiente: Mapping[str, str]) -> bool:
+    """`acceso` | `spento`; mancante o vuota vale `acceso`, ogni altro valore ferma l'avvio."""
+    valore = ambiente.get(VARIABILE_CARICAMENTO, "") or "acceso"
+    try:
+        return _VALORI_CARICAMENTO[valore]
+    except KeyError:
+        raise RuntimeError(
+            f"Variabile d'ambiente {VARIABILE_CARICAMENTO} non valida: usa acceso oppure spento"
+        ) from None
 
 
 def _provider(ambiente: Mapping[str, str]) -> Provider:
