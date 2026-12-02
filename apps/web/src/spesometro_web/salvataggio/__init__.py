@@ -10,11 +10,12 @@ from functools import partial
 from spesometro_core.provider.base import Provider
 from spesometro_db.coda import FabbricaSessioni
 
+from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio import pagina_caricamento, pagina_job
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
-from spesometro_web.salvataggio.worker import Worker
+from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.storage import Storage
 
 
@@ -42,13 +43,19 @@ def crea_worker(
     storage: Storage,
     provider: Provider,
     orologio: Orologio,
+    provider_testo: Provider | None = None,
 ) -> Worker:
     """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
+
+    `provider` è quello di visione (`VISION_PROVIDER`), per l'estrazione; `provider_testo`
+    quello di testo (`TEXT_PROVIDER`), per il matching delle righe. Senza `provider_testo` il
+    worker non prende i `Job` di matching, che restano in coda (i test della sola estrazione);
+    l'app lo passa sempre.
 
     Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`. Il worker fa anche le
     pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora.
     """
-    esecutori = {
+    esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
             esegui_estrazione,
             session_factory=session_factory,
@@ -57,6 +64,13 @@ def crea_worker(
             orologio=orologio,
         ),
     }
+    if provider_testo is not None:
+        esecutori[TIPO_MATCHING] = partial(
+            esegui_matching,
+            session_factory=session_factory,
+            provider=provider_testo,
+            orologio=orologio,
+        )
     return Worker(
         session_factory=session_factory,
         esecutori=esecutori,

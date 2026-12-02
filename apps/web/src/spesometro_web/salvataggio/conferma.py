@@ -21,12 +21,13 @@ from typing import Any
 
 from pydantic import ValidationError
 from spesometro_core import Fonte, Scontrino, StatoJob, StatoProvenienza
-from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spesometro_web.matching.esecuzione import TIPO_MATCHING, payload_matching
 from spesometro_web.salvataggio.esecuzione import (
     CHIAVE_ESITO,
     CHIAVE_RECEIPT_ID,
@@ -162,7 +163,8 @@ async def conferma_bozza(
     pulizia non l'ha ancora vista: la conferma scrive l'esito `scaduta` e restituisce
     `NonConfermabile`; l'originale lo toglie la pulizia.
 
-    Una sola transazione: `Receipt`, `ReceiptLine` ed esito `confermata` con l'id del `Receipt`
+    Una sola transazione: `Receipt`, `ReceiptLine`, il `Job` `matching_scontrino` delle righe
+    (`pending`, payload con l'id del `Receipt`) ed esito `confermata` con l'id del `Receipt`
     nel `risultato`. La riga del `Job` è bloccata (`FOR UPDATE`) fino al commit: due conferme
     concorrenti della stessa bozza non creano due scontrini, la seconda trova `confermata`.
     Poi l'eliminazione dell'originale: se fallisce lo scontrino resta salvato e ci pensa la
@@ -219,6 +221,11 @@ async def conferma_bozza(
             return Bloccata(messaggio_doppione(chiave))
         if salvare.righe:
             await session.execute(insert(ReceiptLine), salvare.righe)
+        # Il matching delle righe (ticket 08 del matching): accodato qui, così esiste solo se
+        # lo scontrino è salvato; la conferma non lo aspetta.
+        await accoda_in_sessione(
+            session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+        )
         risultato = {
             **job.risultato,
             CHIAVE_ESITO: EsitoBozza.CONFERMATA.value,
