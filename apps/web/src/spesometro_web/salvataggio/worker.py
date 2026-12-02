@@ -8,23 +8,35 @@ Robustezza: un'eccezione in un `Job` o nel giro non ferma il ciclo; `CancelledEr
 sempre (regole NiceGUI 4.0 di `CLAUDE.md`). Un `Job` la cui esecuzione solleva resta `running`
 finché il lease scade e torna in coda: la politica degli errori di un tipo di `Job` sta nel suo
 esecutore (per l'estrazione, ticket 09).
+
+Pulizie (ticket 15): accanto al polling, il worker esegue le `pulizie` ricevute una volta
+all'avvio e poi una ogni ora (`tocca_alla_pulizia`), con l'istante del suo orologio. Un errore
+nella passata non ferma il polling; la passata riprova all'ora dopo.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from typing import NoReturn
+from datetime import datetime
+from typing import NoReturn, Protocol
 
 from spesometro_db import JobPreso, libera_lease_scaduti, prendi_prossimo
 from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio.pulizie import tocca_alla_pulizia
 
 log = logging.getLogger(__name__)
 
 INTERVALLO_POLLING_S = 2.0
 
 type Esecutore = Callable[[JobPreso], Awaitable[None]]
+
+
+class Pulizie(Protocol):
+    """Una passata di pulizia all'istante `adesso`."""
+
+    def __call__(self, *, adesso: datetime) -> Awaitable[None]: ...
 
 
 class Worker:
@@ -35,12 +47,37 @@ class Worker:
         esecutori: Mapping[str, Esecutore],
         orologio: Orologio,
         intervallo_s: float = INTERVALLO_POLLING_S,
+        pulizie: Pulizie | None = None,
     ) -> None:
-        """`esecutori`: tipo di `Job` → funzione che lo esegue; il worker prende solo quei tipi."""
+        """`esecutori`: tipo di `Job` → funzione che lo esegue; il worker prende solo quei tipi.
+
+        `pulizie`: la passata di pulizia, all'avvio e poi ogni ora; `None`, nessuna passata.
+        """
         self._session_factory = session_factory
         self._esecutori = dict(esecutori)
         self._orologio = orologio
         self._intervallo_s = intervallo_s
+        self._pulizie = pulizie
+        self._ultima_pulizia: datetime | None = None
+
+    async def _pulisci_se_tocca(self) -> bool:
+        """Esegue la passata di pulizia se tocca a lei; restituisce `True` se l'ha avviata.
+
+        Un errore nella passata resta qui (la prossima è fra un'ora); `CancelledError` sale.
+        """
+        adesso = self._orologio()
+        if self._pulizie is None or not tocca_alla_pulizia(
+            ultima=self._ultima_pulizia, adesso=adesso
+        ):
+            return False
+        self._ultima_pulizia = adesso
+        try:
+            await self._pulizie(adesso=adesso)
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Passata di pulizia non riuscita: %s", type(errore).__name__)
+        return True
 
     async def passo(self) -> bool:
         """Libera i lease scaduti, poi prende ed esegue il prossimo `Job`, se c'è.
@@ -64,6 +101,7 @@ class Worker:
     async def esegui(self) -> NoReturn:
         """Il ciclo: finisce solo con la cancellazione del task (`CancelledError`)."""
         while True:
+            await self._pulisci_se_tocca()
             try:
                 preso = await self.passo()
             except asyncio.CancelledError:
