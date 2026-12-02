@@ -1,4 +1,4 @@
-"""La bozza di uno scontrino, in sola lettura: ciò che il modello ha letto, da controllare.
+"""La bozza di uno scontrino: ciò che il modello ha letto, da controllare e confermare.
 
 Catena, data, ora, totale, righe (testo, quantità, prezzo, sconto) e sconti di scontrino, dalla
 `estrazione_grezza` del `risultato` (già redatta) passata per lo schema `Scontrino` del dominio.
@@ -21,9 +21,13 @@ from spesometro_core import Catena, Scontrino, discrepanza_somma_totale
 from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio.conferma import Bloccata, conferma_bozza
 from spesometro_web.storage import Storage
 
 MANCANTE = "mancante"
+AVVISO_CONFERMA_CON_DISCREPANZA = (
+    "La somma non torna: confermando, lo scontrino si salva con la discrepanza."
+)
 
 NOMI_CATENA = {
     Catena.LIDL: "Lidl",
@@ -106,3 +110,39 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
         avviso = testo_discrepanza(discrepanza_somma_totale(scontrino))
         if avviso is not None:
             ui.label(avviso).classes("text-negative text-bold").mark("bozza-discrepanza")
+
+        _azione_conferma(scontrino, contesto, con_discrepanza=avviso is not None)
+
+
+def _azione_conferma(
+    scontrino: Scontrino, contesto: ContestoBozza, *, con_discrepanza: bool
+) -> None:
+    """Il pulsante di conferma: la bozza così com'è diventa un `Receipt`.
+
+    Una discrepanza residua non blocca: l'avviso sta accanto al pulsante, visibile prima e al
+    momento della conferma. Data o ora mancanti bloccano: la pagina dice cosa manca. Dopo la
+    conferma `contesto.aggiorna()` ridisegna la pagina con l'esito.
+    """
+    if con_discrepanza:
+        ui.label(AVVISO_CONFERMA_CON_DISCREPANZA).classes("text-warning").mark("avviso-conferma")
+    bloccata = ui.label().classes("text-negative").mark("conferma-bloccata")
+    bloccata.visible = False
+
+    async def conferma() -> None:
+        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga.
+        pulsante.disable()
+        esito = await conferma_bozza(
+            contesto.session_factory,
+            contesto.storage,
+            user_id=contesto.user_id,
+            job_id=contesto.job_id,
+            scontrino=scontrino,
+        )
+        if isinstance(esito, Bloccata):
+            bloccata.text = esito.messaggio
+            bloccata.visible = True
+            pulsante.enable()
+            return
+        await contesto.aggiorna()
+
+    pulsante = ui.button("Conferma", on_click=conferma).mark("conferma")
