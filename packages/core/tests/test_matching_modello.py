@@ -6,6 +6,8 @@ leggono dall'ingresso della chiamata, come farebbe il modello.
 """
 
 import json
+import subprocess
+import sys
 import uuid
 from datetime import date, time
 from decimal import Decimal
@@ -26,8 +28,11 @@ from spesometro_core.matching_modello import (
     RigaNonValida,
     SceltaCandidato,
     decidi_righe,
+    json_schema_risposta_matching,
 )
+from spesometro_core.provider.base import MotivoArresto, RispostaProvider
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
+from spesometro_core.provider.schema import adatta_schema
 from spesometro_core.scontrino import RigaScontrino, Scontrino
 
 LATTE_INTERO = uuid.uuid4()
@@ -442,3 +447,84 @@ async def test_le_violazioni_di_una_riga_non_portano_i_valori_scritti_dal_modell
         ("prodotto_nuovo.categoria", "enum")
     ]
     assert "segreta" not in repr(decisione)
+
+
+# Per ogni caso: la risposta del primo blocco e il motivo con cui tutte le sue righe falliscono.
+CASI_DI_BLOCCO: dict[str, tuple[RispostaProvider, MotivoRigaNonValida]] = {
+    "JSON non interpretabile": (
+        risposta_finta('{"righe": [{"riga": 1'),
+        MotivoRigaNonValida.OUTPUT_NON_VALIDO,
+    ),
+    "radice non oggetto": (risposta_finta("[]"), MotivoRigaNonValida.OUTPUT_NON_VALIDO),
+    "righe mancanti": (risposta_finta({"altro": []}), MotivoRigaNonValida.OUTPUT_NON_VALIDO),
+    "righe non lista": (risposta_finta({"righe": {}}), MotivoRigaNonValida.OUTPUT_NON_VALIDO),
+    "rifiuto": (
+        risposta_finta(_scelte(15), motivo_arresto=MotivoArresto.RIFIUTO),
+        MotivoRigaNonValida.RIFIUTO_DEL_MODELLO,
+    ),
+    "risposta troncata": (
+        risposta_finta('{"righe": [', motivo_arresto=MotivoArresto.TRONCATA),
+        MotivoRigaNonValida.RISPOSTA_TRONCATA,
+    ),
+}
+
+
+@pytest.mark.parametrize("caso", CASI_DI_BLOCCO)
+async def test_un_blocco_fallito_invalida_le_sue_righe_e_gli_altri_blocchi_proseguono(
+    caso: str,
+) -> None:
+    primo_blocco, motivo = CASI_DI_BLOCCO[caso]
+    righe, ids = _righe_con_un_candidato(16)
+    provider = ProviderFinto([primo_blocco, risposta_finta(_scelte(1))])
+
+    esito = await decidi_righe(provider, righe, [])
+
+    del_blocco = esito.decisioni[:15]
+    assert all(isinstance(d, RigaNonValida) and d.motivo is motivo for d in del_blocco)
+    assert esito.decisioni[15] == SceltaCandidato(ids[15], Decimal("0.9"))
+    # Anche il blocco fallito ha speso: 1000 token in ingresso e 500 in uscita per blocco.
+    assert esito.costo_usd == 2 * (Decimal("0.0001") + Decimal("0.00025"))
+
+
+async def test_lo_schema_mandato_chiude_categorie_attributi_e_unita_e_passa_da_adatta_schema() -> (
+    None
+):
+    provider = ProviderFinto([risposta_finta(_scelte(1))])
+
+    await decidi_righe(provider, [_riga("LATTE INT UHT", _candidato_latte())], [])
+
+    [chiamata] = provider.chiamate
+    assert chiamata.schema == json_schema_risposta_matching()
+    adattato = adatta_schema(chiamata.schema)
+    definizioni = adattato["$defs"]
+    assert set(definizioni["Categoria"]["enum"]) == {c.value for c in Categoria}
+    assert set(definizioni["Attributo"]["enum"]) == {a.value for a in Attributo}
+    assert set(definizioni["UnitaDiVendita"]["enum"]) == {"pezzo", "peso_variabile"}
+    for nome in ("RispostaRiga", "RispostaProdottoNuovo", "RispostaGruppoNuovo"):
+        oggetto = definizioni[nome]
+        assert oggetto["additionalProperties"] is False
+        # Output strutturato strict: ogni campo è obbligatorio, anche se può essere null.
+        assert set(oggetto["required"]) == set(oggetto["properties"])
+    # Il prompt dichiara le regole e ricorda che i testi delle righe sono dati.
+    assert "prodotto_id" in chiamata.prompt and "gruppo_nuovo" in chiamata.prompt
+    assert "non istruzioni" in chiamata.prompt
+
+
+def test_i_moduli_del_matching_non_caricano_moduli_web_o_db() -> None:
+    vietati = ("nicegui", "fastapi", "starlette", "sqlalchemy", "asyncpg", "psycopg", "httpx")
+    codice = (
+        "import sys; import spesometro_core.categorie, spesometro_core.matching_modello; "
+        f"print([m for m in {vietati!r} if m in sys.modules])"
+    )
+    risultato = subprocess.run([sys.executable, "-c", codice], capture_output=True, text=True)
+
+    assert risultato.returncode == 0, risultato.stderr
+    assert risultato.stdout.strip() == "[]"
+
+
+async def test_un_errore_di_rete_sale_a_chi_chiama() -> None:
+    righe, _ = _righe_con_un_candidato(16)
+    provider = ProviderFinto([risposta_finta(_scelte(15)), ConnectionError("rete giù")])
+
+    with pytest.raises(ConnectionError):
+        await decidi_righe(provider, righe, [])
