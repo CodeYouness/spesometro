@@ -1,0 +1,143 @@
+"""Pagina del `Job` di estrazione: attesa → bozza → esito.
+
+Finché il `Job` è `pending` o `running` un timer lo rilegge e, quando cambia, ridisegna la
+pagina; poi il timer si ferma. Per `done` con esito `da_confermare` mostra la bozza
+(`vista_bozza`); per ogni altro stato ed esito il suo messaggio. I ticket che producono quegli
+stati (conferma, errori, doppioni, scarto, scadenza) non toccano questa pagina.
+
+Un `Job` di un altro utente, uno inesistente e un id non valido rispondono come una pagina che
+non esiste (404, la stessa pagina di NiceGUI per un percorso sconosciuto).
+"""
+
+import uuid
+
+from nicegui import ui
+from nicegui.error import error_content
+from spesometro_core import StatoJob
+from spesometro_db.coda import FabbricaSessioni
+from starlette.exceptions import HTTPException
+from starlette.responses import RedirectResponse
+
+from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
+from spesometro_web.salvataggio.letture import (
+    JobDiEstrazione,
+    ScontrinoSalvato,
+    job_di_estrazione,
+    scontrino_salvato,
+)
+from spesometro_web.salvataggio.vista_bozza import ContestoBozza, euro, mostra_bozza
+from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.storage import Storage
+
+PREFISSO_JOB = "/scontrini/job/"
+INTERVALLO_AGGIORNAMENTO_S = 1.0
+IN_CORSO = frozenset({StatoJob.PENDING.value, StatoJob.RUNNING.value})
+
+MESSAGGI_STATO = {
+    StatoJob.PENDING.value: "Estrazione in attesa",
+    StatoJob.RUNNING.value: "Estrazione in corso",
+    StatoJob.FAILED.value: "Estrazione non riuscita: riprova con un'altra foto.",
+}
+MESSAGGI_ESITO = {
+    EsitoBozza.CONFERMATA.value: "Scontrino confermato e salvato.",
+    EsitoBozza.SCARTATA.value: "Bozza scartata.",
+    EsitoBozza.SCADUTA.value: "Bozza scaduta: non è stata confermata entro 7 giorni.",
+    EsitoBozza.DUPLICATA.value: "Questo scontrino è già salvato.",
+}
+
+
+def percorso_job(job_id: uuid.UUID) -> str:
+    return f"{PREFISSO_JOB}{job_id}"
+
+
+def messaggio_job(
+    stato: str, esito: str | None, salvato: ScontrinoSalvato | None = None
+) -> str | None:
+    """Il messaggio della pagina dato stato ed esito; `None` quando va mostrata la bozza.
+
+    Per il doppione `salvato` è lo scontrino già presente: il messaggio ne dice data e totale.
+    """
+    if stato != StatoJob.DONE.value:
+        return MESSAGGI_STATO.get(stato, stato)
+    if esito == EsitoBozza.DA_CONFERMARE.value:
+        return None
+    if esito == EsitoBozza.DUPLICATA.value and salvato is not None:
+        quando = salvato.data_ora.strftime("%d/%m/%Y %H:%M")
+        return f"Questo scontrino è già salvato: {quando}, totale {euro(salvato.totale)}."
+    return MESSAGGI_ESITO.get(esito or "", "Estrazione completata.")
+
+
+def _pagina_inesistente() -> None:
+    ui.context.client.status_code = 404
+    error_content(404, HTTPException(404))
+
+
+async def _salvato_del_doppione(
+    session_factory: FabbricaSessioni, user_id: uuid.UUID, job: JobDiEstrazione
+) -> ScontrinoSalvato | None:
+    if job.esito != EsitoBozza.DUPLICATA.value:
+        return None
+    try:
+        receipt_id = uuid.UUID(str((job.risultato or {}).get(CHIAVE_RECEIPT_ID)))
+    except ValueError:
+        return None
+    return await scontrino_salvato(session_factory, user_id=user_id, receipt_id=receipt_id)
+
+
+def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio) -> None:
+    @ui.page(PREFISSO_JOB + "{job_id}")
+    async def pagina_job(job_id: str) -> RedirectResponse | None:
+        # Dalla sessione, mai dall'URL; senza sessione il middleware ha già mandato al login.
+        user_id = utente_corrente_id()
+        if user_id is None:
+            return RedirectResponse("/login")
+        try:
+            id_job = uuid.UUID(job_id)
+        except ValueError:
+            _pagina_inesistente()
+            return None
+        job = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
+        if job is None:
+            _pagina_inesistente()
+            return None
+
+        area = ui.column().mark("contenuto-job")
+        mostrato = job
+        timer: ui.timer | None = None
+
+        async def disegna(job: JobDiEstrazione) -> None:
+            salvato = await _salvato_del_doppione(session_factory, user_id, job)
+            area.clear()
+            with area:
+                messaggio = messaggio_job(job.stato, job.esito, salvato)
+                if messaggio is None:
+                    mostra_bozza(job.risultato or {}, contesto)
+                else:
+                    ui.label(messaggio).mark("stato-job")
+
+        async def aggiorna() -> None:
+            # Nessun `except`: un errore lo gestisce NiceGUI e il timer riprova;
+            # `CancelledError` si propaga.
+            nonlocal mostrato
+            letto = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
+            if letto is None:
+                return
+            if letto != mostrato:
+                mostrato = letto
+                await disegna(letto)
+            if timer is not None and letto.stato not in IN_CORSO:
+                timer.cancel()
+
+        contesto = ContestoBozza(
+            session_factory=session_factory,
+            storage=storage,
+            orologio=orologio,
+            user_id=user_id,
+            job_id=id_job,
+            aggiorna=aggiorna,
+        )
+        await disegna(job)
+        if job.stato in IN_CORSO:
+            timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+        return None

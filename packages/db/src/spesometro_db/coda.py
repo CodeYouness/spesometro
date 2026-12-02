@@ -45,11 +45,19 @@ async def accoda(
     user_id: uuid.UUID,
     tipo: str,
     payload: dict[str, Any] | None,
+    job_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """Nuovo `Job` `pending`; restituisce il suo id."""
+    """Nuovo `Job` `pending`; restituisce il suo id.
+
+    `job_id` facoltativo: per chi deve conoscere l'id prima dell'inserimento (per esempio il
+    percorso dell'originale nello Storage, caricato prima che il `Job` diventi prendibile).
+    """
+    valori: dict[str, Any] = {"id": job_id} if job_id is not None else {}
     async with session_factory() as session, session.begin():
         return await session.scalar(
-            insert(Job).values(user_id=user_id, tipo=tipo, payload=payload).returning(Job.id)
+            insert(Job)
+            .values(user_id=user_id, tipo=tipo, payload=payload, **valori)
+            .returning(Job.id)
         )
 
 

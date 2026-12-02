@@ -78,6 +78,20 @@ async def test_la_presa_imposta_running_incrementa_i_tentativi_e_fissa_il_lease(
     assert riga["lease_scade_il"] == datetime(2026, 12, 4, 10, 5, tzinfo=UTC)
 
 
+async def test_si_puo_accodare_con_un_id_scelto_prima(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    # Serve a chi deve conoscere l'id prima dell'inserimento (percorso nello Storage).
+    scelto = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None, job_id=scelto)
+
+    assert job_id == scelto
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    assert preso is not None
+    assert preso.id == scelto
+
+
 async def test_due_prese_concorrenti_su_un_solo_job_lo_danno_a_una_sola(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:

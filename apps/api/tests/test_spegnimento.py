@@ -1,4 +1,10 @@
-"""Allo spegnimento dell'app l'engine condiviso viene chiuso."""
+"""Allo spegnimento dell'app il worker si ferma e poi l'engine condiviso viene chiuso.
+
+Il database dei test è irraggiungibile (`DATABASE_URL` finto, rete bloccata): il worker parte
+lo stesso, ogni suo giro fallisce senza fermarlo, e si ferma senza errori.
+"""
+
+import asyncio
 
 from fastapi.testclient import TestClient
 from spesometro_api.main import app
@@ -18,3 +24,30 @@ def test_l_engine_viene_chiuso_allo_spegnimento(monkeypatch) -> None:
     with TestClient(app):
         assert not chiusure
     assert len(chiusure) == 1
+
+
+def test_il_worker_parte_con_l_app_e_si_ferma_prima_della_chiusura_dell_engine(
+    monkeypatch,
+) -> None:
+    worker_fermo_alla_chiusura: list[bool] = []
+    originale = AsyncEngine.dispose
+
+    async def spia(self: AsyncEngine, close: bool = True) -> None:
+        worker_fermo_alla_chiusura.append(app.state.worker.done())
+        await originale(self, close)
+
+    monkeypatch.setattr(AsyncEngine, "dispose", spia)
+
+    with TestClient(app) as client:
+        assert client.get("/health").status_code == 200
+        worker = app.state.worker
+        # Con il database irraggiungibile il ciclo continua: nessun giro lo ha fermato.
+        assert not worker.done()
+
+    assert worker_fermo_alla_chiusura == [True]
+    assert worker.cancelled()
+
+
+def test_il_worker_e_un_task_asyncio() -> None:
+    with TestClient(app):
+        assert isinstance(app.state.worker, asyncio.Task)

@@ -1,4 +1,10 @@
-"""Postgres usa e getta in Docker per i test `integration` (mai Supabase: ADR 0001)."""
+"""Punto comune dei test `integration`: Postgres usa e getta in Docker (mai Supabase: ADR 0001).
+
+Condiviso da `packages/db` e `apps/web`. Ogni test sotto una cartella `tests/integration/`
+riceve il marcatore `integration` (fuori dal default e dalla CI). Ai soli test `integration`
+il blocco di rete (`--block-network`, in `addopts`) lascia passare 127.0.0.1, dove ascolta il
+Postgres usa e getta: per tutti gli altri test la rete resta chiusa.
+"""
 
 import asyncio
 import subprocess
@@ -13,15 +19,26 @@ import pytest
 from alembic import command
 from alembic.config import Config
 
-ALEMBIC_INI = Path(__file__).parents[2] / "alembic.ini"
+ALEMBIC_INI = Path(__file__).parent / "packages" / "db" / "alembic.ini"
 IMMAGINE = "postgres:17"
 PASSWORD = "test"
+# Regex di pytest-recording (`re.match`): ancorata alla fine, 127.0.0.10 non passa.
+HOST_DEL_POSTGRES = r"127\.0\.0\.1$"
+
+
+def _sotto_tests_integration(item: pytest.Item) -> bool:
+    if not item.path.is_relative_to(item.config.rootpath):
+        return False
+    parti = item.path.relative_to(item.config.rootpath).parts
+    return any(a == "tests" and b == "integration" for a, b in zip(parti, parti[1:], strict=False))
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
     for item in items:
-        if Path(item.fspath).parent == Path(__file__).parent:
+        if _sotto_tests_integration(item):
             item.add_marker(pytest.mark.integration)
+        if item.get_closest_marker("integration") is not None:
+            item.add_marker(pytest.mark.block_network(allowed_hosts=[HOST_DEL_POSTGRES]))
 
 
 def _docker(*args: str) -> str:
@@ -54,7 +71,8 @@ def postgres_base_url() -> Iterator[str]:
                 time.sleep(0.5)
         yield url
     finally:
-        subprocess.run(["docker", "rm", "-f", nome], capture_output=True)
+        # `-v`: senza, il volume anonimo dei dati (1,5 GB a sessione) resta sul disco.
+        subprocess.run(["docker", "rm", "-f", "-v", nome], capture_output=True)
 
 
 async def _execute(url: str, sql: str, *args: Any) -> list[asyncpg.Record]:

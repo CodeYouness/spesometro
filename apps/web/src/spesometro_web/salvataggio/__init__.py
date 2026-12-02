@@ -1,0 +1,61 @@
+"""Salvataggio scontrino: le pagine della feature, dietro il login esistente, e il worker.
+
+Le pagine ricevono da `mount_ui` le dipendenze: session factory (l'unico engine dell'app),
+Storage e orologio. I ticket successivi aggiungono pagine qui, senza toccare il montaggio.
+Il worker lo crea il ciclo di vita dell'app con `crea_worker`.
+"""
+
+from functools import partial
+
+from spesometro_core.provider.base import Provider
+from spesometro_db.coda import FabbricaSessioni
+
+from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio import pagina_caricamento, pagina_job
+from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
+from spesometro_web.salvataggio.pulizie import esegui_pulizie
+from spesometro_web.salvataggio.worker import Worker
+from spesometro_web.storage import Storage
+
+
+def registra_pagine(
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    orologio: Orologio,
+    caricamento_acceso: bool = True,
+) -> None:
+    """Caricamento e pagina del `Job`.
+
+    `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alla pagina di
+    caricamento: il worker non lo legge.
+    """
+    pagina_caricamento.registra(
+        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+    )
+    pagina_job.registra(session_factory=session_factory, storage=storage, orologio=orologio)
+
+
+def crea_worker(
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    provider: Provider,
+    orologio: Orologio,
+) -> Worker:
+    """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
+
+    Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`. Il worker fa anche le
+    pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora.
+    """
+    esecutori = {
+        TIPO_ESTRAZIONE: partial(
+            esegui_estrazione, session_factory=session_factory, storage=storage, provider=provider
+        ),
+    }
+    return Worker(
+        session_factory=session_factory,
+        esecutori=esecutori,
+        orologio=orologio,
+        pulizie=partial(esegui_pulizie, session_factory=session_factory, storage=storage),
+    )

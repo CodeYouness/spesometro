@@ -92,8 +92,37 @@ def _codifica_entro_il_peso(immagine: Image.Image) -> ImmagineRidotta:
 
 def _carica(dati: bytes) -> Image.Image:
     # Pillow, di default, non tollera i file troncati: li segnala con OSError al caricamento.
-    # Il limite è `PIXEL_MAX`, non quello di Pillow: il suo DecompressionBombWarning (sopra
-    # ~89 Mpx) non deve uscire; oltre ~178 Mpx Pillow solleva un errore, stesso messaggio.
+    immagine = _apri(dati)
+    if immagine.width * immagine.height > PIXEL_MAX:
+        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL)
+    try:
+        immagine.load()
+    except Image.DecompressionBombError as errore:
+        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL) from errore
+    except (OSError, SyntaxError, ValueError) as errore:
+        raise ErroreImmagine("immagine corrotta o troncata") from errore
+    return immagine
+
+
+def formato_ammesso(dati: bytes) -> str | None:
+    """Il formato tra `FORMATI_AMMESSI` riconosciuto dal contenuto, oppure `None`.
+
+    Mai dal nome del file né dal content type dichiarato: decide l'intestazione dei byte. Non
+    decodifica i pixel (lo fa l'estrazione). Un'immagine oltre il limite di pixel di Pillow non
+    si può aprire e conta come non riconosciuta.
+    """
+    try:
+        return _apri(dati).format
+    except ErroreImmagine:
+        return None
+
+
+def _apri(dati: bytes) -> Image.Image:
+    """Apre l'immagine leggendo l'intestazione e controlla che il formato sia ammesso.
+
+    Il limite è `PIXEL_MAX`, non quello di Pillow: il suo DecompressionBombWarning (sopra
+    ~89 Mpx) non deve uscire; oltre ~178 Mpx Pillow solleva un errore, stesso messaggio.
+    """
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore", Image.DecompressionBombWarning)
@@ -104,14 +133,6 @@ def _carica(dati: bytes) -> Image.Image:
         raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL) from errore
     if immagine.format not in FORMATI_AMMESSI:
         raise ErroreImmagine(f"formato non ammesso: {immagine.format} (solo JPEG, PNG, WebP)")
-    if immagine.width * immagine.height > PIXEL_MAX:
-        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL)
-    try:
-        immagine.load()
-    except Image.DecompressionBombError as errore:
-        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL) from errore
-    except (OSError, SyntaxError, ValueError) as errore:
-        raise ErroreImmagine("immagine corrotta o troncata") from errore
     return immagine
 
 
