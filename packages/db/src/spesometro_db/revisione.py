@@ -16,16 +16,26 @@ ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente
 cambia gruppo, correggi, rifiuta) si aggiungono qui accanto a `conferma_*`.
 """
 
+import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import Fonte, StatoProvenienza, TipoDurata, UnitaBase
+from spesometro_core import (
+    Attributo,
+    Catena,
+    Fonte,
+    StatoProvenienza,
+    TipoDurata,
+    UnitaBase,
+    UnitaDiVendita,
+)
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.decisione_matching import gruppo_ammissibile
 from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
+from spesometro_core.normalizzazione import normalizza_riga
 from sqlalchemy import ColumnElement, Float, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -479,3 +489,198 @@ async def sposta_in_gruppo_nuovo(
         .values(**valori_cambio_gruppo(group_id))
     )
     return group_id
+
+
+# Correggi nome, marca, formato e attributi (ticket 16).
+
+# Unità del formato come stampate: quelle della normalizzazione, più i pezzi (`unità_base`
+# `pezzo`, senza conversione).
+UNITA_FORMATO = ("g", "kg", "ml", "cl", "l", "pezzo")
+_PEZZO = "pezzo"
+# Come la quantità che la normalizzazione legge sulla riga: cifre, al più una virgola o un punto.
+_QUANTITA = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+@dataclass(frozen=True, slots=True)
+class CampiCorrezione:
+    """I campi del dialogo «Correggi», come li dà la pagina: un testo svuotato è `''`."""
+
+    nome: str
+    marca: str
+    unita_di_vendita: str
+    pezzi: str
+    quantita: str
+    unita: str
+    attributi: Sequence[str]
+    attributi_verificati: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Correzione:
+    """La correzione letta e valida. `unita_base` `None`: nessun formato, vale quella del gruppo
+    (o quella che il prodotto ha già)."""
+
+    nome: str
+    marca: str | None
+    unita_di_vendita: UnitaDiVendita
+    dimensione_originale_quantita: Decimal | None
+    dimensione_originale_unita: str | None
+    dimensione_base: Decimal | None
+    unita_base: UnitaBase | None
+    attributi: tuple[Attributo, ...]
+    attributi_verificati: bool
+
+
+_QUANTITA_NON_VALIDA = "La quantità del formato è un numero maggiore di zero."
+_PEZZI_NON_VALIDI = "I pezzi sono un numero intero maggiore di zero."
+
+
+def _formato(
+    pezzi_scritti: str, quantita_scritta: str, unita: str
+) -> tuple[Decimal, str, Decimal, UnitaBase] | CampoNonValido:
+    """Quantità e unità come stampate (multipack portato al totale) e la stessa in `unità_base`,
+    con la conversione della normalizzazione (ticket 04)."""
+    if unita not in UNITA_FORMATO:
+        return CampoNonValido("Scegli l'unità del formato.")
+    if not _QUANTITA.fullmatch(quantita_scritta):
+        return CampoNonValido(_QUANTITA_NON_VALIDA)
+    quantita = Decimal(quantita_scritta.replace(",", "."))
+    if quantita <= 0:
+        return CampoNonValido(_QUANTITA_NON_VALIDA)
+    if not pezzi_scritti:
+        pezzi = 1
+    elif pezzi_scritti.isdecimal() and int(pezzi_scritti) > 0:
+        pezzi = int(pezzi_scritti)
+    else:
+        return CampoNonValido(_PEZZI_NON_VALIDI)
+    if unita == _PEZZO:
+        return pezzi * quantita, unita, pezzi * quantita, UnitaBase.PEZZO
+    # La stessa funzione che legge il formato sulla riga: «2x125g» → 0,25 kg.
+    scritto = format(quantita.normalize(), "f").replace(".", ",")
+    letta = normalizza_riga(f"{pezzi}x{scritto}{unita}", Catena.ALTRA, Decimal(1)).dimensione
+    if letta is None:  # pragma: no cover - ogni unità di `UNITA_FORMATO` tranne i pezzi si legge
+        return CampoNonValido("Scegli l'unità del formato.")
+    return pezzi * quantita, letta.unita, letta.quantita_base, letta.unita_base
+
+
+def leggi_correzione(campi: CampiCorrezione) -> Correzione | CampoNonValido:
+    """La correzione dai campi del dialogo, o il primo campo non valido.
+
+    Un campo vuoto è mancante: senza marca, senza formato. Un prodotto a peso variabile è al kg
+    e non ha formato (quello scritto si ignora). Gli attributi solo dall'insieme chiuso.
+    """
+    nome = campi.nome.strip()
+    if not nome:
+        return CampoNonValido("Il nome è obbligatorio.")
+    if campi.unita_di_vendita not in {u.value for u in UnitaDiVendita}:
+        return CampoNonValido("Scegli pezzo o peso variabile.")
+    fuori = [a for a in campi.attributi if a not in {v.value for v in Attributo}]
+    if fuori:
+        return CampoNonValido(f"Attributo fuori dall'insieme: {', '.join(fuori)}.")
+    vendita = UnitaDiVendita(campi.unita_di_vendita)
+    quantita, unita = campi.quantita.strip(), campi.unita.strip()
+    if vendita is UnitaDiVendita.PESO_VARIABILE:
+        formato: tuple[Decimal | None, str | None, Decimal | None, UnitaBase | None] = (
+            None,
+            None,
+            None,
+            UnitaBase.KG,
+        )
+    elif not quantita and not unita:
+        formato = (None, None, None, None)
+    elif not quantita:
+        return CampoNonValido("Indica la quantità del formato.")
+    else:
+        letto = _formato(campi.pezzi.strip(), quantita, unita)
+        if isinstance(letto, CampoNonValido):
+            return letto
+        formato = letto
+    return Correzione(
+        nome=nome,
+        marca=campi.marca.strip() or None,
+        unita_di_vendita=vendita,
+        dimensione_originale_quantita=formato[0],
+        dimensione_originale_unita=formato[1],
+        dimensione_base=formato[2],
+        unita_base=formato[3],
+        attributi=tuple(sorted({Attributo(a) for a in campi.attributi})),
+        attributi_verificati=campi.attributi_verificati,
+    )
+
+
+def valori_correzione(
+    correzione: Correzione, *, unita_base_gruppo: UnitaBase | None, unita_base_attuale: str | None
+) -> dict[str, Any] | CampoNonValido:
+    """Cosa scrive la correzione: i campi corretti, `rivisto` e `dimensione_stimata` falsa (il
+    formato ora è affidabile ed entra in `price_observation`). `attributi_verificati` diventa
+    vero solo con la spunta (Q20, ADR 0021 punto 10); senza, resta com'era e non si scrive.
+
+    La `unità_base` del prodotto è quella del formato (kg per il peso variabile); senza formato
+    quella del gruppo, o quella che il prodotto ha già. Se non coincide con quella del gruppo la
+    correzione non si salva (ADR 0014 punto 9) e il messaggio dice perché.
+    """
+    unita_base = correzione.unita_base or unita_base_gruppo
+    if unita_base is not None and unita_base_gruppo is not None and unita_base != unita_base_gruppo:
+        if correzione.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE:
+            return CampoNonValido(
+                "Un prodotto a peso variabile è al kg, "
+                f"ma il gruppo è in {unita_base_gruppo.value}: cambia gruppo."
+            )
+        return CampoNonValido(
+            f"Il formato è in {unita_base.value}, ma il gruppo è in {unita_base_gruppo.value}: "
+            f"scegli un formato in {unita_base_gruppo.value} o cambia gruppo."
+        )
+    valori: dict[str, Any] = {
+        "nome": correzione.nome,
+        "marca": correzione.marca,
+        "unita_di_vendita": correzione.unita_di_vendita.value,
+        "dimensione_originale_quantita": correzione.dimensione_originale_quantita,
+        "dimensione_originale_unita": correzione.dimensione_originale_unita,
+        "dimensione_base": correzione.dimensione_base,
+        "unita_base": unita_base_attuale if unita_base is None else unita_base.value,
+        "attributi": [a.value for a in correzione.attributi],
+        **valori_conferma_prodotto(),
+    }
+    if correzione.attributi_verificati:
+        valori["attributi_verificati"] = True
+    return valori
+
+
+async def correggi_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, correzione: Correzione
+) -> bool | CampoNonValido:
+    """Scrive la correzione (`leggi_correzione`) sul prodotto dell'utente, `auto` (in coda) o già
+    `rivisto` (attributi da verificare). È l'unico punto dell'app che rende veri gli attributi.
+
+    `False` (nulla scritto) se il prodotto non è suo (o è rifiutato); `CampoNonValido` (nulla
+    scritto) se il formato non è compatibile con l'`unità_base` del gruppo."""
+    prodotto = (
+        await session.execute(
+            select(Product.unita_base, ProductGroup.unita_base.label("unita_base_gruppo"))
+            .outerjoin(
+                ProductGroup,
+                (ProductGroup.id == Product.group_id) & (ProductGroup.user_id == user_id),
+            )
+            .where(
+                Product.id == product_id,
+                Product.user_id == user_id,
+                Product.stato != StatoProvenienza.RIFIUTATO.value,
+            )
+            .with_for_update(of=Product)
+        )
+    ).one_or_none()
+    if prodotto is None:
+        return False
+    valori = valori_correzione(
+        correzione,
+        unita_base_gruppo=(
+            None if prodotto.unita_base_gruppo is None else UnitaBase(prodotto.unita_base_gruppo)
+        ),
+        unita_base_attuale=prodotto.unita_base,
+    )
+    if isinstance(valori, CampoNonValido):
+        return valori
+    await session.execute(
+        update(Product).where(Product.id == product_id, Product.user_id == user_id).values(**valori)
+    )
+    return True

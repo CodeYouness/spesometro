@@ -13,6 +13,11 @@ cambia gruppo: `cambia-gruppo-<id>` (pulsante), `dialogo-cambia-gruppo-<id>`,
 `scegli-gruppo-<group_id>`, `gruppo-scelto-<id>`, `conferma-gruppo-<id>`; gruppo nuovo:
 `nome-gruppo-<id>`, `categoria-gruppo-<id>`, `tipo-durata-<id>`, `durata-gruppo-<id>`,
 `crea-gruppo-<id>`, `errore-gruppo-<id>`, `annulla-gruppo-<id>`.
+correggi: `correggi-<id>` (pulsante), `dialogo-correggi-<id>`, `correggi-nome-<id>`,
+`correggi-marca-<id>`, `correggi-vendita-<id>`, `correggi-pezzi-<id>`,
+`correggi-quantita-<id>`, `correggi-unita-<id>`, `correggi-attributi-<id>`,
+`attributi-verificati-<id>` (spunta), `salva-correzione-<id>`, `errore-correzione-<id>`,
+`annulla-correzione-<id>`.
 """
 
 import uuid
@@ -20,20 +25,24 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 from nicegui import ui
-from spesometro_core import TipoDurata
+from spesometro_core import Attributo, TipoDurata, UnitaDiVendita
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.matching_modello import GruppoCandidato
 from spesometro_db.catalogo import gruppi_dell_utente
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.revisione import (
+    UNITA_FORMATO,
     AbbinamentoInRevisione,
+    CampiCorrezione,
     CampoNonValido,
     ProdottoInRevisione,
     ProdottoTrovato,
     cambia_gruppo,
     cambia_prodotto,
     cerca_prodotti,
+    correggi_prodotto,
     gruppi_proponibili,
+    leggi_correzione,
     leggi_gruppo_nuovo,
     sposta_in_gruppo_nuovo,
 )
@@ -43,6 +52,8 @@ NOMI_TIPO_DURATA = {
     TipoDurata.SCADENZA_REALE: "Scadenza reale",
     TipoDurata.NON_DEPERIBILE: "Non deperibile",
 }
+
+NOMI_VENDITA = {UnitaDiVendita.PEZZO: "A pezzo", UnitaDiVendita.PESO_VARIABILE: "A peso variabile"}
 
 
 @dataclass(frozen=True)
@@ -227,3 +238,102 @@ def pulsante_cambia_gruppo(prodotto: ProdottoInRevisione, contesto: ContestoRevi
     ui.button("Cambia gruppo", on_click=apri).props("flat").mark(
         f"cambia-gruppo cambia-gruppo-{prodotto.id}"
     )
+
+
+def campi_iniziali(prodotto: ProdottoInRevisione) -> CampiCorrezione:
+    """I campi del dialogo «Correggi» riempiti con ciò che il prodotto ha ora (proposto dal
+    modello o già rivisto). Il formato com'è stampato, con la virgola; un'unità che non è tra
+    quelle del formato si lascia da scegliere. La spunta «attributi verificati» parte vuota."""
+    quantita = prodotto.dimensione_originale_quantita
+    unita = (prodotto.dimensione_originale_unita or "").lower()
+    return CampiCorrezione(
+        nome=prodotto.nome,
+        marca=prodotto.marca or "",
+        unita_di_vendita=prodotto.unita_di_vendita,
+        pezzi="",
+        quantita="" if quantita is None else format(quantita.normalize(), "f").replace(".", ","),
+        unita=unita if unita in UNITA_FORMATO else "",
+        attributi=prodotto.attributi,
+        attributi_verificati=False,
+    )
+
+
+def pulsante_correggi(prodotto: ProdottoInRevisione, contesto: ContestoRevisione) -> None:
+    """«Correggi» nome, marca, formato e attributi; vale per i prodotti in coda e per quelli
+    con gli attributi da verificare.
+
+    La correzione rende il prodotto `rivisto` e il formato affidabile; gli attributi diventano
+    verificati solo con la spunta «attributi verificati» (ADR 0021 punto 10). Un campo non
+    valido, o un formato incompatibile con il gruppo, blocca con il suo messaggio e il dialogo
+    resta aperto con i campi come li ha lasciati l'utente.
+    """
+    iniziali = campi_iniziali(prodotto)
+    id_ = prodotto.id
+
+    def blocca(messaggio: str) -> None:
+        errore.text = messaggio
+        errore.visible = True
+
+    async def salva() -> None:
+        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga.
+        letta = leggi_correzione(
+            CampiCorrezione(
+                nome=nome.value,
+                marca=marca.value,
+                unita_di_vendita=vendita.value or "",
+                pezzi=pezzi.value,
+                quantita=quantita.value,
+                unita=unita.value or "",
+                attributi=tuple(attributi.value or ()),
+                attributi_verificati=bool(verificati.value),
+            )
+        )
+        if isinstance(letta, CampoNonValido):
+            blocca(letta.messaggio)
+            return
+        async with contesto.session_factory() as session, session.begin():
+            esito = await correggi_prodotto(
+                session, user_id=contesto.user_id, product_id=id_, correzione=letta
+            )
+        if isinstance(esito, CampoNonValido):
+            blocca(esito.messaggio)
+            return
+        dialogo.close()
+        await contesto.aggiorna()
+
+    with ui.dialog().mark(f"dialogo-correggi-{id_}") as dialogo, ui.card():
+        ui.label("Correggi il prodotto").classes("text-bold")
+        nome = ui.input("Nome", value=iniziali.nome).mark(f"correggi-nome-{id_}")
+        marca = ui.input("Marca", value=iniziali.marca).mark(f"correggi-marca-{id_}")
+        vendita = ui.select(
+            {u.value: n for u, n in NOMI_VENDITA.items()},
+            label="Vendita",
+            value=iniziali.unita_di_vendita,
+        ).mark(f"correggi-vendita-{id_}")
+        with ui.row().bind_visibility_from(
+            vendita, "value", backward=lambda v: v != UnitaDiVendita.PESO_VARIABILE.value
+        ):
+            pezzi = ui.input("Pezzi (multipack)", value=iniziali.pezzi).mark(
+                f"correggi-pezzi-{id_}"
+            )
+            quantita = ui.input("Quantità", value=iniziali.quantita).mark(
+                f"correggi-quantita-{id_}"
+            )
+            unita = ui.select(
+                list(UNITA_FORMATO), label="Unità", value=iniziali.unita or None
+            ).mark(f"correggi-unita-{id_}")
+        attributi = ui.select(
+            [a.value for a in Attributo],
+            label="Attributi",
+            value=list(iniziali.attributi),
+            multiple=True,
+        ).mark(f"correggi-attributi-{id_}")
+        verificati = ui.checkbox("Attributi verificati").mark(f"attributi-verificati-{id_}")
+        errore = ui.label().classes("text-negative").mark(f"errore-correzione-{id_}")
+        errore.visible = False
+        with ui.row():
+            ui.button("Annulla", on_click=dialogo.close).props("flat").mark(
+                f"annulla-correzione-{id_}"
+            )
+            ui.button("Salva", on_click=salva).mark(f"salva-correzione-{id_}")
+    ui.button("Correggi", on_click=dialogo.open).props("flat").mark(f"correggi correggi-{id_}")

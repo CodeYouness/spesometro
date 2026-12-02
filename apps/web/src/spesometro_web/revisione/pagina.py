@@ -44,6 +44,7 @@ from spesometro_web.revisione.dialoghi import (
     ContestoRevisione,
     pulsante_cambia_gruppo,
     pulsante_cambia_prodotto,
+    pulsante_correggi,
 )
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
@@ -115,16 +116,19 @@ def _azioni_abbinamento(elemento: AbbinamentoInRevisione, contesto: ContestoRevi
 
 
 def _azioni_prodotto(elemento: ProdottoInRevisione, contesto: ContestoRevisione) -> None:
-    """I pulsanti di un prodotto: conferma e cambia gruppo (ticket 16 aggiunge correggi).
-    Conferma vale per abbinamento, gruppo e formato, non per gli attributi."""
+    """I pulsanti di un prodotto: conferma, cambia gruppo e correggi. Conferma vale per
+    abbinamento, gruppo e formato, non per gli attributi: li verifica solo la correzione."""
     with ui.row():
         _pulsante_conferma(elemento, contesto)
         pulsante_cambia_gruppo(elemento, contesto)
+        pulsante_correggi(elemento, contesto)
 
 
 def _azioni_da_verificare(prodotto: ProdottoInRevisione, contesto: ContestoRevisione) -> None:
-    """I pulsanti di un prodotto confermato con attributi da verificare: nessuno per ora; il
-    ticket 16 aggiunge la correzione con la spunta «attributi verificati»."""
+    """I pulsanti di un prodotto confermato con attributi da verificare: la correzione, con la
+    spunta «attributi verificati»."""
+    with ui.row():
+        pulsante_correggi(prodotto, contesto)
 
 
 def _mostra_abbinamento(elemento: AbbinamentoInRevisione, contesto: ContestoRevisione) -> None:

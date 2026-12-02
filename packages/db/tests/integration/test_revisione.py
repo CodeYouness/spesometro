@@ -1,5 +1,5 @@
 """Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13); cambia
-prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15).
+prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15); correggi (ticket 16).
 
 Postgres usa e getta; il catalogo si prepara inserendo direttamente prodotti, gruppi e alias
 come li scrive il matching (`stato` `auto`). Dati sintetici.
@@ -23,6 +23,9 @@ from spesometro_db.matching import abbina_scontrino
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
+    CampiCorrezione,
+    CampoNonValido,
+    Correzione,
     ProdottoInRevisione,
     cambia_gruppo,
     cambia_prodotto,
@@ -30,7 +33,9 @@ from spesometro_db.revisione import (
     conferma_abbinamento,
     conferma_prodotto,
     conta_elementi_in_revisione,
+    correggi_prodotto,
     elementi_in_revisione,
+    leggi_correzione,
     prodotti_da_verificare,
     sposta_in_gruppo_nuovo,
 )
@@ -630,3 +635,121 @@ async def test_gruppi_e_prodotti_dell_altro_utente_non_si_toccano(fabbrica: Fabb
     async with fabbrica() as session:
         conta = select(func.count()).where(ProductGroup.user_id.in_([io, altro]))
         assert await session.scalar(conta) == 2
+
+
+# Correggi nome, marca, formato e attributi (ticket 16).
+
+
+def _correzione(**altri: Any) -> Correzione:
+    valori: dict[str, Any] = {
+        "nome": "Latte UHT",
+        "marca": "",
+        "unita_di_vendita": "pezzo",
+        "pezzi": "",
+        "quantita": "1",
+        "unita": "l",
+        "attributi": (),
+        "attributi_verificati": False,
+    }
+    letta = leggi_correzione(CampiCorrezione(**{**valori, **altri}))
+    assert isinstance(letta, Correzione)
+    return letta
+
+
+async def _correggi(
+    fabbrica: Fabbrica, user_id: uuid.UUID, product_id: uuid.UUID, correzione: Correzione
+) -> bool | CampoNonValido:
+    async with fabbrica() as session, session.begin():
+        return await correggi_prodotto(
+            session, user_id=user_id, product_id=product_id, correzione=correzione
+        )
+
+
+async def _prodotto_completo(fabbrica: Fabbrica, product_id: uuid.UUID) -> Product:
+    async with fabbrica() as session:
+        return (await session.execute(select(Product).where(Product.id == product_id))).scalar_one()
+
+
+async def test_correggere_il_formato_stimato_lo_rende_affidabile_e_il_prezzo_entra_nella_vista(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    latte = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io), dimensione_stimata=True)
+    await _riga(fabbrica, io, latte)
+    assert await _prezzi_da_scontrino(fabbrica, latte) == []
+
+    esito = await _correggi(
+        fabbrica, io, latte, _correzione(nome="Latte UHT", marca="Bontà", pezzi="6", quantita="0,5")
+    )
+
+    assert esito is True
+    letto = await _prodotto_completo(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_stimata, letto.marca) == ("rivisto", False, "Bontà")
+    assert (letto.dimensione_originale_quantita, letto.dimensione_originale_unita) == (
+        Decimal("3"),
+        "l",
+    )
+    assert (letto.dimensione_base, letto.unita_base) == (Decimal("3"), "L")
+    # 5,34 € per 3 L.
+    assert await _prezzi_da_scontrino(fabbrica, latte) == [Decimal("1.7800")]
+    assert latte not in [e.id for e in await _elenco(fabbrica, io)]
+
+
+async def test_gli_attributi_diventano_verificati_solo_con_la_spunta(fabbrica: Fabbrica) -> None:
+    io = await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    senza = await _prodotto(fabbrica, io, gruppo, nome="Senza", stato="rivisto")
+    con = await _prodotto(fabbrica, io, gruppo, nome="Con", stato="rivisto")
+
+    await _correggi(fabbrica, io, senza, _correzione(attributi=("lattosio",)))
+    await _correggi(
+        fabbrica, io, con, _correzione(attributi=("lattosio",), attributi_verificati=True)
+    )
+
+    letto = await _prodotto_letto(fabbrica, senza)
+    assert (letto.attributi, letto.attributi_verificati) == (["lattosio"], False)
+    letto = await _prodotto_letto(fabbrica, con)
+    assert (letto.attributi, letto.attributi_verificati) == (["lattosio"], True)
+    async with fabbrica() as session:
+        assert [p.id for p in await prodotti_da_verificare(session, user_id=io)] == [senza]
+
+
+async def test_da_pezzo_a_peso_variabile_il_prodotto_e_al_kg_senza_formato(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    mele = await _prodotto(
+        fabbrica,
+        io,
+        await _gruppo(fabbrica, io, unita_base="kg"),
+        nome="Mele",
+        dimensione_originale_quantita=Decimal("1"),
+        dimensione_originale_unita="kg",
+        dimensione_base=Decimal("1"),
+        unita_base="kg",
+    )
+
+    assert await _correggi(fabbrica, io, mele, _correzione(unita_di_vendita="peso_variabile"))
+
+    letto = await _prodotto_completo(fabbrica, mele)
+    assert (letto.unita_di_vendita, letto.unita_base) == ("peso_variabile", "kg")
+    assert (letto.dimensione_base, letto.dimensione_originale_quantita) == (None, None)
+
+
+async def test_un_formato_incompatibile_col_gruppo_o_un_prodotto_altrui_non_si_scrivono(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    latte = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io), dimensione_stimata=True)
+    suo = await _prodotto(fabbrica, altro, await _gruppo(fabbrica, altro), dimensione_stimata=True)
+
+    esito = await _correggi(fabbrica, io, latte, _correzione(quantita="500", unita="g"))
+    assert esito == CampoNonValido(
+        "Il formato è in kg, ma il gruppo è in L: scegli un formato in L o cambia gruppo."
+    )
+    assert await _correggi(fabbrica, io, suo, _correzione(nome="Mio")) is False
+
+    for prodotto in (latte, suo):
+        letto = await _prodotto_completo(fabbrica, prodotto)
+        assert (letto.stato, letto.dimensione_stimata, letto.nome) == ("auto", True, "Latte UHT")
+        assert (letto.dimensione_base, letto.unita_base) == (Decimal("1"), "L")

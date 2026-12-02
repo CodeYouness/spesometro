@@ -333,3 +333,80 @@ async def test_un_gruppo_nuovo_senza_nome_non_si_crea_e_il_dialogo_dice_perche(
     await user.should_see("Il nome del gruppo è obbligatorio.")
     assert _dialogo(user, f"dialogo-cambia-gruppo-{latte}").value is True
     assert (await _gruppo_del_prodotto(fabbrica, latte))[0] == "auto"
+
+
+# Correggi nome, marca, formato e attributi (ticket 16).
+
+
+def _campo(user: User, marker: str) -> Any:
+    (campo,) = user.find(marker=marker).elements
+    return campo
+
+
+async def _prodotto_letto(fabbrica: Fabbrica, prodotto: uuid.UUID) -> Product:
+    async with fabbrica() as session:
+        return (await session.execute(select(Product).where(Product.id == prodotto))).scalar_one()
+
+
+async def test_correggere_il_formato_dal_dialogo_toglie_il_prodotto_dalla_coda(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"correggi-{latte}").click()
+    assert _dialogo(user, f"dialogo-correggi-{latte}").value is True
+    # Il dialogo parte da ciò che ha proposto il modello.
+    assert _campo(user, f"correggi-nome-{latte}").value == "Latte UHT"
+    assert _campo(user, f"correggi-quantita-{latte}").value == "1,5"
+    assert _campo(user, f"correggi-unita-{latte}").value == "l"
+    _campo(user, f"correggi-marca-{latte}").value = "Bontà"
+    _campo(user, f"correggi-quantita-{latte}").value = "1"
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_not_see(marker=f"elemento-{latte}")
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_stimata, letto.marca) == ("rivisto", False, "Bontà")
+    assert letto.dimensione_base == Decimal("1")
+    # Senza spunta gli attributi restano da verificare.
+    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+
+
+async def test_un_formato_incompatibile_col_gruppo_non_si_salva_e_la_pagina_dice_perche(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"correggi-{latte}").click()
+    _campo(user, f"correggi-quantita-{latte}").value = "500"
+    _campo(user, f"correggi-unita-{latte}").value = "g"
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_see(
+        "Il formato è in kg, ma il gruppo è in L: scegli un formato in L o cambia gruppo."
+    )
+    assert _dialogo(user, f"dialogo-correggi-{latte}").value is True
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_base, letto.unita_base) == ("auto", Decimal("1.5"), "L")
+
+
+async def test_la_spunta_attributi_verificati_toglie_il_prodotto_da_quelli_da_verificare(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica, stato="rivisto", dimensione_stimata=False)
+    await _entra(user)
+    await user.open(PERCORSO)
+    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+
+    user.find(marker=f"correggi-{latte}").click()
+    assert _campo(user, f"correggi-attributi-{latte}").value == ["lattosio"]
+    _campo(user, f"correggi-attributi-{latte}").value = ["glutine", "lattosio"]
+    user.find(marker=f"attributi-verificati-{latte}").click()
+    user.find(marker=f"salva-correzione-{latte}").click()
+
+    await user.should_not_see(marker=f"prodotto-da-verificare-{latte}")
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.attributi, letto.attributi_verificati) == (["glutine", "lattosio"], True)

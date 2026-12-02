@@ -1,29 +1,33 @@
 """Coda di revisione, logica pura (in CI, senza database): ordine, effetti della conferma,
 badge «non rivisto», formato in evidenza e attributi «da verificare» (ticket 13); gruppi
-proponibili e gruppo nuovo (ticket 15)."""
+proponibili e gruppo nuovo (ticket 15); lettura e validazione della correzione (ticket 16)."""
 
 import uuid
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import TipoDurata, UnitaBase
+from spesometro_core import Attributo, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.categorie import Categoria
 from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
+    CampiCorrezione,
     CampoNonValido,
+    Correzione,
     ProdottoInRevisione,
     gruppi_proponibili,
+    leggi_correzione,
     leggi_gruppo_nuovo,
     ordina_per_confidenza,
     valori_cambio_gruppo,
     valori_conferma_abbinamento,
     valori_conferma_prodotto,
+    valori_correzione,
 )
 from spesometro_web.badge import TESTO_NON_RIVISTO, non_rivisto
 
 # Il modulo, non i nomi: pytest raccoglierebbe `testo_*` come test.
-from spesometro_web.revisione import pagina
+from spesometro_web.revisione import dialoghi, pagina
 
 
 def _abbinamento(confidenza: str | None, n: int = 1) -> AbbinamentoInRevisione:
@@ -196,3 +200,195 @@ def test_lo_spostamento_vale_come_conferma_del_prodotto_nel_gruppo_nuovo() -> No
         "dimensione_stimata": False,
         "group_id": gruppo,
     }
+
+
+def _campi(**altri: Any) -> CampiCorrezione:
+    valori: dict[str, Any] = {
+        "nome": "Yogurt bianco",
+        "marca": "",
+        "unita_di_vendita": "pezzo",
+        "pezzi": "",
+        "quantita": "",
+        "unita": "",
+        "attributi": (),
+        "attributi_verificati": False,
+    }
+    return CampiCorrezione(**{**valori, **altri})
+
+
+def test_il_formato_inserito_si_converte_in_unita_base_come_nella_normalizzazione() -> None:
+    casi = {
+        ("", "500", "g"): (Decimal("500"), "g", Decimal("0.5"), UnitaBase.KG),
+        ("2", "125", "g"): (Decimal("250"), "g", Decimal("0.25"), UnitaBase.KG),
+        ("6", "1,5", "l"): (Decimal("9"), "l", Decimal("9"), UnitaBase.L),
+        ("1", "33", "cl"): (Decimal("33"), "cl", Decimal("0.33"), UnitaBase.L),
+        ("", "6", "pezzo"): (Decimal("6"), "pezzo", Decimal("6"), UnitaBase.PEZZO),
+        ("4", "1", "pezzo"): (Decimal("4"), "pezzo", Decimal("4"), UnitaBase.PEZZO),
+    }
+    for (pezzi, quantita, unita), atteso in casi.items():
+        letta = leggi_correzione(_campi(pezzi=pezzi, quantita=quantita, unita=unita))
+        assert isinstance(letta, Correzione), (pezzi, quantita, unita, letta)
+        assert (
+            letta.dimensione_originale_quantita,
+            letta.dimensione_originale_unita,
+            letta.dimensione_base,
+            letta.unita_base,
+        ) == atteso
+
+
+def test_un_prodotto_a_peso_variabile_e_al_kg_senza_formato() -> None:
+    letta = leggi_correzione(_campi(unita_di_vendita="peso_variabile", quantita="500", unita="g"))
+
+    assert isinstance(letta, Correzione)
+    assert (letta.unita_base, letta.dimensione_base, letta.dimensione_originale_quantita) == (
+        UnitaBase.KG,
+        None,
+        None,
+    )
+
+
+def test_i_campi_vuoti_sono_mancanti_e_gli_attributi_si_leggono_in_ordine() -> None:
+    letta = leggi_correzione(_campi(nome=" Yogurt ", marca="", attributi=("lattosio", "glutine")))
+
+    assert letta == Correzione(
+        nome="Yogurt",
+        marca=None,
+        unita_di_vendita=UnitaDiVendita.PEZZO,
+        dimensione_originale_quantita=None,
+        dimensione_originale_unita=None,
+        dimensione_base=None,
+        unita_base=None,
+        attributi=(Attributo.GLUTINE, Attributo.LATTOSIO),
+        attributi_verificati=False,
+    )
+
+
+def test_la_correzione_non_valida_dice_perche() -> None:
+    casi = [
+        _campi(nome=""),
+        _campi(unita_di_vendita="a peso"),
+        _campi(quantita="0", unita="g"),
+        _campi(quantita="mezzo", unita="g"),
+        _campi(quantita="1e3", unita="g"),
+        _campi(quantita="500", unita=""),
+        _campi(quantita="500", unita="once"),
+        _campi(quantita="", unita="g"),
+        _campi(pezzi="0", quantita="500", unita="g"),
+        _campi(pezzi="1,5", quantita="500", unita="g"),
+        _campi(attributi=("lattosio", "soia")),
+    ]
+
+    assert [
+        c.messaggio if isinstance(c, CampoNonValido) else c for c in map(leggi_correzione, casi)
+    ] == [
+        "Il nome è obbligatorio.",
+        "Scegli pezzo o peso variabile.",
+        "La quantità del formato è un numero maggiore di zero.",
+        "La quantità del formato è un numero maggiore di zero.",
+        "La quantità del formato è un numero maggiore di zero.",
+        "Scegli l'unità del formato.",
+        "Scegli l'unità del formato.",
+        "Indica la quantità del formato.",
+        "I pezzi sono un numero intero maggiore di zero.",
+        "I pezzi sono un numero intero maggiore di zero.",
+        "Attributo fuori dall'insieme: soia.",
+    ]
+
+
+def _corretta(**altri: Any) -> Correzione:
+    letta = leggi_correzione(_campi(**altri))
+    assert isinstance(letta, Correzione)
+    return letta
+
+
+def test_la_correzione_rende_rivisto_il_prodotto_e_affidabile_il_formato() -> None:
+    valori = valori_correzione(
+        _corretta(marca="Bontà", quantita="500", unita="g", attributi=("lattosio",)),
+        unita_base_gruppo=UnitaBase.KG,
+        unita_base_attuale="kg",
+    )
+
+    assert valori == {
+        "nome": "Yogurt bianco",
+        "marca": "Bontà",
+        "unita_di_vendita": "pezzo",
+        "dimensione_originale_quantita": Decimal("500"),
+        "dimensione_originale_unita": "g",
+        "dimensione_base": Decimal("0.5"),
+        "unita_base": "kg",
+        "attributi": ["lattosio"],
+        "stato": "rivisto",
+        "dimensione_stimata": False,
+    }
+
+
+def test_attributi_verificati_solo_con_la_spunta() -> None:
+    con = valori_correzione(
+        _corretta(attributi_verificati=True),
+        unita_base_gruppo=UnitaBase.KG,
+        unita_base_attuale="kg",
+    )
+    senza = valori_correzione(
+        _corretta(attributi=("glutine",)), unita_base_gruppo=UnitaBase.KG, unita_base_attuale="kg"
+    )
+
+    assert isinstance(con, dict) and isinstance(senza, dict)
+    assert con["attributi_verificati"] is True
+    # Senza spunta resta com'era: il valore non si scrive.
+    assert "attributi_verificati" not in senza
+
+
+def test_senza_formato_vale_l_unita_base_del_gruppo_o_quella_del_prodotto() -> None:
+    nel_gruppo = valori_correzione(
+        _corretta(), unita_base_gruppo=UnitaBase.PEZZO, unita_base_attuale="L"
+    )
+    senza_gruppo = valori_correzione(_corretta(), unita_base_gruppo=None, unita_base_attuale="L")
+
+    assert isinstance(nel_gruppo, dict) and isinstance(senza_gruppo, dict)
+    assert (nel_gruppo["unita_base"], nel_gruppo["dimensione_base"]) == ("pezzo", None)
+    assert senza_gruppo["unita_base"] == "L"
+
+
+def test_un_formato_in_unita_incompatibile_col_gruppo_non_si_salva() -> None:
+    in_grammi = valori_correzione(
+        _corretta(quantita="500", unita="g"), unita_base_gruppo=UnitaBase.L, unita_base_attuale="L"
+    )
+    a_peso = valori_correzione(
+        _corretta(unita_di_vendita="peso_variabile"),
+        unita_base_gruppo=UnitaBase.PEZZO,
+        unita_base_attuale="pezzo",
+    )
+
+    assert in_grammi == CampoNonValido(
+        "Il formato è in kg, ma il gruppo è in L: scegli un formato in L o cambia gruppo."
+    )
+    assert a_peso == CampoNonValido(
+        "Un prodotto a peso variabile è al kg, ma il gruppo è in pezzo: cambia gruppo."
+    )
+
+
+def test_il_dialogo_di_correzione_parte_da_cio_che_ha_proposto_il_modello() -> None:
+    stimato = _prodotto(
+        marca="Bontà",
+        dimensione_originale_quantita=Decimal("1.500"),
+        dimensione_originale_unita="L",
+        attributi=("lattosio",),
+        attributi_verificati=True,
+    )
+    senza = _prodotto(dimensione_originale_quantita=None, dimensione_originale_unita=None)
+
+    assert dialoghi.campi_iniziali(stimato) == CampiCorrezione(
+        nome="Latte UHT",
+        marca="Bontà",
+        unita_di_vendita="pezzo",
+        pezzi="",
+        quantita="1,5",
+        unita="l",
+        attributi=("lattosio",),
+        # La spunta parte sempre vuota: si mette solo per verificare.
+        attributi_verificati=False,
+    )
+    assert (dialoghi.campi_iniziali(senza).quantita, dialoghi.campi_iniziali(senza).unita) == (
+        "",
+        "",
+    )
