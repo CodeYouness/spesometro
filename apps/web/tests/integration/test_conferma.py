@@ -7,7 +7,7 @@ caricamento → passo del worker → conferma. Si guarda ciò che c'è nel datab
 import asyncio
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,7 +15,8 @@ from typing import Any
 from nicegui.testing import User
 from spesometro_core.estrazione_scontrino import VERSIONE_PROMPT
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
-from spesometro_db import crea_profilo
+from spesometro_db import crea_profilo, create_engine, create_session_factory
+from spesometro_db.models import Receipt
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.caricamento import carica_scontrino, impronta
 from spesometro_web.salvataggio.conferma import (
@@ -27,7 +28,7 @@ from spesometro_web.salvataggio.conferma import (
 from spesometro_web.salvataggio.letture import job_di_estrazione
 from spesometro_web.salvataggio.vista_bozza import scontrino_della_bozza
 from spesometro_web.storage import ErroreStorage, StorageFinto
-from sqlalchemy import RowMapping, text
+from sqlalchemy import RowMapping, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")
@@ -240,6 +241,137 @@ async def test_la_conferma_di_un_job_di_un_altro_utente_non_scrive_nulla(
     assert f"{UID}/{job_id}" in storage.oggetti
 
 
+# Doppione alla conferma (ticket 13): la bozza corretta ritrova uno scontrino già salvato.
+
+# La chiave di `con_sconto.json` è lidl, 02/11/2026 09:12, 10,09: con l'ora corretta in 18:45
+# la bozza ritrova il `Receipt` qui sotto.
+DOPPIONE = "Questo scontrino è già salvato: 02/11/2026 18:45, totale 10,09 €."
+
+
+async def _receipt(fabbrica: Fabbrica, user_id: uuid.UUID = UID) -> uuid.UUID:
+    """Un `Receipt` già salvato: lidl, 02/11/2026 18:45, 10,09 (inserito direttamente)."""
+    await crea_profilo(fabbrica, user_id)
+    async with fabbrica() as session, session.begin():
+        receipt_id = await session.scalar(
+            insert(Receipt)
+            .values(
+                user_id=user_id,
+                catena="lidl",
+                data_ora=datetime(2026, 11, 2, 18, 45),
+                totale=Decimal("10.09"),
+            )
+            .returning(Receipt.id)
+        )
+    assert receipt_id is not None
+    return receipt_id
+
+
+async def _conferma_corretta(
+    fabbrica: Fabbrica, storage: StorageFinto, job_id: uuid.UUID, **correzioni: Any
+) -> object:
+    """Conferma la bozza estratta con le correzioni dell'utente, come fa la pagina."""
+    job = await job_di_estrazione(fabbrica, user_id=UID, job_id=job_id)
+    assert job is not None
+    scontrino = scontrino_della_bozza(job.risultato or {}).model_copy(update=correzioni)
+    return await conferma_bozza(fabbrica, storage, user_id=UID, job_id=job_id, scontrino=scontrino)
+
+
+async def test_la_bozza_corretta_fino_a_uno_scontrino_gia_salvato_non_si_conferma(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    await _receipt(fabbrica)
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+
+    esito = await _conferma_corretta(fabbrica, storage, job_id, ora=time(18, 45))
+
+    assert isinstance(esito, Bloccata)
+    assert esito.messaggio.startswith(DOPPIONE)
+    assert len(await _righe(fabbrica, "SELECT id FROM receipt")) == 1
+    assert await _righe(fabbrica, "SELECT id FROM receipt_line") == []
+    (job,) = await _righe(fabbrica, "SELECT stato, risultato FROM job WHERE id = :id", id=job_id)
+    assert (job["stato"], job["risultato"]["esito"]) == ("done", "da_confermare")
+    assert f"{UID}/{job_id}" in storage.oggetti
+
+
+async def test_la_bozza_senza_data_si_controlla_alla_conferma(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    # A fine estrazione il controllo non era possibile: senza data, nessuna chiave.
+    await _receipt(fabbrica)
+    senza_data = {**_json("con_sconto.json"), "data": None, "ora": "18:45"}
+    job_id = await _bozza(fabbrica, storage, senza_data)
+
+    esito = await _conferma_corretta(fabbrica, storage, job_id, data=date(2026, 11, 2))
+
+    assert isinstance(esito, Bloccata)
+    assert esito.messaggio.startswith(DOPPIONE)
+    assert len(await _righe(fabbrica, "SELECT id FROM receipt")) == 1
+    (job,) = await _righe(fabbrica, "SELECT risultato FROM job WHERE id = :id", id=job_id)
+    assert job["risultato"]["esito"] == "da_confermare"
+
+
+async def test_la_stessa_chiave_di_un_receipt_dell_altro_utente_non_blocca(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    await _receipt(fabbrica, ALTRO)
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+
+    esito = await _conferma_corretta(fabbrica, storage, job_id, ora=time(18, 45))
+
+    assert isinstance(esito, Confermata)
+    salvati = await _righe(fabbrica, "SELECT user_id FROM receipt ORDER BY user_id")
+    assert {r["user_id"] for r in salvati} == {UID, ALTRO}
+
+
+async def test_un_receipt_salvato_durante_la_conferma_la_rende_un_doppione(
+    fabbrica: Fabbrica, storage: StorageFinto, database_url: str
+) -> None:
+    # Il `Receipt` con la stessa chiave nasce in un'altra transazione dopo il controllo della
+    # conferma: la rete finale è il vincolo di unicità, e anche lì è un esito previsto.
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    engine = create_engine(database_url, pool_size=1)
+    try:
+        async with create_session_factory(engine)() as altra, altra.begin():
+            await altra.execute(
+                insert(Receipt).values(
+                    user_id=UID,
+                    catena="lidl",
+                    data_ora=datetime(2026, 11, 2, 9, 12),
+                    totale=Decimal("10.09"),
+                )
+            )
+            conferma = asyncio.create_task(_conferma(fabbrica, storage, job_id))
+            await _attendi_attesa_di_lock(fabbrica)
+            assert not conferma.done()
+    finally:
+        await engine.dispose()
+
+    esito = await conferma
+
+    assert isinstance(esito, Bloccata)
+    assert esito.messaggio.startswith(
+        "Questo scontrino è già salvato: 02/11/2026 09:12, totale 10,09 €."
+    )
+    assert len(await _righe(fabbrica, "SELECT id FROM receipt")) == 1
+    assert await _righe(fabbrica, "SELECT id FROM receipt_line") == []
+    (job,) = await _righe(fabbrica, "SELECT risultato FROM job WHERE id = :id", id=job_id)
+    assert job["risultato"]["esito"] == "da_confermare"
+    assert f"{UID}/{job_id}" in storage.oggetti
+
+
+async def _attendi_attesa_di_lock(fabbrica: Fabbrica) -> None:
+    """Aspetta che una sessione sia ferma su un lock (l'inserimento sull'indice unico)."""
+    for _ in range(100):
+        (attesa,) = await _righe(
+            fabbrica,
+            "SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock'",
+        )
+        if attesa["n"] > 0:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("nessuna sessione in attesa di un lock")
+
+
 # Pagina del `Job`: utente di test di NiceGUI, login finto di `nicegui_main.py`.
 
 
@@ -296,3 +428,46 @@ async def test_con_una_discrepanza_la_pagina_avvisa_e_la_conferma_riesce(
     await user.should_see("Scontrino confermato e salvato.", retries=ATTESA)
     (receipt,) = await _righe(fabbrica, "SELECT totale FROM receipt")
     assert receipt["totale"] == Decimal("11.09")
+
+
+def _campo(user: User, marker: str) -> Any:
+    (elemento,) = user.find(marker=marker).elements
+    return elemento
+
+
+def _scrivi(user: User, marker: str, valore: Any) -> None:
+    """Scrive nel campo come l'utente: il valore sostituisce quello di prima."""
+    elemento = _campo(user, marker)
+    with user.client:  # type: ignore[union-attr]
+        elemento.value = valore
+
+
+async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_restano(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    gia_salvato = await _receipt(fabbrica)
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _apri_bozza(user, job_id)
+
+    _scrivi(user, "campo-ora", "18:45")
+    _scrivi(user, "riga-1-testo", "LATTE INTERO UHT 1L")
+    user.find(marker="conferma").click()
+
+    await user.should_see(DOPPIONE, retries=ATTESA)
+    await user.should_see(marker="bozza")
+    assert _campo(user, "campo-ora").value == "18:45"
+    assert _campo(user, "riga-1-testo").value == "LATTE INTERO UHT 1L"
+    assert [r["id"] for r in await _righe(fabbrica, "SELECT id FROM receipt")] == [gia_salvato]
+    assert await _righe(fabbrica, "SELECT id FROM receipt_line") == []
+    (job,) = await _righe(fabbrica, "SELECT risultato FROM job WHERE id = :id", id=job_id)
+    assert job["risultato"]["esito"] == "da_confermare"
+    assert f"{UID}/{job_id}" in storage.oggetti
+
+    _scrivi(user, "campo-totale", "10,19")
+    user.find(marker="conferma").click()
+
+    await user.should_see("Scontrino confermato e salvato.", retries=ATTESA)
+    (nuovo,) = await _righe(fabbrica, "SELECT * FROM receipt WHERE id != :id", id=gia_salvato)
+    assert (nuovo["data_ora"], nuovo["totale"]) == (datetime(2026, 11, 2, 18, 45), Decimal("10.19"))
+    testi = await _righe(fabbrica, "SELECT testo_grezzo FROM receipt_line")
+    assert "LATTE INTERO UHT 1L" in {r["testo_grezzo"] for r in testi}

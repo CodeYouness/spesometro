@@ -19,7 +19,9 @@ from spesometro_web.salvataggio.conferma import (
     ScontrinoDaSalvare,
     da_salvare,
     decidi,
+    messaggio_doppione,
 )
+from spesometro_web.salvataggio.esecuzione import ChiaveNaturale
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 RECEIPT_ID = uuid.UUID("99999999-8888-7777-6666-555555555555")
@@ -215,3 +217,14 @@ def test_un_job_senza_bozza_da_confermare_non_si_conferma(stato: str, esito: str
     risultato = None if esito is None else {**_risultato(), "esito": esito}
 
     assert decidi(stato, risultato) == NonConfermabile()
+
+
+def test_il_messaggio_del_doppione_dice_data_ora_e_totale_e_cosa_correggere() -> None:
+    chiave = ChiaveNaturale(
+        catena="lidl", data_ora=datetime(2026, 11, 2, 9, 5), totale=Decimal("1234.5")
+    )
+
+    assert messaggio_doppione(chiave) == (
+        "Questo scontrino è già salvato: 02/11/2026 09:05, totale 1234,50 €. "
+        "Se è un altro scontrino, correggi catena, data, ora o totale."
+    )

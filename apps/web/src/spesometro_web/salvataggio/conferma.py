@@ -1,8 +1,9 @@
 """Conferma della bozza: nasce il `Receipt` (ticket 06).
 
 Logica pura, testata in CI senza database: `decidi` (bozza da confermare, già confermata o
-nessuna bozza) e `da_salvare` (dalla bozza, più `risultato` e payload del `Job`, ai valori di
-`Receipt` e `ReceiptLine`, o il blocco). `conferma_bozza` le usa dentro una sola transazione.
+nessuna bozza), `da_salvare` (dalla bozza, più `risultato` e payload del `Job`, ai valori di
+`Receipt` e `ReceiptLine`, o il blocco) e `messaggio_doppione` (la bozza ritrova uno scontrino
+già salvato, ticket 13). `conferma_bozza` le usa dentro una sola transazione.
 
 Forma di `receipt.estrazione_grezza`: `json` (il JSON redatto del modello, l'`estrazione_grezza`
 del `risultato`), `modello`, `versione_prompt`, `discrepanza` (stringa decimale), `tentativi`.
@@ -22,14 +23,24 @@ from spesometro_core import Fonte, Scontrino, StatoJob, StatoProvenienza
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from sqlalchemy import insert, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
-from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, CHIAVE_RECEIPT_ID, EsitoBozza
+from spesometro_web.salvataggio.esecuzione import (
+    CHIAVE_ESITO,
+    CHIAVE_RECEIPT_ID,
+    ChiaveNaturale,
+    EsitoBozza,
+    chiave_naturale,
+)
 from spesometro_web.storage import ErroreStorage, Storage
 
 log = logging.getLogger(__name__)
 
 BOZZA_NON_VALIDA = "La bozza non è valida: correggila prima di confermare."
+# Il vincolo di unicità del `Receipt` (SPEC §2.1), col nome della naming convention.
+VINCOLO_CHIAVE_NATURALE = "uq_receipt_user_id_catena_data_ora_totale"
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +160,11 @@ async def conferma_bozza(
     concorrenti della stessa bozza non creano due scontrini, la seconda trova `confermata`.
     Poi l'eliminazione dell'originale: se fallisce lo scontrino resta salvato e ci pensa la
     pulizia. Un `Job` altrui, inesistente o senza bozza da confermare non scrive nulla.
+
+    Doppione (ticket 13): se l'utente ha già un `Receipt` con la stessa chiave naturale della
+    bozza, cercato nella stessa transazione o segnalato dal vincolo di unicità, la conferma è
+    `Bloccata` con `messaggio_doppione`: nulla si scrive, il `Job` resta `da_confermare` e
+    l'originale resta nello Storage. Gli scontrini degli altri utenti non contano.
     """
     async with session_factory() as session, session.begin():
         job = (
@@ -174,7 +190,19 @@ async def conferma_bozza(
         )
         if isinstance(salvare, Bloccata):
             return salvare
-        await session.execute(insert(Receipt).values(**salvare.receipt))
+        chiave = chiave_naturale(scontrino)
+        assert chiave is not None  # `da_salvare` blocca senza data o ora
+        if await _receipt_con_chiave(session, user_id=user_id, chiave=chiave):
+            return Bloccata(messaggio_doppione(chiave))
+        try:
+            # Un `Receipt` uguale salvato dopo il controllo: la rete è il vincolo di unicità.
+            # Il savepoint lo annulla e la transazione esce senza aver scritto nulla.
+            async with session.begin_nested():
+                await session.execute(insert(Receipt).values(**salvare.receipt))
+        except IntegrityError as errore:
+            if not _viola_chiave_naturale(errore):
+                raise
+            return Bloccata(messaggio_doppione(chiave))
         if salvare.righe:
             await session.execute(insert(ReceiptLine), salvare.righe)
         risultato = {
@@ -192,6 +220,40 @@ async def conferma_bozza(
             log.warning("Job %s: originale non eliminato dopo la conferma", job_id)
     log.info("Job %s: bozza confermata", job_id)
     return Confermata(receipt_id)
+
+
+def messaggio_doppione(chiave: ChiaveNaturale) -> str:
+    """Il messaggio della conferma che ritrova uno scontrino già salvato dall'utente.
+
+    Data, ora e totale sono quelli della bozza, uguali a quelli del `Receipt` già presente.
+    """
+    quando = chiave.data_ora.strftime("%d/%m/%Y %H:%M")
+    totale = f"{chiave.totale:.2f}".replace(".", ",")
+    return (
+        f"Questo scontrino è già salvato: {quando}, totale {totale} €. "
+        "Se è un altro scontrino, correggi catena, data, ora o totale."
+    )
+
+
+async def _receipt_con_chiave(
+    session: AsyncSession, *, user_id: uuid.UUID, chiave: ChiaveNaturale
+) -> bool:
+    """Se l'utente ha già un `Receipt` con quella chiave naturale; mai gli altri utenti."""
+    trovato = await session.scalar(
+        select(Receipt.id).where(
+            Receipt.user_id == user_id,
+            Receipt.catena == chiave.catena,
+            Receipt.data_ora == chiave.data_ora,
+            Receipt.totale == chiave.totale,
+        )
+    )
+    return trovato is not None
+
+
+def _viola_chiave_naturale(errore: IntegrityError) -> bool:
+    """Se l'errore è la violazione del vincolo di unicità (utente, catena, data e ora, totale)."""
+    causa = getattr(errore.orig, "__cause__", None)
+    return getattr(causa, "constraint_name", None) == VINCOLO_CHIAVE_NATURALE
 
 
 def _messaggio_data_ora(scontrino: Scontrino) -> str:

@@ -445,8 +445,10 @@ def _azione_conferma(bozza: BozzaInModifica, contesto: ContestoBozza, bloccata: 
     """Il pulsante di conferma: la bozza come l'ha lasciata l'utente diventa un `Receipt`.
 
     Prima lo schema `Scontrino`: una violazione blocca e la pagina nomina il campo. Poi la
-    conferma: data o ora mancanti bloccano e la pagina dice cosa manca. Le righe corrette o
-    aggiunte si salvano `rivisto`. Dopo la conferma `contesto.aggiorna()` ridisegna la pagina.
+    conferma: data o ora mancanti bloccano e la pagina dice cosa manca; uno scontrino già
+    salvato con la stessa chiave naturale blocca con il messaggio del doppione. Un blocco non
+    ridisegna la bozza: le correzioni restano nei campi. Le righe corrette o aggiunte si
+    salvano `rivisto`. Dopo la conferma `contesto.aggiorna()` ridisegna la pagina.
     """
 
     def blocca(messaggio: str) -> None:
