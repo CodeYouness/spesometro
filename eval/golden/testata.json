@@ -5,6 +5,8 @@
   "Annotazioni precompilate da un modello e verificate a mano: un errore sistematico del modello può essere sfuggito alla verifica e favorirlo nel confronto.",
   "Nessuno scontrino Eurospin o Coop: le catene presenti sono Lidl, Conad e Iperlando.",
   "Solo 10 scontrini: le percentuali per campo hanno un'incertezza ampia e differenze di pochi punti non sono significative.",
-  "Le offerte dei volantini non sono incluse in questa misura."
+  "Le offerte dei volantini sono valutate in questo report (7 pagine: Lidl 5, Eurospin 1, Coop 1; 50 offerte annotate). Le pagine sono poche e di tre catene: le percentuali per pagina hanno un'incertezza ampia.",
+  "Nessuna offerta `multi_acquisto` nel golden set: il ramo del validatore che la esclude è coperto solo dai test con il `Provider` finto.",
+  "Le annotazioni delle pagine sono state precompilate da un modello e verificate a mano: un errore sistematico può favorire il modello che l'ha prodotto. Le annotazioni riportano `validita_da`/`validita_a` dei volantini, che i prompt `volantino-v1` e `volantino-v2` vietano di dedurre dalla copertina."
  ]
 }

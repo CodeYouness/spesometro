@@ -1,0 +1,75 @@
+interactions:
+- request:
+    body: "Leggi la pagina di un volantino di un supermercato italiano nell'immagine
+      e restituisci le sue offerte nel formato JSON richiesto.\n\nRegole:\n- Leggi
+      la pagina per intero: un'offerta per ogni prodotto in promozione.\n- I campi
+      non stampati restano `null` e non si calcolano mai: niente prezzo al kg ricavato,
+      niente validit\xE0 dedotta dalla copertina.\n- `testo_grezzo` \xE8 il nome del
+      prodotto come stampato (stessa grafia e maiuscole della pagina), senza la marca
+      (va in `marca`), senza peso, formato o numero di pezzi (vanno nella confezione),
+      senza prezzi e senza diciture promozionali (\xABL'ETTO\xBB, \xABOFFERTA Family\xBB,
+      \xABSottocosto\xBB, \xAB-28%\xBB, \xABCon Lidl Plus\xBB, \xABPezzi: 85.392\xBB,
+      \xAB100% italiano\xBB). Restano le parole che qualificano il prodotto (\xABsenza
+      lattosio\xBB, \xABgrattugiato\xBB, \xABalta qualit\xE0\xBB, DOP, IGP).\n- Non
+      inventare offerte e non correggere i prezzi.\n- La confezione va nell'unit\xE0
+      base (kg, L o pezzo): 500 g diventa 0,5 kg.\n- `prezzo_unitario` \xE8 quello
+      stampato, con la sua unit\xE0 in `unita`: nel campo va solo il numero, con il
+      punto decimale e senza unit\xE0 n\xE9 \xAB\u20AC\xBB (4,90 \u20AC/kg diventa
+      4.90).\n- Le offerte riservate ai titolari di carta o ai soci (Lidl Plus, Family,
+      soci Coop) hanno condizione `carta_fedelta`.\n- 3\xD72, \xABil secondo a met\xE0
+      prezzo\xBB e simili hanno condizione `multi_acquisto` con `quantita_minima`;
+      il prezzo unitario effettivo a quella quantit\xE0 si legge solo se \xE8 stampato.\n-
+      `sconto_dichiarato` \xE8 la percentuale stampata (35 per \xAB-35%\xBB).\n"
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      anthropic-version:
+      - '2026-10-21'
+      connection:
+      - keep-alive
+      content-length:
+      - '150556'
+      content-type:
+      - application/json
+      host:
+      - api.anthropic.com
+      user-agent:
+      - AsyncAnthropic/Python 2.16.0
+      x-stainless-arch:
+      - arm64
+      x-stainless-async:
+      - async:asyncio
+      x-stainless-lang:
+      - python
+      x-stainless-os:
+      - MacOS
+      x-stainless-package-version:
+      - 2.16.0
+      x-stainless-read-timeout:
+      - '60.0'
+      x-stainless-retry-count:
+      - '0'
+      x-stainless-runtime:
+      - CPython
+      x-stainless-runtime-version:
+      - 3.13.18
+      x-stainless-timeout:
+      - NOT_GIVEN
+    method: POST
+    uri: https://api.anthropic.com/v1/messages
+  response:
+    body:
+      string: '{"model":"claude-haiku-5-5","id":"msg_011ChdNibn4pNovw1YB4B5VB","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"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"},{"type":"text","text":"{\"offerte\":[{\"testo_grezzo\":\"PASTA
+        PENNE RIGATE\",\"prezzo_confezione\":0.89,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.5,\"confezione_unita\":\"kg\",\"prezzo_unitario\":1.78,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"LATTE
+        UHT INTERO\",\"prezzo_confezione\":1.15,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":1,\"confezione_unita\":\"L\",\"prezzo_unitario\":1.15,\"unita\":\"L\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"PASSATA
+        DI POMODORO\",\"prezzo_confezione\":1.05,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.7,\"confezione_unita\":\"kg\",\"prezzo_unitario\":1.5,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null},{\"testo_grezzo\":\"BISCOTTI
+        FROLLINI\",\"prezzo_confezione\":1.49,\"condizione\":\"nessuna\",\"marca\":null,\"confezione_quantita\":0.75,\"confezione_unita\":\"kg\",\"prezzo_unitario\":4.9,\"unita\":\"kg\",\"prezzo_barrato\":null,\"sconto_dichiarato\":null,\"validita_da\":null,\"validita_a\":null,\"quantita_minima\":null,\"limite_pezzi\":null}]}"}],"container":null,"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":3065,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":0},"output_tokens":1119,"output_tokens_details":{"thinking_tokens":471},"service_tier":"standard","inference_geo":"global","speed":"standard"},"diagnostics":null}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

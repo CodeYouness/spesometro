@@ -1,0 +1,5 @@
+# 0019 — `testo_grezzo` delle pagine: regola ricavata dalle annotazioni, prompt `volantino-v2`
+
+**Contesto:** con `volantino-v1` il gate su Haiku 5.5 è 26,0% (Mistral 45,7%) pur con i prezzi uguali alle annotazioni: il modello copia in `testo_grezzo` l'intero blocco dell'offerta, le 50 annotazioni solo il nome del prodotto, e il criterio dell'ADR 0015 accoppia anche per somiglianza del nome (soglia 0,6). La differenza era di regole, non di qualità.
+**Decisione:** la regola si ricava dalle annotazioni dopo aver visto le predizioni v1: `testo_grezzo` è il nome del prodotto come stampato, senza marca, peso/formato, prezzi e diciture promozionali; la stessa regola va in `eval/COME_ANNOTARE.md` e nel prompt `volantino-v2`. Annotazioni, scorer, soglia 0,6 e tolleranza del validatore (ADR 0018) invariati; se il gate v2 non passa si registra e basta.
+**Conseguenze:** la regola è scelta guardando i dati su cui poi si misura e le annotazioni sono precompilate da un modello: il numero v2 può favorire il modello e va letto con questo limite. I report dichiarano entrambe le versioni (v1 e v2); il report v1 resta nel repo con nome distinto.

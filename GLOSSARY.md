@@ -167,6 +167,10 @@ _Avoid_: errore di somma, tolleranza (non c'è)
 **Versione del prompt**:
 Etichetta che identifica istruzioni e parametri con cui è stata fatta un'estrazione; cambia a ogni loro modifica e accompagna l'`estrazione_grezza`.
 
+**Offerta scartata**:
+Offerta letta dal modello su una pagina di volantino ma tolta dal risultato, perché fuori dai limiti ammessi o perché prezzo unitario e prezzo della confezione non tornano tra loro; resta dichiarata con il motivo e nell'eval conta come offerta non estratta. Le altre offerte della pagina restano valide.
+_Avoid_: offerta rifiutata (`rifiutato` è uno stato di provenienza, deciso da una persona), offerta invalida
+
 ### Valutazione
 
 **Golden set**:

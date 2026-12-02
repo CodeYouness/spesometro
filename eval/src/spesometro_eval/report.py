@@ -1,7 +1,10 @@
 """Report markdown: versione e data del golden set, metriche, costo e tempo se presenti."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from decimal import Decimal
+
+from spesometro_core.estrazione_pagina_volantino import MotivoScarto
+from spesometro_core.provider.anthropic_provider import MODELLO_ANTHROPIC
 
 from spesometro_eval.caricamento import GoldenSet, Predizioni
 from spesometro_eval.modelli import (
@@ -18,6 +21,10 @@ from spesometro_eval.scorer import (
     valuta_scontrini,
     valuta_volantini,
 )
+
+# Il gate di S1 si dichiara solo sul modello di default (SPEC §3.2): gli altri modelli sono
+# confronti e dicono solo se la soglia è raggiunta.
+MODELLO_DEL_GATE = MODELLO_ANTHROPIC
 
 REGOLA_SENZA_PREDIZIONE = (
     "Le annotazioni senza predizione contano come estrazione vuota: offerte, righe e campi "
@@ -75,7 +82,7 @@ def costruisci_report(
         if gruppo in per_gruppo_scontrini:
             righe += _sezione_scontrini(per_gruppo_scontrini[gruppo], scontrini)
         if gruppo in per_gruppo_pagine:
-            righe += _sezione_volantini(per_gruppo_pagine[gruppo], pagine, soglia)
+            righe += _sezione_volantini(per_gruppo_pagine[gruppo], pagine, soglia, modello)
     if not per_gruppo_scontrini and not per_gruppo_pagine:
         righe += ["", "Nessuna predizione corrispondente a un'annotazione."]
     if avvisi:
@@ -123,23 +130,45 @@ def _sezione_scontrini(
     return righe + _costo_e_tempo(gruppo)
 
 
-def _riga_offerte(nome: str, conteggi: ConteggiOfferte) -> str:
+def _riga_offerte(nome: str, conteggi: ConteggiOfferte, costo_e_tempo: str = "|  |  |") -> str:
     return (
         f"| {nome} | {conteggi.estratte} | {conteggi.annotate} "
         f"| {percentuale(conteggi.precision_gate)} | {percentuale(conteggi.recall_gate)} "
-        f"| {percentuale(conteggi.precision_severo)} | {percentuale(conteggi.recall_severo)} |"
+        f"| {percentuale(conteggi.precision_severo)} | {percentuale(conteggi.recall_severo)} "
+        f"{costo_e_tempo}"
+    )
+
+
+def _costo_e_tempo_pagina(predizione: PredizionePagina | None) -> str:
+    costo = "n/d" if predizione is None or predizione.costo_usd is None else predizione.costo_usd
+    tempo = (
+        "n/d" if predizione is None or predizione.tempo_s is None else f"{predizione.tempo_s:.1f}"
+    )
+    return f"| {costo} | {tempo} |"
+
+
+def _esito_gate(modello: str, esito: bool | None) -> str:
+    if modello == MODELLO_DEL_GATE:
+        parole = {None: "n/d", True: "superato", False: "non superato"}[esito]
+        return f"Gate di S1 (precision gate ≥ {_numero(SOGLIA_GATE_PRECISION * 100)}%): {parole}."
+    parole = {None: "n/d", True: "raggiunta", False: "non raggiunta"}[esito]
+    return (
+        f"Soglia di precision gate (≥ {_numero(SOGLIA_GATE_PRECISION * 100)}%): {parole}. "
+        f"Non è un gate: il gate di S1 si dichiara su `{MODELLO_DEL_GATE}`."
     )
 
 
 def _sezione_volantini(
-    gruppo: list[PredizionePagina], annotate: dict[str, AnnotazionePagina], soglia: float
+    gruppo: list[PredizionePagina],
+    annotate: dict[str, AnnotazionePagina],
+    soglia: float,
+    modello: str,
 ) -> list[str]:
     predette = {p.immagine: p.contenuto for p in gruppo}
     metriche = valuta_volantini(
         [(immagine, a.contenuto, predette.get(immagine)) for immagine, a in annotate.items()],
         soglia,
     )
-    esito = {None: "n/d", True: "superato", False: "non superato"}[metriche.totale.esito_gate]
     righe = [
         "",
         "### Offerte dei volantini",
@@ -154,16 +183,29 @@ def _sezione_volantini(
         "sulle sole coppie del gate con tutti i campi uguali; confronta anche `testo_grezzo` "
         "carattere per carattere.",
         "",
-        f"Gate di S1 (precision gate ≥ {_numero(SOGLIA_GATE_PRECISION * 100)}%): {esito}.",
+        _esito_gate(modello, metriche.totale.esito_gate),
         "",
         "| Livello | Estratte | Annotate | Precision (gate) | Recall (gate) "
-        "| Precision (severo) | Recall (severo) |",
-        "|---|---|---|---|---|---|---|",
+        "| Precision (severo) | Recall (severo) | Costo (USD) | Tempo (s) |",
+        "|---|---|---|---|---|---|---|---|---|",
         _riga_offerte("Totale", metriche.totale),
     ]
     righe += [_riga_offerte(nome, c) for nome, c in metriche.per_volantino]
-    righe += [_riga_offerte(nome, c) for nome, c in metriche.per_pagina]
+    per_immagine = {p.immagine: p for p in gruppo}
+    righe += [
+        _riga_offerte(nome, c, _costo_e_tempo_pagina(per_immagine.get(nome)))
+        for nome, c in metriche.per_pagina
+    ]
     costo_e_tempo = _costo_e_tempo(gruppo)
     if costo_e_tempo:
         righe += ["", "| Metrica | Valore |", "|---|---|", *costo_e_tempo]
-    return righe
+    return righe + _scartate(gruppo)
+
+
+def _scartate(gruppo: list[PredizionePagina]) -> list[str]:
+    """Totale delle offerte scartate in estrazione (ADR 0018), per motivo."""
+    totali: Counter[MotivoScarto] = Counter()
+    for predizione in gruppo:
+        totali.update(predizione.scartate_per_motivo)
+    dettaglio = ", ".join(f"{motivo.value}: {n}" for motivo, n in sorted(totali.items()))
+    return ["", f"Offerte scartate: {totali.total()}" + (f" ({dettaglio})" if dettaglio else "")]

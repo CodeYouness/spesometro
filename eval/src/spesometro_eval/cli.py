@@ -1,21 +1,25 @@
 """Comandi: `scheletro`, `valida`, `report`, `estrai`.
 
-Solo `estrai` usa la rete (chiama il provider scelto con `VISION_PROVIDER` o `--provider`) e
-scrive le predizioni in `data/predizioni/<modello>/`, fuori da git. Gli altri non toccano
-modelli né rete.
+`estrai --tipo {scontrini,pagine,tutti}` sceglie cosa estrarre (default `tutti`). Solo `estrai`
+usa la rete (chiama il provider scelto con `VISION_PROVIDER` o `--provider`) e scrive le
+predizioni di scontrini e pagine in `data/predizioni/<modello>/`, fuori da git. Gli altri non
+toccano modelli né rete.
 """
 
 import argparse
 import asyncio
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
 from pathlib import Path
+from typing import Protocol
 
 import anthropic
 from mistralai.client.errors import MistralError, NoResponseError
+from pydantic import BaseModel
 from spesometro_core.errori_estrazione import ErroreEstrazione
+from spesometro_core.estrazione_pagina_volantino import estrai_pagina_volantino
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import Provider
 from spesometro_core.riduzione_immagine import ErroreImmagine
@@ -30,7 +34,12 @@ from spesometro_eval.caricamento import (
     scheletro_pagina,
     sha256_pagina,
 )
-from spesometro_eval.modelli import AnnotazioneScontrino, PredizioneScontrino
+from spesometro_eval.modelli import (
+    AnnotazionePagina,
+    AnnotazioneScontrino,
+    PredizionePagina,
+    PredizioneScontrino,
+)
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.scorer import SOGLIA_SOMIGLIANZA
 
@@ -39,6 +48,12 @@ GOLDEN = RADICE / "eval" / "golden"
 DATA = RADICE / "data"
 REPORTS = RADICE / "eval" / "reports"
 PREDIZIONI = DATA / "predizioni"
+
+
+class _Esito(Protocol):
+    @property
+    def modello(self) -> str: ...
+
 
 # Fallimenti attesi di una singola estrazione: si salta lo scontrino. Il resto è un bug e sale.
 _ERRORI_DI_ESTRAZIONE = (
@@ -82,7 +97,13 @@ def _parser() -> argparse.ArgumentParser:
     )
 
     estrai = sub.add_parser(
-        "estrai", help="estrae gli scontrini del golden set col provider (usa la rete)"
+        "estrai", help="estrae scontrini e pagine del golden set col provider (usa la rete)"
+    )
+    estrai.add_argument(
+        "--tipo",
+        choices=["scontrini", "pagine", "tutti"],
+        default="tutti",
+        help="cosa estrarre (default %(default)s)",
     )
     estrai.add_argument("--golden", type=Path, default=GOLDEN)
     estrai.add_argument("--data", type=Path, default=DATA)
@@ -172,44 +193,96 @@ def _crea_provider(nome: str | None) -> Provider:
     return crea_provider(env)
 
 
+def _scrivi_predizione(cartella_base: Path, modello: str, nome: str, predizione: BaseModel) -> None:
+    destinazione = cartella_base / modello / f"{nome}.json"
+    destinazione.parent.mkdir(parents=True, exist_ok=True)
+    destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
+
+
+async def _estrai_e_scrivi[E: _Esito](
+    args: argparse.Namespace,
+    provider: Provider,
+    file: Path,
+    immagine: str,
+    estrai: Callable[[Provider, bytes], Awaitable[E]],
+    predizione_di: Callable[[E], BaseModel],
+) -> bool:
+    """Estrae una immagine e ne scrive la predizione; False se l'estrazione è fallita."""
+    try:
+        dati = (args.data / immagine).read_bytes()
+        esito = await estrai(provider, dati)
+    except _ERRORI_DI_ESTRAZIONE as e:
+        # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
+        (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
+        print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
+        return False
+    _scrivi_predizione(args.out, esito.modello, file.stem, predizione_di(esito))
+    return True
+
+
 async def _estrai_tutti(
     args: argparse.Namespace,
     scontrini: list[tuple[Path, AnnotazioneScontrino]],
+    pagine: list[tuple[Path, AnnotazionePagina]],
     provider: Provider,
 ) -> int:
     # Un solo event loop per tutta la corsa: i client dei provider non sopravvivono al loro loop.
+    # Scontrini e pagine in sequenza.
     scritte = 0
     for file, annotazione in scontrini:
-        try:
-            dati = (args.data / annotazione.immagine).read_bytes()
-            esito = await estrai_scontrino(provider, dati)
-        except _ERRORI_DI_ESTRAZIONE as e:
-            # Estrazione fallita: nessuna predizione, nemmeno quella di una corsa precedente.
-            (args.out / provider.modello / f"{file.stem}.json").unlink(missing_ok=True)
-            print(f"ERRORE {file.stem}: {type(e).__name__}: {e}", file=sys.stderr)
-            continue
-        predizione = PredizioneScontrino(
-            immagine=annotazione.immagine,
-            contenuto=esito.scontrino,
-            modello=esito.modello,
-            versione_prompt=esito.versione_prompt,
-            costo_usd=esito.costo_usd,
-            tempo_s=esito.tempo_s,
+        scritte += await _estrai_e_scrivi(
+            args,
+            provider,
+            file,
+            annotazione.immagine,
+            estrai_scontrino,
+            lambda esito, a=annotazione: PredizioneScontrino(
+                immagine=a.immagine,
+                contenuto=esito.scontrino,
+                modello=esito.modello,
+                versione_prompt=esito.versione_prompt,
+                costo_usd=esito.costo_usd,
+                tempo_s=esito.tempo_s,
+            ),
         )
-        destinazione = args.out / esito.modello / f"{file.stem}.json"
-        destinazione.parent.mkdir(parents=True, exist_ok=True)
-        destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
-        scritte += 1
+    for file, pagina in pagine:
+        scritte += await _estrai_e_scrivi(
+            args,
+            provider,
+            file,
+            pagina.immagine,
+            estrai_pagina_volantino,
+            lambda esito, p=pagina: PredizionePagina(
+                immagine=p.immagine,
+                sha256=p.sha256,
+                contenuto=esito.pagina,
+                modello=esito.modello,
+                versione_prompt=esito.versione_prompt,
+                costo_usd=esito.costo_usd,
+                tempo_s=esito.tempo_s,
+                scartate_per_motivo=esito.scartate_per_motivo,
+            ),
+        )
     return scritte
+
+
+def _vuole(args: argparse.Namespace, tipo: str) -> bool:
+    """`--tipo` chiede questo tipo di elemento (`tutti` li chiede entrambi)."""
+    return args.tipo in (tipo, "tutti")
 
 
 def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     golden = carica_golden(args.golden, args.data)
+    scontrini = golden.scontrini if _vuole(args, "scontrini") else []
+    pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
-    if golden.scontrini:
+    if scontrini or pagine:
         provider = provider or _crea_provider(args.provider)
-        scritte = asyncio.run(_estrai_tutti(args, golden.scontrini, provider))
-    print(f"OK: {scritte} predizioni su {len(golden.scontrini)} scontrini in {args.out}")
+        scritte = asyncio.run(_estrai_tutti(args, scontrini, pagine, provider))
+    print(
+        f"OK: {scritte} predizioni su {len(scontrini)} scontrini e {len(pagine)} pagine "
+        f"in {args.out}"
+    )
     return 0
 
 

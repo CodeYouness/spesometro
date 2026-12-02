@@ -15,7 +15,7 @@ Allineato alla SPEC v1.4 (9/11). Ordine di dipendenza: 01 → 02, 03, 05, 06 →
 | 06 | Schemi di estrazione, formato del golden set e scorer       | 1,5 h | fatto (25/11)   | 01             |
 | 07 | Annotazione del golden set S1                               | 3 h   | fatto (1/12)    | 06             |
 | 08 | Estrazione scontrini con Provider e guardrail somma/totale  | 3 h   | fatto (1/12)    | 05, 06, 07     |
-| 09 | Estrazione volantini e gate di precision S1                 | 3 h   | ready-for-agent | 06, 07, 08     |
+| 09 | Estrazione volantini e gate di precision S1                 | 3 h   | fatto (2/12)    | 06, 07, 08     |
 
 Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi).
 
@@ -35,3 +35,7 @@ Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristin
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
 
 - **Colonna LlamaExtract nell'eval** (valutato il 25/11). Servizio ospitato di LlamaIndex: accetta gli schemi del ticket 06 come JSON Schema e restituisce confidenza e citazione per campo. Piano gratuito: 10.000 crediti al mese, circa 400 pagine con estrazione in modalità Agentic. Solo eval, mai produzione: il modello dietro al servizio non è dichiarato né pinnabile (ADR 0002, ADR 0012). Secondo uso: terza prova sul gate dei volantini (ticket 09) se la precision resta sotto il 70% anche con OCR 4.1, prima dell'inserimento assistito. Condizioni: regione UE (`api.cloud.eu.llamaindex.ai`), cache spenta, client su `httpx` e non `httpx2`. Da verificare prima: supporto WEBP (i volantini raccolti sono in WEBP), limiti e prezzi sul sito.
+
+## Seguiti
+
+- **Schema JSON degli importi mandato al provider** (revisione del ticket 06, 2/12). `model_json_schema(mode="validation")` in `volantino.py` (e probabilmente lo stesso negli scontrini) genera `anyOf [number, string]` per gli importi `Decimal`: il provider vede due tipi e può rispondere con una stringa come «4,90 €/kg». Oggi lo compensa il prompt (`prezzo_unitario`: solo il numero, con il punto). Correggerlo cambia la richiesta: serve una nuova versione del prompt, nuove cassette e nuove corse dell'eval.

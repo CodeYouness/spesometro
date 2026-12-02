@@ -1,0 +1,36 @@
+{
+  "offerte": [
+    {
+      "nome": "PASTA PENNE RIGATE",
+      "confezione": "500 g",
+      "per": "al kg",
+      "prezzo": "0,89",
+      "unitario": "1,78",
+      "coerente": true
+    },
+    {
+      "nome": "LATTE UHT INTERO",
+      "confezione": "1 L",
+      "per": "al litro",
+      "prezzo": "1,15",
+      "unitario": "1,15",
+      "coerente": true
+    },
+    {
+      "nome": "PASSATA DI POMODORO",
+      "confezione": "700 g",
+      "per": "al kg",
+      "prezzo": "1,05",
+      "unitario": "1,50",
+      "coerente": true
+    },
+    {
+      "nome": "BISCOTTI FROLLINI",
+      "confezione": "750 g",
+      "per": "al kg",
+      "prezzo": "1,49",
+      "unitario": "4,90",
+      "coerente": false
+    }
+  ]
+}

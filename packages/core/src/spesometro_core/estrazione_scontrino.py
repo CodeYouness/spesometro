@@ -20,6 +20,7 @@ from spesometro_core.errori_estrazione import (
     RifiutoDelModello,
     RispostaTroncata,
     Violazione,
+    violazioni_di,
 )
 from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider, Turno
 from spesometro_core.provider.listino import costo_usd
@@ -139,7 +140,7 @@ def _esito(
     except ValidationError as errore:
         # `from None`: la ValidationError porta i valori di ingresso, che non devono uscire.
         raise OutputNonValido(
-            _violazioni(errore), json_grezzo=grezzo, costo_usd=costo, tentativi=tentativi
+            violazioni_di(errore), json_grezzo=grezzo, costo_usd=costo, tentativi=tentativi
         ) from None
     return EsitoEstrazione(
         scontrino=scontrino,
@@ -164,12 +165,3 @@ def _json_redatto(testo: str) -> Mapping[str, Json] | None:
     if not isinstance(dati, dict):
         return None
     return cast(Mapping[str, Json], redigi(cast(Json, dati)).dati)
-
-
-def _violazioni(errore: ValidationError) -> tuple[Violazione, ...]:
-    return tuple(
-        Violazione(".".join(str(parte) for parte in dettaglio["loc"]), dettaglio["type"])
-        for dettaglio in errore.errors(
-            include_url=False, include_context=False, include_input=False
-        )
-    )

@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 from spesometro_core import PaginaVolantino
+from spesometro_core.provider.anthropic_provider import MODELLO_ANTHROPIC
 from spesometro_eval.cli import main
 
 CARTELLA = "raw/volantini/lidl/2026-11-01_2026-12-31_abc"
@@ -180,13 +181,48 @@ def test_report_con_le_due_colonne_la_soglia_e_i_criteri(cartelle: Cartelle) -> 
     assert "0.01" in testo
 
 
-def test_report_mostra_l_esito_del_gate(cartelle: Cartelle) -> None:
+def test_report_del_modello_di_default_mostra_l_esito_del_gate(cartelle: Cartelle) -> None:
     cartelle.annotazione([LATTE, PANE])
-    cartelle.predizione([LATTE, PANE])
+    cartelle.predizione([LATTE, PANE], modello=MODELLO_ANTHROPIC)
 
     assert main(cartelle.argomenti("report")) == 0
 
     assert "Gate di S1 (precision gate ≥ 70%): superato" in cartelle.report()
+
+
+def test_report_di_un_altro_modello_dice_se_la_soglia_e_raggiunta_senza_dichiarare_il_gate(
+    cartelle: Cartelle,
+) -> None:
+    cartelle.annotazione([LATTE, PANE])
+    cartelle.predizione([LATTE, PANE], modello="altro-modello")
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    testo = cartelle.report()
+    assert "Gate di S1" not in testo
+    assert "Soglia di precision gate (≥ 70%): raggiunta" in testo
+    assert f"il gate di S1 si dichiara su `{MODELLO_ANTHROPIC}`" in testo
+
+
+def test_report_di_un_altro_modello_con_soglia_non_raggiunta(cartelle: Cartelle) -> None:
+    cartelle.annotazione([LATTE, PANE])
+    sbagliata = LATTE | {"prezzo_confezione": "9.99"}
+    cartelle.predizione([sbagliata, PANE | {"prezzo_confezione": "8.88"}], modello="altro-modello")
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    assert "Soglia di precision gate (≥ 70%): non raggiunta" in cartelle.report()
+
+
+def test_report_mostra_costo_e_tempo_di_ogni_pagina(cartelle: Cartelle) -> None:
+    cartelle.annotazione([LATTE])
+    cartelle.predizione([LATTE], costo_usd="0.0012", tempo_s=4.52)
+
+    assert main(cartelle.argomenti("report")) == 0
+
+    testo = cartelle.report()
+    assert "| Costo (USD) | Tempo (s) |" in testo
+    assert f"| {IMMAGINE} | 1 | 1 | 100,0% | 100,0% | 100,0% | 100,0% | 0.0012 | 4.5 |" in testo
 
 
 def test_soglia_default_e_0_6(cartelle: Cartelle) -> None:

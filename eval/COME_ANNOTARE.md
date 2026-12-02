@@ -110,6 +110,17 @@ Obbligatori per ogni offerta: `testo_grezzo`, `prezzo_confezione`, `condizione`.
 
 Se un valore esce dai limiti dello schema (prezzo di riga tra −100 e 500 €, totale tra 0 e 2.000 €, data non futura, ecc.) il file viene rifiutato: un valore fuori limite quasi sempre è un errore di battitura.
 
+## Regole delle pagine di volantino
+
+Valgono in più delle regole 1 e 2 sopra, e sono le stesse che il prompt `volantino-v2` dà al modello.
+
+- **La confezione va nell'unità base** (kg, L o pezzo): 500 g si annota `confezione_quantita` 0,5 e `confezione_unita` `kg`.
+- **`testo_grezzo` è il nome del prodotto** come stampato (stessa grafia e maiuscole della pagina), senza la marca (va in `marca`), senza peso, formato o numero di pezzi (vanno nella confezione), senza prezzi e senza diciture promozionali («L'ETTO», «OFFERTA Family», «Sottocosto», «-28%», «Con Lidl Plus», «Pezzi: 85.392», «100% italiano»). Restano le parole che qualificano il prodotto («senza lattosio», «grattugiato», «alta qualità», DOP, IGP).
+- **`prezzo_unitario` è quello stampato**, con la sua unità (`unita`): non si ricava dal prezzo della confezione. Nel campo va solo il numero, con il punto decimale e senza unità né «€» (4,90 €/kg si annota 4.90).
+- **Le offerte riservate ai titolari di carta o ai soci** (Lidl Plus, Family di Eurospin, soci Coop) hanno condizione `carta_fedelta`.
+- **3×2, «il secondo a metà prezzo» e simili** hanno condizione `multi_acquisto` con `quantita_minima`; il prezzo unitario effettivo a quella quantità si annota solo se è stampato.
+- **`sconto_dichiarato` è la percentuale stampata** (35 per «-35%»), non calcolata.
+
 ## Controllare le annotazioni
 
 ```sh
