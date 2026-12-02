@@ -12,7 +12,7 @@ da `fonte_id` → `estrazione_grezza` del `Receipt` (ADR 0014).
 
 import logging
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -81,6 +81,7 @@ class ScontrinoDaSalvare:
 def da_salvare(
     scontrino: Scontrino,
     *,
+    stati: Sequence[StatoProvenienza] | None = None,
     user_id: uuid.UUID,
     receipt_id: uuid.UUID,
     risultato: Mapping[str, Any],
@@ -90,7 +91,8 @@ def da_salvare(
 
     La bozza passa di nuovo per lo schema `Scontrino` del dominio: gli stessi range-check
     dell'estrazione, anche per una bozza modificata nella pagina. Data e ora non si deducono
-    mai (SPEC §2.5): senza una delle due la conferma è bloccata.
+    mai (SPEC §2.5): senza una delle due la conferma è bloccata. `stati` è la provenienza di
+    ogni riga, nell'ordine delle righe (`rivisto` se corretta o aggiunta); senza, tutte `auto`.
     """
     try:
         scontrino = Scontrino.model_validate(scontrino.model_dump())
@@ -108,6 +110,8 @@ def da_salvare(
         "sconti_scontrino": [s.model_dump(mode="json") for s in scontrino.sconti_scontrino],
         "estrazione_grezza": estrazione_grezza_del_receipt(risultato),
     }
+    if stati is None:
+        stati = [StatoProvenienza.AUTO] * len(scontrino.righe)
     righe = [
         {
             "user_id": user_id,
@@ -118,10 +122,10 @@ def da_salvare(
             "sconto": riga.sconto,
             "fonte": Fonte.SCONTRINO.value,
             "fonte_id": receipt_id,
-            "stato": StatoProvenienza.AUTO.value,
+            "stato": stato.value,
             "product_id": None,
         }
-        for riga in scontrino.righe
+        for riga, stato in zip(scontrino.righe, stati, strict=True)
     ]
     return ScontrinoDaSalvare(receipt=receipt, righe=righe)
 
@@ -133,8 +137,12 @@ async def conferma_bozza(
     user_id: uuid.UUID,
     job_id: uuid.UUID,
     scontrino: Scontrino,
+    stati: Sequence[StatoProvenienza] | None = None,
 ) -> Confermata | Bloccata | NonConfermabile:
     """Conferma la bozza `scontrino` del `Job` `job_id` dell'utente `user_id`.
+
+    `scontrino` è la bozza come l'ha lasciata l'utente; `stati` la provenienza di ogni riga
+    (vedi `da_salvare`).
 
     Una sola transazione: `Receipt`, `ReceiptLine` ed esito `confermata` con l'id del `Receipt`
     nel `risultato`. La riga del `Job` è bloccata (`FOR UPDATE`) fino al commit: due conferme
@@ -158,6 +166,7 @@ async def conferma_bozza(
         receipt_id = uuid.uuid4()
         salvare = da_salvare(
             scontrino,
+            stati=stati,
             user_id=user_id,
             receipt_id=receipt_id,
             risultato=job.risultato,
