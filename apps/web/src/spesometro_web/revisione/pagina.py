@@ -11,7 +11,8 @@ pagina continua a segnarli; non sono elementi in revisione e la home non li cont
 
 Le azioni stanno in `_azioni_abbinamento`, `_azioni_prodotto` e `_azioni_da_verificare`: i
 ticket 14–17 (cambia prodotto, cambia gruppo, correggi, rifiuta) ci aggiungono i loro pulsanti,
-con `ContestoRevisione` per scrivere e ridisegnare l'elenco.
+con `ContestoRevisione` per scrivere e ridisegnare l'elenco. I dialoghi delle azioni stanno in
+`dialoghi.py`, con i loro selettori.
 
 Logica pura, testata in CI: `testo_formato` e `formato_in_evidenza` (il formato proposto dal
 modello si vede subito), `testo_attributi` e `da_verificare`.
@@ -22,9 +23,6 @@ Selettori per i test: `elenco-revisione` (contenitore, figli in ordine), `elemen
 `attributi-da-verificare` (sezione), `prodotto-da-verificare` e `prodotto-da-verificare-<id>`.
 """
 
-import uuid
-from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
 from decimal import Decimal
 
 from nicegui import ui
@@ -42,6 +40,7 @@ from spesometro_db.revisione import (
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
+from spesometro_web.revisione.dialoghi import ContestoRevisione, pulsante_cambia_prodotto
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
 
@@ -86,16 +85,6 @@ def _testo_confidenza(confidenza: Decimal | None) -> str:
     )
 
 
-@dataclass(frozen=True)
-class ContestoRevisione:
-    """Ciò che serve alle azioni su un elemento: database, utente della sessione e `aggiorna`,
-    che rilegge e ridisegna l'elenco dopo una scrittura."""
-
-    session_factory: FabbricaSessioni
-    user_id: uuid.UUID
-    aggiorna: Callable[[], Awaitable[None]]
-
-
 async def _conferma(elemento: ElementoInRevisione, contesto: ContestoRevisione) -> None:
     """Conferma l'elemento e ridisegna l'elenco. Se nel frattempo non era più `auto` (o non è
     dell'utente) non si scrive nulla: l'elenco riletto lo mostra com'è."""
@@ -115,9 +104,10 @@ def _pulsante_conferma(elemento: ElementoInRevisione, contesto: ContestoRevision
 
 
 def _azioni_abbinamento(elemento: AbbinamentoInRevisione, contesto: ContestoRevisione) -> None:
-    """I pulsanti di un abbinamento (ticket 14 e 17 aggiungono cambia prodotto e rifiuta)."""
+    """I pulsanti di un abbinamento: conferma e cambia prodotto (ticket 17 aggiunge rifiuta)."""
     with ui.row():
         _pulsante_conferma(elemento, contesto)
+        pulsante_cambia_prodotto(elemento, contesto)
 
 
 def _azioni_prodotto(elemento: ProdottoInRevisione, contesto: ContestoRevisione) -> None:

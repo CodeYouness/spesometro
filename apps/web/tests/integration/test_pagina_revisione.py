@@ -1,4 +1,5 @@
-"""Pagina della coda di revisione (ticket 13): utente di test di NiceGUI, Postgres usa e getta.
+"""Pagina della coda di revisione (ticket 13; azioni dei ticket 14–17): utente di test di
+NiceGUI, Postgres usa e getta.
 
 Il catalogo si prepara inserendo prodotti, gruppi e alias `auto` come li scrive il matching,
 per l'utente del login finto (`UID`). Dati sintetici. Si guarda ciò che vede l'utente.
@@ -8,6 +9,7 @@ import uuid
 from decimal import Decimal
 from typing import Any
 
+from nicegui import ui
 from nicegui.testing import User
 from spesometro_db.models import Product, ProductAlias, ProductGroup
 from sqlalchemy import insert, select
@@ -159,3 +161,68 @@ async def test_un_prodotto_confermato_resta_da_verificare_negli_attributi(
     await user.should_see(marker=f"da-verificare-{latte}")
     await user.should_not_see(marker="non-rivisto")
     await user.should_see("Formato: 1,5 L")
+
+
+# Cambia prodotto (ticket 14).
+
+
+def _dialogo(user: User, marker: str) -> ui.dialog:
+    (dialogo,) = user.find(marker=marker).elements
+    assert isinstance(dialogo, ui.dialog)
+    return dialogo
+
+
+async def _prodotto_dell_alias(fabbrica: Fabbrica, alias: uuid.UUID) -> tuple[str, uuid.UUID]:
+    async with fabbrica() as session:
+        riga = (
+            await session.execute(
+                select(ProductAlias.stato, ProductAlias.product_id).where(ProductAlias.id == alias)
+            )
+        ).one()
+    return riga.stato, riga.product_id
+
+
+async def test_cercare_scegliere_e_confermare_un_altro_prodotto_toglie_l_abbinamento(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    sbagliato = await _prodotto(fabbrica, stato="rivisto")
+    giusto = await _prodotto(fabbrica, nome="Latte intero", stato="rivisto")
+    biscotti = await _prodotto(fabbrica, nome="Biscotti", stato="rivisto")
+    alias = await _alias(fabbrica, sbagliato)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-prodotto-{alias}").click()
+    # Aperto, il dialogo mostra il catalogo, senza il prodotto dell'abbinamento.
+    await user.should_see(marker=f"scegli-prodotto-{biscotti}")
+    assert _dialogo(user, f"dialogo-cambia-prodotto-{alias}").value is True
+    await user.should_not_see(marker=f"scegli-prodotto-{sbagliato}")
+    user.find(marker=f"cerca-prodotto-{alias}").type("intero")
+    user.find(marker=f"cerca-{alias}").click()
+    await user.should_not_see(marker=f"scegli-prodotto-{biscotti}")
+    user.find(marker=f"scegli-prodotto-{giusto}").click()
+    await user.should_see("Scelto: Latte intero")
+    user.find(marker=f"conferma-cambio-{alias}").click()
+
+    await user.should_not_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("rifiutato", sbagliato)
+
+
+async def test_chiudere_il_dialogo_del_cambio_prodotto_non_cambia_nulla(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    sbagliato = await _prodotto(fabbrica, stato="rivisto")
+    giusto = await _prodotto(fabbrica, nome="Latte intero", stato="rivisto")
+    alias = await _alias(fabbrica, sbagliato)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-prodotto-{alias}").click()
+    # Aperto, il dialogo mostra il catalogo (ricerca vuota): si sceglie senza confermare.
+    await user.should_see(marker=f"scegli-prodotto-{giusto}")
+    user.find(marker=f"scegli-prodotto-{giusto}").click()
+    # Mousedown fuori (Quasar 2.35): il dialogo si chiude senza conferma.
+    _dialogo(user, f"dialogo-cambia-prodotto-{alias}").value = False
+
+    await user.should_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("auto", sbagliato)

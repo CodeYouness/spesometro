@@ -1,31 +1,41 @@
-"""Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13).
+"""Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13); cambia
+prodotto (ticket 14).
 
 Postgres usa e getta; il catalogo si prepara inserendo direttamente prodotti, gruppi e alias
 come li scrive il matching (`stato` `auto`). Dati sintetici.
 """
 
+import itertools
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from spesometro_core.decisione_matching import Passo
+from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
+from spesometro_db.matching import abbina_scontrino
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
     ProdottoInRevisione,
+    cambia_prodotto,
+    cerca_prodotti,
     conferma_abbinamento,
     conferma_prodotto,
     conta_elementi_in_revisione,
     elementi_in_revisione,
     prodotti_da_verificare,
 )
-from sqlalchemy import insert, select, text
+from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 type Fabbrica = async_sessionmaker[AsyncSession]
+
+# Un orario diverso per ogni scontrino: la chiave naturale del `Receipt` è unica.
+_MINUTI = itertools.count()
 
 
 @pytest.fixture
@@ -333,3 +343,193 @@ async def test_i_prodotti_confermati_con_attributi_non_verificati_restano_da_ver
     assert verificato not in [p.id for p in da_verificare]
     # Non sono elementi in revisione: il conteggio della home non li conta.
     assert await _conta(fabbrica, io) == 1
+
+
+# Cambia prodotto (ticket 14).
+
+
+async def _riga_di(
+    fabbrica: Fabbrica,
+    user_id: uuid.UUID,
+    *,
+    testo: str = "LATTE UHT 1L",
+    catena: str = "lidl",
+    product_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Una riga in uno scontrino suo, abbinata a `product_id` (o da abbinare)."""
+    receipt_id = uuid.uuid4()
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            insert(Receipt).values(
+                id=receipt_id,
+                user_id=user_id,
+                catena=catena,
+                data_ora=datetime(2026, 11, 2, 9) + timedelta(minutes=next(_MINUTI)),
+                totale=Decimal("1.50"),
+            )
+        )
+        return await session.scalar(
+            insert(ReceiptLine)
+            .values(
+                user_id=user_id,
+                receipt_id=receipt_id,
+                testo_grezzo=testo,
+                quantita=Decimal("1"),
+                prezzo=Decimal("1.50"),
+                product_id=product_id,
+                fonte="scontrino",
+                fonte_id=receipt_id,
+            )
+            .returning(ReceiptLine.id)
+        )
+
+
+async def _prodotto_della_riga(fabbrica: Fabbrica, riga: uuid.UUID) -> Any:
+    async with fabbrica() as session:
+        return (
+            await session.execute(
+                select(
+                    ReceiptLine.product_id,
+                    ReceiptLine.non_prodotto,
+                    ReceiptLine.stato,
+                    ReceiptLine.fonte,
+                ).where(ReceiptLine.id == riga)
+            )
+        ).one()
+
+
+async def _alias_validi(fabbrica: Fabbrica, user_id: uuid.UUID, testo: str) -> list[Any]:
+    """Gli alias non rifiutati dell'utente per il testo (catena Lidl)."""
+    async with fabbrica() as session:
+        return list(
+            (
+                await session.execute(
+                    select(ProductAlias).where(
+                        ProductAlias.user_id == user_id,
+                        ProductAlias.catena == "lidl",
+                        ProductAlias.testo_grezzo == testo,
+                        ProductAlias.stato != "rifiutato",
+                    )
+                )
+            ).scalars()
+        )
+
+
+async def test_cambiare_prodotto_rifiuta_l_alias_e_sposta_le_righe_di_quella_catena(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    sbagliato = await _prodotto(fabbrica, io, gruppo, nome="Latte UHT")
+    giusto = await _prodotto(fabbrica, io, gruppo, nome="Latte intero", stato="rivisto")
+    alias = await _alias(fabbrica, io, sbagliato, testo="LATTE UHT 1L")
+    righe = [await _riga_di(fabbrica, io, product_id=sbagliato) for _ in range(2)]
+    eurospin = await _riga_di(fabbrica, io, catena="eurospin", product_id=sbagliato)
+
+    async with fabbrica() as session, session.begin():
+        assert await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=giusto) is True
+
+    assert (await _stato_alias(fabbrica, alias))[0] == "rifiutato"
+    (nuovo,) = await _alias_validi(fabbrica, io, "LATTE UHT 1L")
+    assert (nuovo.product_id, nuovo.stato, nuovo.fonte) == (giusto, "rivisto", "umano")
+    assert nuovo.testo_normalizzato == "latte uht 1l"
+    for riga in righe:
+        letta = await _prodotto_della_riga(fabbrica, riga)
+        # Le righe passano al prodotto giusto e restano con la loro provenienza.
+        assert (letta.product_id, letta.stato, letta.fonte) == (giusto, "auto", "scontrino")
+    assert (await _prodotto_della_riga(fabbrica, eurospin)).product_id == sbagliato
+    assert alias not in [e.id for e in await _elenco(fabbrica, io)]
+
+
+async def test_dopo_il_cambio_una_riga_futura_uguale_va_al_prodotto_scelto_con_confidenza_1(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    sbagliato = await _prodotto(fabbrica, io, gruppo, nome="Latte UHT")
+    giusto = await _prodotto(fabbrica, io, gruppo, nome="Latte intero")
+    alias = await _alias(fabbrica, io, sbagliato, testo="LATTE UHT 1L")
+    async with fabbrica() as session, session.begin():
+        await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=giusto)
+    futura = await _riga_di(fabbrica, io)
+    async with fabbrica() as session:
+        receipt_id = await session.scalar(
+            select(ReceiptLine.receipt_id).where(ReceiptLine.id == futura)
+        )
+
+    provider = ProviderFinto([])
+    esito = await abbina_scontrino(fabbrica, provider, user_id=io, receipt_id=receipt_id)
+
+    assert esito is not None
+    (riga,) = esito.righe
+    assert provider.chiamate == []
+    assert (riga.passo, riga.product_id, riga.confidenza) == (Passo.ALIAS, giusto, Decimal(1))
+
+
+async def _cerca(fabbrica: Fabbrica, user_id: uuid.UUID, testo: str) -> list[str]:
+    async with fabbrica() as session:
+        return [p.nome for p in await cerca_prodotti(session, user_id=user_id, testo=testo)]
+
+
+async def test_la_ricerca_nel_catalogo_trova_per_nome_anche_a_trigrammi_solo_i_prodotti_dell_utente(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    await _prodotto(fabbrica, io, gruppo, nome="Latte intero UHT", marca="Granarolo")
+    await _prodotto(fabbrica, io, gruppo, nome="Latte parzialmente scremato")
+    await _prodotto(fabbrica, io, gruppo, nome="Biscotti frollini")
+    await _prodotto(fabbrica, altro, await _gruppo(fabbrica, altro), nome="Latte di capra")
+
+    assert await _cerca(fabbrica, io, "latte") == [
+        "Latte intero UHT",
+        "Latte parzialmente scremato",
+    ]
+    # A trigrammi: un errore di battitura trova lo stesso il prodotto.
+    assert await _cerca(fabbrica, io, "frolini") == ["Biscotti frollini"]
+    assert await _cerca(fabbrica, io, "capra") == []
+    # Testo vuoto (input svuotato): tutto il catalogo dell'utente, per nome.
+    assert await _cerca(fabbrica, io, "") == [
+        "Biscotti frollini",
+        "Latte intero UHT",
+        "Latte parzialmente scremato",
+    ]
+    (trovato,) = await _trovati(fabbrica, io, "intero")
+    assert (trovato.marca, trovato.nome_gruppo) == ("Granarolo", "latte")
+
+
+async def _trovati(fabbrica: Fabbrica, user_id: uuid.UUID, testo: str) -> list[Any]:
+    async with fabbrica() as session:
+        return list(await cerca_prodotti(session, user_id=user_id, testo=testo))
+
+
+async def test_cambiare_verso_un_prodotto_non_dell_utente_o_su_un_alias_altrui_non_scrive_nulla(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    mio = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io))
+    alias = await _alias(fabbrica, io, mio)
+    riga = await _riga_di(fabbrica, io, product_id=mio)
+    suo = await _prodotto(fabbrica, altro, await _gruppo(fabbrica, altro), nome="Suo")
+    suo_alias = await _alias(fabbrica, altro, suo)
+    confermato = await _alias(fabbrica, io, mio, testo="CONFERMATO", stato="rivisto")
+    altro_mio = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io), nome="Altro")
+
+    async with fabbrica() as session, session.begin():
+        assert await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=suo) is False
+        assert (
+            await cambia_prodotto(session, user_id=io, alias_id=suo_alias, product_id=mio) is False
+        )
+        assert await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=mio) is False
+        assert (
+            await cambia_prodotto(session, user_id=io, alias_id=confermato, product_id=altro_mio)
+            is False
+        )
+
+    assert (await _stato_alias(fabbrica, alias))[0] == "auto"
+    assert (await _stato_alias(fabbrica, suo_alias))[0] == "auto"
+    assert (await _stato_alias(fabbrica, confermato))[0] == "rivisto"
+    assert (await _prodotto_della_riga(fabbrica, riga)).product_id == mio
+    async with fabbrica() as session:
+        conta = select(func.count()).where(ProductAlias.user_id.in_([io, altro]))
+        assert await session.scalar(conta) == 3

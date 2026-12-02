@@ -22,11 +22,11 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import StatoProvenienza
-from sqlalchemy import ColumnElement, func, select, update
+from spesometro_core import Fonte, StatoProvenienza
+from sqlalchemy import ColumnElement, Float, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_db.models import Product, ProductAlias, ProductGroup
+from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,3 +216,122 @@ async def conferma_prodotto(
         .returning(Product.id)
     )
     return confermato is not None
+
+
+async def _prodotto_dell_utente(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
+) -> bool:
+    trovato = await session.scalar(
+        select(Product.id).where(Product.id == product_id, Product.user_id == user_id)
+    )
+    return trovato is not None
+
+
+def _righe_del_testo(user_id: uuid.UUID, *, catena: str, testo_grezzo: str) -> ColumnElement[bool]:
+    """Le righe dell'utente con quel testo grezzo negli scontrini di quella catena."""
+    scontrini_della_catena = select(Receipt.id).where(
+        Receipt.user_id == user_id, Receipt.catena == catena
+    )
+    return (
+        (ReceiptLine.user_id == user_id)
+        & (ReceiptLine.testo_grezzo == testo_grezzo)
+        & ReceiptLine.receipt_id.in_(scontrini_della_catena)
+    )
+
+
+async def cambia_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, alias_id: uuid.UUID, product_id: uuid.UUID
+) -> bool:
+    """Corregge l'abbinamento `alias_id` verso il prodotto `product_id` scelto dall'utente.
+
+    Il vecchio alias diventa `rifiutato`, ne nasce uno `rivisto` (`fonte` `umano`) con la stessa
+    catena e lo stesso testo verso il prodotto scelto, e le righe dell'utente con quel testo e
+    quella catena passano al prodotto scelto, con la loro provenienza. Prima il rifiuto, poi
+    l'alias nuovo: una sola riga non rifiutata per utente, catena e testo (ADR 0014 punto 11).
+    Da qui il passo alias abbina le righe future uguali al prodotto scelto con confidenza 1.
+
+    `False` (nulla scritto) se l'alias non è dell'utente o non è più `auto`, se il prodotto
+    scelto non è suo, o se è lo stesso dell'abbinamento.
+    """
+    vecchio = (
+        await session.execute(
+            select(
+                ProductAlias.catena,
+                ProductAlias.testo_grezzo,
+                ProductAlias.testo_normalizzato,
+                ProductAlias.product_id,
+            )
+            .where(ProductAlias.id == alias_id, _alias_in_revisione(user_id))
+            .with_for_update()
+        )
+    ).one_or_none()
+    if vecchio is None or vecchio.product_id == product_id:
+        return False
+    if not await _prodotto_dell_utente(session, user_id=user_id, product_id=product_id):
+        return False
+    await session.execute(
+        update(ProductAlias)
+        .where(ProductAlias.id == alias_id)
+        .values(stato=StatoProvenienza.RIFIUTATO.value)
+    )
+    await session.execute(
+        insert(ProductAlias).values(
+            user_id=user_id,
+            catena=vecchio.catena,
+            testo_grezzo=vecchio.testo_grezzo,
+            testo_normalizzato=vecchio.testo_normalizzato,
+            product_id=product_id,
+            fonte=Fonte.UMANO.value,
+            stato=StatoProvenienza.RIVISTO.value,
+        )
+    )
+    await session.execute(
+        update(ReceiptLine)
+        .where(
+            _righe_del_testo(user_id, catena=vecchio.catena, testo_grezzo=vecchio.testo_grezzo),
+            ReceiptLine.non_prodotto.is_(False),
+        )
+        .values(product_id=product_id)
+    )
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class ProdottoTrovato:
+    """Un prodotto del catalogo dell'utente trovato dalla ricerca della revisione."""
+
+    id: uuid.UUID
+    nome: str
+    marca: str | None
+    nome_gruppo: str | None
+
+
+# Somiglianza minima (`word_similarity` di `pg_trgm`) perché un nome con un errore di battitura
+# sia trovato; sotto, solo i nomi che contengono il testo cercato.
+SOGLIA_RICERCA = 0.5
+LIMITE_RICERCA = 20
+
+
+async def cerca_prodotti(
+    session: AsyncSession, *, user_id: uuid.UUID, testo: str, limite: int = LIMITE_RICERCA
+) -> Sequence[ProdottoTrovato]:
+    """I prodotti dell'utente il cui nome contiene `testo` o gli somiglia a trigrammi, i più
+    simili prima (poi per nome). Testo vuoto (input svuotato, `''`): tutto il catalogo, per nome.
+    Mai prodotti di altri utenti."""
+    cercato = testo.strip()
+    # `pg_trgm` sta nello schema `extensions` (ADR 0014, punto 19).
+    somiglianza = func.extensions.word_similarity(cercato, Product.nome, type_=Float)
+    query = (
+        select(Product.id, Product.nome, Product.marca, ProductGroup.nome.label("nome_gruppo"))
+        .outerjoin(
+            ProductGroup,
+            (ProductGroup.id == Product.group_id) & (ProductGroup.user_id == user_id),
+        )
+        .where(Product.user_id == user_id)
+    )
+    if cercato:
+        query = query.where(
+            Product.nome.icontains(cercato, autoescape=True) | (somiglianza >= SOGLIA_RICERCA)
+        ).order_by(somiglianza.desc())
+    righe = await session.execute(query.order_by(Product.nome, Product.id).limit(limite))
+    return [ProdottoTrovato(r.id, r.nome, r.marca, r.nome_gruppo) for r in righe]
