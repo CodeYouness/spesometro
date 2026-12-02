@@ -116,3 +116,127 @@ def valori_alias(
         "stato": StatoProvenienza.AUTO.value,
         "confidenza": _confidenza(confidenza),
     }
+
+
+@dataclass(frozen=True, slots=True)
+class RigaDaAbbinare:
+    """Una `ReceiptLine` da abbinare: `product_id` vuoto e `non_prodotto` falso (GLOSSARY)."""
+
+    id: uuid.UUID
+    testo_grezzo: str
+    quantita: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class ScontrinoDaAbbinare:
+    receipt_id: uuid.UUID
+    catena: Catena
+    righe: tuple[RigaDaAbbinare, ...]
+    """In ordine di testo grezzo (poi di id): lo stesso scontrino dà sempre lo stesso ordine."""
+
+
+def _da_abbinare() -> Any:
+    return ReceiptLine.product_id.is_(None) & ReceiptLine.non_prodotto.is_(False)
+
+
+async def scontrino_da_abbinare(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> ScontrinoDaAbbinare | None:
+    """Catena e righe ancora da abbinare del `Receipt` dell'utente; `None` se il `Receipt` non è
+    suo (o non esiste)."""
+    catena = await session.scalar(
+        select(Receipt.catena).where(Receipt.id == receipt_id, Receipt.user_id == user_id)
+    )
+    if catena is None:
+        return None
+    righe = (
+        await session.execute(
+            select(ReceiptLine.id, ReceiptLine.testo_grezzo, ReceiptLine.quantita).where(
+                ReceiptLine.user_id == user_id,
+                ReceiptLine.receipt_id == receipt_id,
+                _da_abbinare(),
+            )
+        )
+    ).all()
+    # Ordinate in Python: l'ordine non dipende dalla collation del database.
+    ordinate = sorted(
+        (RigaDaAbbinare(r.id, r.testo_grezzo, r.quantita) for r in righe),
+        key=lambda r: (r.testo_grezzo, str(r.id)),
+    )
+    return ScontrinoDaAbbinare(receipt_id, Catena(catena), tuple(ordinate))
+
+
+async def blocca_righe_da_abbinare(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """Blocca il `Receipt` dell'utente (`FOR UPDATE`) fino al commit e restituisce le righe
+    ancora da abbinare. Due esecuzioni dello stesso matching scrivono una dopo l'altra: la
+    seconda trova le righe già abbinate e non le tocca. Nessuna riga se il `Receipt` non è
+    dell'utente."""
+    bloccato = await session.scalar(
+        select(Receipt.id)
+        .where(Receipt.id == receipt_id, Receipt.user_id == user_id)
+        .with_for_update()
+    )
+    if bloccato is None:
+        return set()
+    righe = await session.scalars(
+        select(ReceiptLine.id).where(
+            ReceiptLine.user_id == user_id, ReceiptLine.receipt_id == receipt_id, _da_abbinare()
+        )
+    )
+    return set(righe)
+
+
+async def segna_non_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, righe: Collection[uuid.UUID]
+) -> None:
+    """`non_prodotto` vero sulle righe, se sono ancora da abbinare."""
+    if not righe:
+        return
+    await session.execute(
+        update(ReceiptLine)
+        .where(ReceiptLine.user_id == user_id, ReceiptLine.id.in_(list(righe)), _da_abbinare())
+        .values(non_prodotto=True)
+    )
+
+
+async def crea_gruppo(session: AsyncSession, valori: dict[str, Any]) -> uuid.UUID:
+    """Un `ProductGroup` nuovo dai valori di `valori_gruppo`; restituisce il suo id."""
+    return await session.scalar(insert(ProductGroup).values(**valori).returning(ProductGroup.id))
+
+
+async def crea_prodotto(session: AsyncSession, valori: dict[str, Any]) -> uuid.UUID:
+    """Un `Product` nuovo dai valori di `valori_prodotto`; restituisce il suo id."""
+    return await session.scalar(insert(Product).values(**valori).returning(Product.id))
+
+
+async def crea_alias(session: AsyncSession, valori: dict[str, Any]) -> None:
+    """Il `ProductAlias` dai valori di `valori_alias`.
+
+    Se l'utente ha già un alias non rifiutato per la stessa catena e lo stesso testo grezzo
+    (indice unico, ADR 0014 punto 11) non scrive nulla: quell'alias resta com'è.
+    """
+    await session.execute(
+        insert_pg(ProductAlias)
+        .values(**valori)
+        .on_conflict_do_nothing(
+            index_elements=[ProductAlias.user_id, ProductAlias.catena, ProductAlias.testo_grezzo],
+            index_where=text(f"stato <> '{StatoProvenienza.RIFIUTATO.value}'"),
+        )
+    )
+
+
+async def abbina_righe(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    righe: Collection[uuid.UUID],
+    product_id: uuid.UUID,
+) -> None:
+    """`product_id` sulle righe ancora da abbinare; la loro provenienza non cambia."""
+    await session.execute(
+        update(ReceiptLine)
+        .where(ReceiptLine.user_id == user_id, ReceiptLine.id.in_(list(righe)), _da_abbinare())
+        .values(product_id=product_id)
+    )
