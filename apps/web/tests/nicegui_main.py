@@ -7,8 +7,8 @@ L'orologio è fisso: i test che lo spostano scrivono in sessione.
 Database e Storage: i test `integration` (`tests/integration/conftest.py`) mettono in
 `app.state.dipendenze_di_test` la session factory del Postgres usa e getta e uno Storage finto.
 Senza, un engine su un URL finto che non si connette mai (l'engine è pigro), uno Storage finto
-vuoto e una lettura delle bozze aperte finta e vuota (la home non tocca il database): i test
-del login girano senza Docker.
+vuoto e letture finte e vuote delle bozze aperte e del matching (la home non tocca il
+database): i test del login girano senza Docker.
 """
 
 import uuid
@@ -25,6 +25,7 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
+from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.storage import StorageFinto
 
@@ -55,6 +56,10 @@ async def nessuna_bozza(user_id: uuid.UUID) -> list[BozzaAperta]:
     return []
 
 
+async def nessun_matching(user_id: uuid.UUID) -> StatoMatchingHome:
+    return StatoMatchingHome(elementi_in_revisione=0)
+
+
 dipendenze = getattr(app.state, "dipendenze_di_test", None)
 if dipendenze is None:
     session_factory = create_session_factory(create_engine(DATABASE_URL_FINTO, pool_size=1))
@@ -64,9 +69,14 @@ if dipendenze is None:
     bozze_aperte: LetturaBozzeAperte | None = getattr(
         app.state, "bozze_aperte_di_test", nessuna_bozza
     )
+    # Lo stesso per i contatori del matching.
+    matching_home: LetturaMatchingHome | None = getattr(
+        app.state, "matching_home_di_test", nessun_matching
+    )
 else:
     session_factory, storage = dipendenze
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
+    matching_home = None
 
 mount_ui(
     fastapi_app,
@@ -78,6 +88,7 @@ mount_ui(
     # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
     caricamento_acceso=getattr(app.state, "caricamento_acceso_di_test", True),
     bozze_aperte=bozze_aperte,
+    matching_home=matching_home,
 )
 
 
