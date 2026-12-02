@@ -12,8 +12,7 @@ from spesometro_db.models import Job, Receipt
 from sqlalchemy import ColumnElement, and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
-from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, EsitoBozza
+from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE, EsitoBozza
 
 
 @dataclass(frozen=True, slots=True)

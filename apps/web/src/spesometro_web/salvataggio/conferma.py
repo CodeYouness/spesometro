@@ -27,10 +27,10 @@ from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
 from spesometro_web.salvataggio.esecuzione import (
     CHIAVE_ESITO,
     CHIAVE_RECEIPT_ID,
+    TIPO_ESTRAZIONE,
     ChiaveNaturale,
     EsitoBozza,
     chiave_naturale,

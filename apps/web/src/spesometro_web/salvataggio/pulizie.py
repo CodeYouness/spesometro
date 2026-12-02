@@ -23,8 +23,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Job
 from sqlalchemy import func, select, update
 
-from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
-from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, EsitoBozza
+from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE, EsitoBozza
 from spesometro_web.storage import ErroreStorage, Storage
 
 log = logging.getLogger(__name__)

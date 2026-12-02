@@ -12,7 +12,7 @@ import hashlib
 import uuid
 from dataclasses import dataclass
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from spesometro_core.riduzione_immagine import formato_ammesso
 from spesometro_db import accoda
@@ -20,13 +20,10 @@ from spesometro_db.models import Job, Receipt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE
+from spesometro_web.salvataggio.letture import ScontrinoSalvato, condizione_bozza_aperta
 from spesometro_web.storage import Storage
 
-if TYPE_CHECKING:
-    # Solo per i tipi: `letture` importa questo modulo (`TIPO_ESTRAZIONE`).
-    from spesometro_web.salvataggio.letture import ScontrinoSalvato
-
-TIPO_ESTRAZIONE = "estrazione_scontrino"
 CHIAVE_IMPRONTA = "impronta"  # nel payload del `Job`
 CONTENT_TYPE_IGNOTO = "application/octet-stream"
 # SPEC §8: max 5 MB per foto scontrino, lo stesso limite del bucket `receipts`.
@@ -68,7 +65,7 @@ def impronta(contenuto: bytes) -> str:
 class GiaSalvato:
     """Lo scontrino di questo file è già salvato: il caricamento è respinto con data e totale."""
 
-    salvato: "ScontrinoSalvato"
+    salvato: ScontrinoSalvato
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,7 +78,7 @@ class BozzaGiaAperta:
 type Doppione = GiaSalvato | BozzaGiaAperta
 
 
-def doppione(salvato: "ScontrinoSalvato | None", bozza_aperta: uuid.UUID | None) -> Doppione | None:
+def doppione(salvato: ScontrinoSalvato | None, bozza_aperta: uuid.UUID | None) -> Doppione | None:
     """Che fare di un file, presi i risultati delle ricerche per impronta; `None`: procedi.
 
     `salvato` è il `Receipt` dell'utente con quell'impronta, `bozza_aperta` il `Job` della sua
@@ -103,9 +100,6 @@ async def cerca_doppione(
     in `letture`); `Job` falliti e bozze chiuse non contano. Nessun indice sull'impronta nel
     payload: con due utenti non serve (spec).
     """
-    # Import qui: `letture` importa questo modulo (`TIPO_ESTRAZIONE`).
-    from spesometro_web.salvataggio.letture import ScontrinoSalvato, condizione_bozza_aperta
-
     cercata = impronta(contenuto)
     async with session_factory() as session:
         riga = (

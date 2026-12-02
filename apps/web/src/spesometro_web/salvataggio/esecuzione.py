@@ -50,6 +50,9 @@ log = logging.getLogger(__name__)
 CHIAVE_ESITO = "esito"
 CHIAVE_RECEIPT_ID = "receipt_id"
 
+# Il tipo di `Job` di questo modulo: chi accoda, chi esegue e chi legge usano questo nome.
+TIPO_ESTRAZIONE = "estrazione_scontrino"
+
 
 class EsitoBozza(StrEnum):
     """Esito della bozza nel `risultato` di un `Job` `done` (lo `stato` resta a quattro valori)."""

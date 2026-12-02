@@ -12,8 +12,7 @@ from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio import pagina_caricamento, pagina_job
-from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE
-from spesometro_web.salvataggio.esecuzione import esegui_estrazione
+from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Worker
 from spesometro_web.storage import Storage
