@@ -5,6 +5,7 @@ import json
 from typing import Any
 
 import pytest
+from spesometro_core.matching_modello import json_schema_risposta_matching
 from spesometro_core.provider.base import MotivoArresto, Turno
 from spesometro_core.provider.listino import costo_usd
 from spesometro_core.provider.mistral_provider import (
@@ -82,6 +83,23 @@ async def test_immagini_come_data_url_in_ordine_e_prompt(httpx2_mock) -> None:
     ]
     assert all(u.startswith(prefisso) for u in urls)
     assert [base64.b64decode(u.removeprefix(prefisso)) for u in urls] == [JPEG_A, JPEG_B]
+
+
+async def test_senza_immagini_manda_solo_il_prompt(httpx2_mock) -> None:
+    # Il modello di testo del matching chiama il `Provider` con `immagini=[]`.
+    httpx2_mock.add_response(json=_completamento('{"righe": []}'))
+
+    risposta = await ProviderMistral("chiave-finta").genera(
+        [], "prompt di prova", json_schema_risposta_matching()
+    )
+
+    corpo = _corpo(httpx2_mock)
+    (messaggio,) = corpo["messages"]
+    assert messaggio == {"role": "user", "content": [{"type": "text", "text": "prompt di prova"}]}
+    assert corpo["response_format"]["json_schema"]["strict"] is True
+    assert corpo["response_format"]["json_schema"]["schema"]["additionalProperties"] is False
+    assert risposta.testo_json == '{"righe": []}'
+    assert risposta.motivo_arresto is MotivoArresto.COMPLETA
 
 
 async def test_i_turni_precedenti_seguono_la_richiesta_iniziale(httpx2_mock) -> None:
