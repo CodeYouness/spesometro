@@ -13,13 +13,39 @@ import json
 import os
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
-from spesometro_core.estrazione_pagina_volantino import MotivoScarto, estrai_pagina_volantino
+from spesometro_core.estrazione_pagina_volantino import (
+    MotivoScarto,
+    estrai_pagina_volantino,
+)
 from spesometro_core.provider.anthropic_provider import MODELLO_ANTHROPIC, ProviderAnthropic
 from spesometro_core.provider.base import MotivoArresto
 
 SINTETICI = Path(__file__).parent / "sintetici"
+
+
+def _solo_il_prompt(richiesta: Any) -> Any:
+    """Del corpo si tiene il testo del prompt (niente immagine) e lo si confronta in replay:
+    se il prompt cambia, la cassetta non risponde più e va registrata di nuovo. Vale solo per
+    questo modulo; il matcher degli scontrini resta per metodo e URL."""
+    try:
+        contenuto = json.loads(richiesta.body)["messages"][0]["content"]
+    except ValueError:
+        return richiesta  # già ridotta al prompt: vcrpy applica il filtro più di una volta
+    testi = [b["text"] for b in contenuto if b.get("type") == "text"]
+    richiesta.body = "\n".join(testi).encode()
+    return richiesta
+
+
+@pytest.fixture(scope="module")
+def vcr_config(vcr_config: dict[str, Any]) -> dict[str, Any]:
+    return {
+        **vcr_config,
+        "match_on": ["method", "uri", "body"],
+        "before_record_request": _solo_il_prompt,
+    }
 
 
 @pytest.mark.vcr
