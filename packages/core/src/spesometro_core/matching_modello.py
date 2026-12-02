@@ -12,15 +12,18 @@ import time
 from collections.abc import Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any
+from enum import StrEnum
+from typing import Annotated, Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
+from spesometro_core.errori_estrazione import Violazione, violazioni_di
 from spesometro_core.provider.base import Provider, RispostaProvider
 from spesometro_core.provider.listino import costo_usd
+from spesometro_core.redazione import Json
 
 VERSIONE_PROMPT_MATCHING = "matching-v1"
 RIGHE_PER_BLOCCO = 15
@@ -96,7 +99,31 @@ class ProdottoNuovo:
     confidenza: Decimal
 
 
-EsitoRiga = SceltaCandidato | ProdottoNuovo
+class MotivoRigaNonValida(StrEnum):
+    # Della singola riga: le altre righe del blocco proseguono.
+    SCHEMA_VIOLATO = "schema_violato"  # campi mancanti, tipi sbagliati, scelta non univoca
+    PRODOTTO_NON_CANDIDATO = "prodotto_non_candidato"
+    GRUPPO_NON_CANDIDATO = "gruppo_non_candidato"
+    CATEGORIA_FUORI_LISTA = "categoria_fuori_lista"
+    ATTRIBUTO_FUORI_INSIEME = "attributo_fuori_insieme"
+    UNITA_BASE_DIVERSA_DAL_GRUPPO = "unita_base_diversa_dal_gruppo"  # ADR 0014, punto 9
+    # Prodotto a peso non al kg, o dimensione letta dalla regex in un'altra unità.
+    UNITA_BASE_INCOERENTE = "unita_base_incoerente"
+    CONFIDENZA_FUORI_INTERVALLO = "confidenza_fuori_intervallo"
+    RIGA_MANCANTE = "riga_mancante"
+    RIGA_RIPETUTA = "riga_ripetuta"
+
+
+@dataclass(frozen=True)
+class RigaNonValida:
+    """Una riga che resta da abbinare. Nessun valore scritto dal modello: solo il motivo e, se
+    viene dalla validazione dello schema, percorsi e codici delle violazioni."""
+
+    motivo: MotivoRigaNonValida
+    violazioni: tuple[Violazione, ...] = ()
+
+
+EsitoRiga = SceltaCandidato | ProdottoNuovo | RigaNonValida
 
 
 @dataclass(frozen=True)
@@ -112,28 +139,48 @@ class _Schema(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+# Schema della risposta. Tutti i campi sono obbligatori (anche quelli che possono essere `null`):
+# lo chiede l'output strutturato in modalità strict. I limiti che i servizi non accettano restano
+# validati da Pydantic, riga per riga.
+
+
 class RispostaGruppoNuovo(_Schema):
-    nome: str
+    nome: Annotated[str, Field(min_length=1)]
     tipo_durata: TipoDurata
 
 
 class RispostaProdottoNuovo(_Schema):
-    nome: str
+    nome: Annotated[str, Field(min_length=1)]
     marca: str | None
     unita_di_vendita: UnitaDiVendita
-    dimensione: Decimal | None
+    dimensione: Annotated[Decimal, Field(gt=0)] | None
+    """In `unita_base`; solo se la riga non la porta e il prodotto non è a peso."""
     unita_base: UnitaBase
     categoria: Categoria
     attributi: list[Attributo]
     gruppo_id: str | None
+    """Id di un gruppo candidato, oppure `null` e `gruppo_nuovo`."""
     gruppo_nuovo: RispostaGruppoNuovo | None
+
+    @model_validator(mode="after")
+    def _un_solo_gruppo(self) -> Self:
+        if (self.gruppo_id is None) == (self.gruppo_nuovo is None):
+            raise ValueError("serve uno solo tra gruppo_id e gruppo_nuovo")
+        return self
 
 
 class RispostaRiga(_Schema):
     riga: int
     prodotto_id: str | None
+    """Id di un candidato della riga, oppure `null` e `prodotto_nuovo`."""
     prodotto_nuovo: RispostaProdottoNuovo | None
-    confidenza: Decimal
+    confidenza: Annotated[Decimal, Field(ge=0, le=1)]
+
+    @model_validator(mode="after")
+    def _una_sola_scelta(self) -> Self:
+        if (self.prodotto_id is None) == (self.prodotto_nuovo is None):
+            raise ValueError("serve uno solo tra prodotto_id e prodotto_nuovo")
+        return self
 
 
 class RispostaMatching(_Schema):
@@ -141,7 +188,18 @@ class RispostaMatching(_Schema):
 
 
 def json_schema_risposta_matching() -> dict[str, Any]:
+    """JSON Schema per lo structured output; ogni `Provider` lo adatta con `adatta_schema`."""
     return RispostaMatching.model_json_schema(mode="validation")
+
+
+_RIGA = TypeAdapter(RispostaRiga)
+
+# Dal percorso della prima violazione riconosciuta al motivo; le altre sono `SCHEMA_VIOLATO`.
+_MOTIVI_PER_CAMPO = (
+    ("prodotto_nuovo.categoria", MotivoRigaNonValida.CATEGORIA_FUORI_LISTA),
+    ("prodotto_nuovo.attributi", MotivoRigaNonValida.ATTRIBUTO_FUORI_INSIEME),
+    ("confidenza", MotivoRigaNonValida.CONFIDENZA_FUORI_INTERVALLO),
+)
 
 
 async def decidi_righe(
@@ -157,11 +215,7 @@ async def decidi_righe(
         risposta = await provider.genera([], blocco.prompt(), schema)
         modello = risposta.modello
         costo += _costo(risposta)
-        letta = RispostaMatching.model_validate_json(risposta.testo_json)
-        decisioni += [
-            blocco.decisione(riga, letta_riga)
-            for riga, letta_riga in zip(blocco.righe, letta.righe, strict=True)
-        ]
+        decisioni += blocco.leggi(risposta)
     return EsitoMatchingModello(
         decisioni=tuple(decisioni),
         modello=modello,
@@ -185,12 +239,50 @@ class _Blocco:
                     self.prodotti[id_breve] = candidato.id
                     self._id_prodotto[candidato.id] = id_breve
 
-    def decisione(self, riga: RigaDaDecidere, risposta: RispostaRiga) -> EsitoRiga:
-        if risposta.prodotto_id is not None:
-            return SceltaCandidato(self.prodotti[risposta.prodotto_id], risposta.confidenza)
-        nuovo = risposta.prodotto_nuovo
-        assert nuovo is not None
-        if nuovo.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE:
+    def leggi(self, risposta: RispostaProvider) -> list[EsitoRiga]:
+        """Una decisione o un motivo per ogni riga del blocco, nell'ordine del blocco."""
+        dati = json.loads(risposta.testo_json, parse_float=Decimal)
+        per_numero: dict[int, list[Json]] = {}
+        for elemento in dati["righe"]:
+            numero = _numero_riga(elemento)
+            if numero is not None:
+                per_numero.setdefault(numero, []).append(elemento)
+        esiti: list[EsitoRiga] = []
+        for numero, riga in enumerate(self.righe, start=1):
+            match per_numero.get(numero, []):
+                case []:
+                    esiti.append(RigaNonValida(MotivoRigaNonValida.RIGA_MANCANTE))
+                case [elemento]:
+                    esiti.append(self._valida(riga, numero, elemento))
+                case _:
+                    esiti.append(RigaNonValida(MotivoRigaNonValida.RIGA_RIPETUTA))
+        return esiti
+
+    def _valida(self, riga: RigaDaDecidere, numero: int, elemento: Json) -> EsitoRiga:
+        try:
+            letta = _RIGA.validate_python(elemento)
+        except ValidationError as errore:
+            # Niente `raise ... from`: la ValidationError porta i valori scritti dal modello.
+            violazioni = violazioni_di(errore)
+            return RigaNonValida(_motivo_di(violazioni), violazioni)
+        if letta.prodotto_id is not None:
+            prodotto = self.prodotti.get(letta.prodotto_id)
+            if prodotto is None or prodotto not in {c.id for c in riga.candidati}:
+                return RigaNonValida(MotivoRigaNonValida.PRODOTTO_NON_CANDIDATO)
+            return SceltaCandidato(prodotto, letta.confidenza)
+        assert letta.prodotto_nuovo is not None  # garantito da `_una_sola_scelta`
+        return self._prodotto_nuovo(riga, letta.prodotto_nuovo, letta.confidenza)
+
+    def _prodotto_nuovo(
+        self, riga: RigaDaDecidere, nuovo: RispostaProdottoNuovo, confidenza: Decimal
+    ) -> EsitoRiga:
+        a_peso = nuovo.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE
+        if (a_peso and nuovo.unita_base is not UnitaBase.KG) or (
+            riga.dimensione is not None and riga.dimensione.unita_base is not nuovo.unita_base
+        ):
+            return RigaNonValida(MotivoRigaNonValida.UNITA_BASE_INCOERENTE)
+        # La dimensione della regex vince; quella del modello vale solo se la riga non la porta.
+        if a_peso:
             dimensione, stimata = None, False
         elif riga.dimensione is not None:
             dimensione, stimata = riga.dimensione.quantita, False
@@ -198,9 +290,14 @@ class _Blocco:
             dimensione, stimata = nuovo.dimensione, nuovo.dimensione is not None
         gruppo: UUID | GruppoNuovo
         if nuovo.gruppo_id is not None:
-            gruppo = self.gruppi[nuovo.gruppo_id].id
+            scelto = self.gruppi.get(nuovo.gruppo_id)
+            if scelto is None:
+                return RigaNonValida(MotivoRigaNonValida.GRUPPO_NON_CANDIDATO)
+            if scelto.unita_base is not nuovo.unita_base:
+                return RigaNonValida(MotivoRigaNonValida.UNITA_BASE_DIVERSA_DAL_GRUPPO)
+            gruppo = scelto.id
         else:
-            assert nuovo.gruppo_nuovo is not None
+            assert nuovo.gruppo_nuovo is not None  # garantito da `_un_solo_gruppo`
             gruppo = _gruppo_nuovo(nuovo.gruppo_nuovo, nuovo.categoria)
         return ProdottoNuovo(
             nome=nuovo.nome,
@@ -212,7 +309,7 @@ class _Blocco:
             categoria=nuovo.categoria,
             attributi=frozenset(nuovo.attributi),
             gruppo=gruppo,
-            confidenza=risposta.confidenza,
+            confidenza=confidenza,
         )
 
     def prompt(self) -> str:
@@ -254,6 +351,22 @@ def _dimensione(dimensione: DimensioneBase | None) -> dict[str, str] | None:
     if dimensione is None:
         return None
     return {"quantita": str(dimensione.quantita), "unita_base": dimensione.unita_base}
+
+
+def _numero_riga(elemento: Json) -> int | None:
+    """Il numero di riga di un elemento della risposta, se si legge; altrimenti l'elemento non si
+    può attribuire a nessuna riga (e la riga risulterà mancante)."""
+    if not isinstance(elemento, dict):
+        return None
+    numero = elemento.get("riga")
+    return numero if isinstance(numero, int) and not isinstance(numero, bool) else None
+
+
+def _motivo_di(violazioni: tuple[Violazione, ...]) -> MotivoRigaNonValida:
+    for prefisso, motivo in _MOTIVI_PER_CAMPO:
+        if any(v.percorso.startswith(prefisso) for v in violazioni):
+            return motivo
+    return MotivoRigaNonValida.SCHEMA_VIOLATO
 
 
 def _gruppo_nuovo(risposta: RispostaGruppoNuovo, categoria: Categoria) -> GruppoNuovo:

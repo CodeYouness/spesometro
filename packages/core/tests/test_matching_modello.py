@@ -11,6 +11,7 @@ from datetime import date, time
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from spesometro_core.categorie import Categoria
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.matching_modello import (
@@ -19,8 +20,10 @@ from spesometro_core.matching_modello import (
     DimensioneBase,
     GruppoCandidato,
     GruppoNuovo,
+    MotivoRigaNonValida,
     ProdottoNuovo,
     RigaDaDecidere,
+    RigaNonValida,
     SceltaCandidato,
     decidi_righe,
 )
@@ -321,3 +324,121 @@ async def test_un_prodotto_a_peso_non_ha_dimensione() -> None:
     assert isinstance(decisione, ProdottoNuovo)
     assert decisione.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE
     assert (decisione.dimensione, decisione.dimensione_stimata) == (None, False)
+
+
+YOGURT = CandidatoProdotto(uuid.uuid4(), "Yogurt bianco", None, None, None)
+OK_1 = _riga_risposta(1, prodotto_id="p1")
+OK_3 = _riga_risposta(3, prodotto_nuovo=_prodotto_nuovo())
+NUOVO_NEL_GRUPPO_DEL_LATTE = {"gruppo_id": "g1", "gruppo_nuovo": None, "unita_base": "L"}
+
+# Per ogni caso: gli elementi della risposta per la riga 2 (zero, uno o due) e il motivo atteso.
+CASI_NON_VALIDI: dict[str, tuple[list[dict[str, Any]], MotivoRigaNonValida]] = {
+    "prodotto non tra i candidati": (
+        [_riga_risposta(2, prodotto_id="p9")],
+        MotivoRigaNonValida.PRODOTTO_NON_CANDIDATO,
+    ),
+    "candidato di un'altra riga del blocco": (
+        [_riga_risposta(2, prodotto_id="p1")],
+        MotivoRigaNonValida.PRODOTTO_NON_CANDIDATO,
+    ),
+    "gruppo non tra i candidati": (
+        [_riga_risposta(2, prodotto_nuovo=_prodotto_nuovo(gruppo_id="g9", gruppo_nuovo=None))],
+        MotivoRigaNonValida.GRUPPO_NON_CANDIDATO,
+    ),
+    "categoria fuori lista": (
+        [_riga_risposta(2, prodotto_nuovo=_prodotto_nuovo(categoria="gelati"))],
+        MotivoRigaNonValida.CATEGORIA_FUORI_LISTA,
+    ),
+    "attributo fuori insieme": (
+        [_riga_risposta(2, prodotto_nuovo=_prodotto_nuovo(attributi=["lattosio", "soia"]))],
+        MotivoRigaNonValida.ATTRIBUTO_FUORI_INSIEME,
+    ),
+    "unita_base diversa dal gruppo scelto": (
+        [
+            _riga_risposta(
+                2,
+                prodotto_nuovo=_prodotto_nuovo(
+                    **{**NUOVO_NEL_GRUPPO_DEL_LATTE, "unita_base": "kg"}
+                ),
+            )
+        ],
+        MotivoRigaNonValida.UNITA_BASE_DIVERSA_DAL_GRUPPO,
+    ),
+    "confidenza sopra 1": (
+        [_riga_risposta(2, prodotto_id="p2", confidenza=1.2)],
+        MotivoRigaNonValida.CONFIDENZA_FUORI_INTERVALLO,
+    ),
+    "confidenza sotto 0": (
+        [_riga_risposta(2, prodotto_id="p2", confidenza=-0.1)],
+        MotivoRigaNonValida.CONFIDENZA_FUORI_INTERVALLO,
+    ),
+    "riga mancante": ([], MotivoRigaNonValida.RIGA_MANCANTE),
+    "riga ripetuta": (
+        [_riga_risposta(2, prodotto_id="p2"), _riga_risposta(2, prodotto_id="p2")],
+        MotivoRigaNonValida.RIGA_RIPETUTA,
+    ),
+    "né candidato né prodotto nuovo": ([_riga_risposta(2)], MotivoRigaNonValida.SCHEMA_VIOLATO),
+    "candidato e prodotto nuovo insieme": (
+        [_riga_risposta(2, prodotto_id="p2", prodotto_nuovo=_prodotto_nuovo())],
+        MotivoRigaNonValida.SCHEMA_VIOLATO,
+    ),
+    "prodotto nuovo senza gruppo": (
+        [_riga_risposta(2, prodotto_nuovo=_prodotto_nuovo(gruppo_nuovo=None))],
+        MotivoRigaNonValida.SCHEMA_VIOLATO,
+    ),
+    "prodotto a peso non al kg": (
+        [
+            _riga_risposta(
+                2, prodotto_nuovo=_prodotto_nuovo(unita_di_vendita="peso_variabile", unita_base="L")
+            )
+        ],
+        MotivoRigaNonValida.UNITA_BASE_INCOERENTE,
+    ),
+}
+
+
+@pytest.mark.parametrize("caso", CASI_NON_VALIDI)
+async def test_una_riga_non_valida_non_fa_perdere_le_altre_del_blocco(caso: str) -> None:
+    elementi, motivo = CASI_NON_VALIDI[caso]
+    provider = ProviderFinto([risposta_finta({"righe": [OK_1, *elementi, OK_3]})])
+
+    esito = await decidi_righe(
+        provider,
+        [_riga("LATTE INT UHT", _candidato_latte()), _riga("YOGURT BIANCO", YOGURT), _riga("MOZZ")],
+        [GRUPPO_LATTE],
+    )
+
+    prima, seconda, terza = esito.decisioni
+    assert prima == SceltaCandidato(LATTE_INTERO, Decimal("0.9"))
+    assert isinstance(seconda, RigaNonValida)
+    assert seconda.motivo is motivo
+    assert isinstance(terza, ProdottoNuovo)
+
+
+async def test_la_dimensione_letta_in_un_altra_unita_rende_la_riga_non_valida() -> None:
+    riga = RigaDaDecidere(
+        testo_grezzo="ACQUA NAT 1,5L",
+        testo_normalizzato="acqua nat 1,5 l",
+        catena=Catena.LIDL,
+        dimensione=DimensioneBase(Decimal("1.5"), UnitaBase.L),
+    )
+    nuovo = _prodotto_nuovo(nome="Acqua naturale", unita_base="kg", categoria="acqua e bibite")
+    provider = ProviderFinto([risposta_finta({"righe": [_riga_risposta(1, prodotto_nuovo=nuovo)]})])
+
+    esito = await decidi_righe(provider, [riga], [])
+
+    assert esito.decisioni == (RigaNonValida(MotivoRigaNonValida.UNITA_BASE_INCOERENTE),)
+
+
+async def test_le_violazioni_di_una_riga_non_portano_i_valori_scritti_dal_modello() -> None:
+    nuovo = _prodotto_nuovo(categoria="categoria segreta inventata")
+    provider = ProviderFinto([risposta_finta({"righe": [_riga_risposta(1, prodotto_nuovo=nuovo)]})])
+
+    esito = await decidi_righe(provider, [_riga("MOZZ")], [])
+
+    [decisione] = esito.decisioni
+    assert isinstance(decisione, RigaNonValida)
+    assert [(v.percorso, v.codice) for v in decisione.violazioni] == [
+        ("prodotto_nuovo.categoria", "enum")
+    ]
+    assert "segreta" not in repr(decisione)
