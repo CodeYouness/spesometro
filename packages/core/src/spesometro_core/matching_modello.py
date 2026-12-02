@@ -19,6 +19,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
 from spesometro_core.categorie import CATEGORIE, Categoria
+from spesometro_core.decisione_matching import gruppo_ammissibile
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.errori_estrazione import Violazione, violazioni_di
 from spesometro_core.provider.base import MotivoArresto, Provider, RispostaProvider
@@ -333,7 +334,9 @@ class _Blocco:
             scelto = self.gruppi.get(nuovo.gruppo_id)
             if scelto is None:
                 return RigaNonValida(MotivoRigaNonValida.GRUPPO_NON_CANDIDATO)
-            if scelto.unita_base is not nuovo.unita_base:
+            if not gruppo_ammissibile(
+                unita_base_prodotto=nuovo.unita_base, unita_base_gruppo=scelto.unita_base
+            ):
                 return RigaNonValida(MotivoRigaNonValida.UNITA_BASE_DIVERSA_DAL_GRUPPO)
             gruppo = scelto.id
         else:
