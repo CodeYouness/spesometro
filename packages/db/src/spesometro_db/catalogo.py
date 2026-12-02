@@ -13,10 +13,12 @@ from decimal import Decimal
 from typing import Any
 
 from spesometro_core import Catena, Fonte, StatoProvenienza, UnitaBase
+from spesometro_core.categorie import Categoria
 from spesometro_core.decisione_matching import Candidato, riduci_candidati
 from spesometro_core.matching_modello import (
     CandidatoProdotto,
     DimensioneBase,
+    GruppoCandidato,
     GruppoNuovo,
     ProdottoNuovo,
 )
@@ -293,6 +295,30 @@ async def prodotti_candidati(
         )
         for r in righe
     }
+
+
+def categoria_del_gruppo(valore: str | None) -> Categoria | None:
+    """La categoria di un gruppo dalla lista chiusa; `None` se manca o è fuori lista (la colonna
+    non ha CHECK): il gruppo resta candidato, senza categoria."""
+    return Categoria(valore) if valore in {c.value for c in Categoria} else None
+
+
+async def gruppi_dell_utente(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> tuple[GruppoCandidato, ...]:
+    """Tutti i gruppi dell'utente, candidati per ogni prodotto nuovo (spec, «Chiamata al
+    modello»: Q18), in ordine di nome. Nessun gruppo di altri utenti."""
+    righe = await session.execute(
+        select(
+            ProductGroup.id, ProductGroup.nome, ProductGroup.categoria, ProductGroup.unita_base
+        ).where(ProductGroup.user_id == user_id)
+    )
+    gruppi = (
+        GruppoCandidato(r.id, r.nome, categoria_del_gruppo(r.categoria), UnitaBase(r.unita_base))
+        for r in righe
+    )
+    # Ordinati in Python: l'ordine non dipende dalla collation del database.
+    return tuple(sorted(gruppi, key=lambda g: (g.nome, str(g.id))))
 
 
 async def blocca_righe_da_abbinare(

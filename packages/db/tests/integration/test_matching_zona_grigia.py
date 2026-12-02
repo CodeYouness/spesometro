@@ -224,8 +224,10 @@ async def test_una_riga_in_zona_grigia_va_al_modello_coi_candidati_e_la_scelta_l
         "nome": "Frollini",
         "marca": "Mulino",
         "formato": {"quantita": "0.350", "unita_base": "kg"},
-        "gruppo": None,
+        # L'id corto del suo gruppo tra i gruppi dell'utente (ticket 12).
+        "gruppo": "g1",
     }
+    assert [g["nome"] for g in _ingresso(provider)["gruppi"]] == ["Frollini"]
     assert riga.passo is Passo.MODELLO_CANDIDATI
     assert riga.product_id == biscotti
     assert riga.group_id is not None

@@ -14,8 +14,10 @@ chiamata per scontrino. Ogni abbinamento nuovo crea un `ProductAlias` `auto` e s
 `product_id` sulla riga.
 
 Righe identiche (stessa catena e stesso testo grezzo) si decidono una volta sola e portano allo
-stesso `Product`. I gruppi nuovi con la stessa chiave (`chiave_gruppo_nuovo`) nello stesso
-scontrino sono un gruppo solo.
+stesso `Product`. Per il gruppo di un prodotto nuovo il modello riceve tutti i gruppi
+dell'utente e sceglie uno di essi o un gruppo nuovo; il formato non è un criterio, la sola regola
+è la `unità_base` (ADR 0014 punto 9, ADR 0021 punto 7). I gruppi nuovi con la stessa chiave
+(`chiave_gruppo_nuovo`) nello stesso scontrino sono un gruppo solo.
 
 Tre fasi: lettura delle righe da abbinare; chiamata al modello fuori da ogni transazione (può
 durare minuti); scrittura in una transazione che blocca il `Receipt` e scrive solo sulle righe
@@ -65,6 +67,7 @@ from spesometro_db.catalogo import (
     crea_alias,
     crea_gruppo,
     crea_prodotto,
+    gruppi_dell_utente,
     prodotti_candidati,
     scontrino_da_abbinare,
     segna_non_prodotto,
@@ -189,10 +192,12 @@ async def abbina_scontrino(
             user_id=user_id,
             prodotti={c.product_id for t in testi for c in t.candidati},
         )
+        gruppi_candidati = await gruppi_dell_utente(session, user_id=user_id)
     al_modello = [t for t in testi if t.alias is None and not _per_somiglianza(t)]
-    # Ticket 12: i gruppi dell'utente come candidati. Qui ogni prodotto nuovo ha un gruppo nuovo.
     decisione = await decidi_righe(
-        provider, [_riga_da_decidere(t, scontrino, dettagli) for t in al_modello], gruppi=[]
+        provider,
+        [_riga_da_decidere(t, scontrino, dettagli) for t in al_modello],
+        gruppi=gruppi_candidati,
     )
     dal_modello = {
         t.testo_grezzo: esito for t, esito in zip(al_modello, decisione.decisioni, strict=True)

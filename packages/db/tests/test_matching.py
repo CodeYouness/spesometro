@@ -21,6 +21,7 @@ from spesometro_core.matching_modello import (
 from spesometro_core.normalizzazione import normalizza_riga
 from spesometro_db.catalogo import (
     candidati_da_trigrammi,
+    categoria_del_gruppo,
     valori_alias,
     valori_gruppo,
     valori_prodotto,
@@ -300,3 +301,15 @@ def test_un_candidato_senza_dettagli_non_si_manda() -> None:
     candidati = [Candidato(sconosciuto, Decimal("0.800")), Candidato(mio, Decimal("0.500"))]
 
     assert [c.id for c in candidati_per_il_modello(candidati, _dettagli(mio))] == [mio]
+
+
+# Ticket 12: la categoria dei gruppi candidati.
+
+
+def test_la_categoria_di_un_gruppo_viene_dalla_lista_chiusa() -> None:
+    assert categoria_del_gruppo("latte e panna") is Categoria.LATTE_E_PANNA
+
+
+def test_una_categoria_mancante_o_fuori_lista_lascia_il_gruppo_senza_categoria() -> None:
+    assert categoria_del_gruppo(None) is None
+    assert categoria_del_gruppo("gelati") is None
