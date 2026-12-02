@@ -1,5 +1,6 @@
 """Database migrato: ciclo di migrazione, RLS, estensioni e vincoli che respingono davvero."""
 
+import json
 import uuid
 from collections.abc import Callable
 
@@ -414,6 +415,26 @@ def test_job_nuovo_e_pending_senza_tentativi_e_stato_fuori_dall_insieme_respinto
             uuid.uuid4(),
             uid,
         )
+
+
+def test_job_nuovo_senza_risultato_ne_errore_e_con_istante_di_creazione(
+    migrated: Config, sql: Sql
+) -> None:
+    uid = _nuovo_utente(sql)
+    sql("INSERT INTO job (id, user_id, tipo) VALUES ($1, $2, 'x')", uuid.uuid4(), uid)
+    riga = sql("SELECT risultato, errore, creato_il FROM job")[0]
+    assert (riga["risultato"], riga["errore"]) == (None, None)
+    assert riga["creato_il"] is not None
+    assert riga["creato_il"].tzinfo is not None
+
+
+def test_scontrino_inserito_senza_sconti_di_scontrino_ha_una_lista_vuota(
+    migrated: Config, sql: Sql
+) -> None:
+    uid = _nuovo_utente(sql)
+    sql(_RECEIPT, uuid.uuid4(), uid, "lidl")
+    # asyncpg restituisce il JSONB come testo.
+    assert json.loads(sql("SELECT sconti_scontrino FROM receipt")[0]["sconti_scontrino"]) == []
 
 
 def test_cancellando_l_utente_spariscono_magazzino_e_job(migrated: Config, sql: Sql) -> None:
