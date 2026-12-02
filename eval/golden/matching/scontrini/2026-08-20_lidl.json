@@ -1,0 +1,18 @@
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "FIOCCHI D'AVENA", "prodotto": "fiocchi-d-avena", "gruppo": "fiocchi-avena", "dubbio": "Prodotto diverso da «FIOCCHI DI AVENA» (11-15) perché testo e prezzo cambiano (1,39 contro 0,95): se è lo stesso articolo, stessa etichetta di prodotto."},
+    {"riga": 2, "testo_grezzo": "PATE' GA.MANZO VERD.", "prodotto": "pate-gatto-manzo-verdure", "gruppo": "cibo-umido-gatto-pate", "dubbio": "Paté in un gruppo diverso dai bocconcini: se per il gatto sono sostituibili, un solo gruppo «cibo umido gatto»."},
+    {"riga": 3, "testo_grezzo": "MONSTER ORIGINAL", "prodotto": "monster-energy-original", "gruppo": "energy-drink"},
+    {"riga": 4, "testo_grezzo": "PATE' GA.POLLO TACCH", "prodotto": "pate-gatto-pollo-tacchino", "gruppo": "cibo-umido-gatto-pate"},
+    {"riga": 5, "testo_grezzo": "BOCCONCI.GATTO MANZO", "prodotto": "bocconcini-gatto-manzo", "gruppo": "cibo-umido-gatto-bocconcini", "dubbio": "Confezione singola (0,69) nello stesso gruppo della multipack in gelatina: verificare il formato."},
+    {"riga": 6, "testo_grezzo": "FAGIOLI BORLOTTI", "prodotto": "fagioli-borlotti", "gruppo": "fagioli-borlotti", "dubbio": "Stesso testo di 09-02 riga 9 ma 1,45 contro 0,49: forse confezione da 3 lattine contro lattina singola; se sì, prodotti diversi (stesso gruppo)."},
+    {"riga": 7, "testo_grezzo": "FETA XXL", "prodotto": "feta-xxl", "gruppo": "feta"},
+    {"riga": 8, "testo_grezzo": "CONTROFIL. DI POLLO", "prodotto": "controfiletti-pollo", "gruppo": "petto-pollo"},
+    {"riga": 9, "testo_grezzo": "YOGURT GRECA CREMOSO", "prodotto": "yogurt-greca-cremoso", "gruppo": "yogurt-greco", "dubbio": "«GRECA» letto come «alla greca»: stesso gruppo dello yogurt greco colato."},
+    {"riga": 10, "testo_grezzo": "PINSA ALLA ROMAN.XXL", "prodotto": "pinsa-romana-xxl", "gruppo": "pinsa"},
+    {"riga": 11, "testo_grezzo": "SHOPPER BIODEGRAD.", "non_prodotto": true},
+    {"riga": 12, "testo_grezzo": "BANANE", "prodotto": "banane", "gruppo": "banane"},
+    {"riga": 13, "testo_grezzo": "SACCH.ORTOFR.BIOGRAD", "non_prodotto": true},
+    {"riga": 14, "testo_grezzo": "GALBANI GALBANINO", "prodotto": "galbanino-galbani", "gruppo": "galbanino"}
+  ]
+}

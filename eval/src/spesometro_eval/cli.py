@@ -29,6 +29,7 @@ from spesometro_eval.caricamento import (
     CARTELLA_VOLANTINI,
     ErroreGolden,
     carica_golden,
+    carica_golden_matching,
     carica_predizioni,
     scheletro_annotazione,
     scheletro_pagina,
@@ -157,12 +158,19 @@ def _scheletro(args: argparse.Namespace) -> int:
 
 def _valida(args: argparse.Namespace) -> int:
     golden = carica_golden(args.golden, args.data)
+    matching = carica_golden_matching(args.golden, golden.scontrini)
     for avviso in golden.avvisi:
         print(f"AVVISO {avviso}", file=sys.stderr)
     print(
         f"OK: {len(golden.scontrini)} scontrini, {len(golden.pagine)} pagine, "
         f"golden set versione {golden.testata.versione}"
     )
+    if matching is not None:
+        stato = ", precompilato" if matching.testata.precompilato else ""
+        print(
+            f"OK: matching versione {matching.testata.versione}{stato}: "
+            f"{matching.righe} righe, {len(matching.coppie)} coppie"
+        )
     return 0
 
 

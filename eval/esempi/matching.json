@@ -1,0 +1,9 @@
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "LATTE PS UHT 1L", "prodotto": "latte-ps-uht-1l", "gruppo": "latte-ps-uht"},
+    {"riga": 2, "testo_grezzo": "BANANE", "prodotto": "banane", "gruppo": "banane"},
+    {"riga": 3, "testo_grezzo": "PASTA SPAGHETTI 500G", "prodotto": "spaghetti-500g", "gruppo": "spaghetti"},
+    {"riga": 4, "testo_grezzo": "VUOTO A RENDERE", "non_prodotto": true},
+    {"riga": 5, "testo_grezzo": "YOGURT BIANCO 2X125G", "prodotto": "yogurt-bianco-2x125g", "gruppo": "yogurt-bianco", "dubbio": "Intero o magro? Il testo non lo dice."}
+  ]
+}
