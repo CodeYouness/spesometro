@@ -8,7 +8,9 @@ Prima dello Storage, dopo dimensione e formato, il doppione per impronta (`cerca
 un file il cui scontrino è già salvato è respinto, uno con una bozza aperta porta a quella.
 """
 
+import asyncio
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass
 from enum import Enum
@@ -23,6 +25,8 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE
 from spesometro_web.salvataggio.letture import ScontrinoSalvato, condizione_bozza_aperta
 from spesometro_web.storage import Storage
+
+log = logging.getLogger(__name__)
 
 CHIAVE_IMPRONTA = "impronta"  # nel payload del `Job`
 CONTENT_TYPE_IGNOTO = "application/octet-stream"
@@ -139,10 +143,31 @@ async def carica_scontrino(
     contenuto: bytes,
     content_type: str,
 ) -> uuid.UUID:
-    """Originale nello Storage, poi il `Job` `pending`; restituisce l'id del `Job`."""
+    """Originale nello Storage, poi il `Job` `pending`; restituisce l'id del `Job`.
+
+    Se l'accodamento fallisce (database giù) l'originale non avrebbe un `Job` e la pulizia, che
+    scorre i `Job`, non lo troverebbe mai: si elimina subito, best effort, e l'errore sale.
+    `CancelledError` sale com'è.
+    """
     job_id = uuid.uuid4()
     payload = payload_job(contenuto, user_id, job_id)
     await storage.carica(payload["percorso"], contenuto, content_type or CONTENT_TYPE_IGNOTO)
-    return await accoda(
-        session_factory, user_id=user_id, tipo=TIPO_ESTRAZIONE, payload=payload, job_id=job_id
-    )
+    try:
+        return await accoda(
+            session_factory, user_id=user_id, tipo=TIPO_ESTRAZIONE, payload=payload, job_id=job_id
+        )
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        await _elimina_orfano(storage, payload["percorso"], job_id=job_id)
+        raise
+
+
+async def _elimina_orfano(storage: Storage, percorso: str, *, job_id: uuid.UUID) -> None:
+    try:
+        await storage.elimina(percorso)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        # Solo l'id e il tipo: mai il percorso né dati dello scontrino.
+        log.warning("Originale %s senza Job non eliminato (%s)", job_id, type(errore).__name__)

@@ -3,6 +3,7 @@
 Il flusso con il database è in `integration/test_caricamento.py`.
 """
 
+import asyncio
 import io
 import uuid
 from datetime import datetime
@@ -10,12 +11,14 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User
 from PIL import Image
 from spesometro_web.salvataggio.caricamento import (
     BozzaGiaAperta,
     GiaSalvato,
     Rifiuto,
+    carica_scontrino,
     doppione,
     impronta,
     motivo_rifiuto,
@@ -23,7 +26,8 @@ from spesometro_web.salvataggio.caricamento import (
     percorso_oggetto,
 )
 from spesometro_web.salvataggio.letture import ScontrinoSalvato
-from spesometro_web.salvataggio.pagina_caricamento import messaggio_gia_salvato
+from spesometro_web.salvataggio.pagina_caricamento import MESSAGGIO_ERRORE, messaggio_gia_salvato
+from spesometro_web.storage import ErroreStorage, StorageFinto
 
 SINTETICI = Path(__file__).parents[3] / "packages" / "core" / "tests" / "sintetici"
 CINQUE_MB = 5 * 1024 * 1024
@@ -170,3 +174,74 @@ async def test_dalla_home_si_arriva_al_caricamento(user: User) -> None:
     user.find(marker="link-caricamento").click()
 
     await user.should_see(marker="caricamento")
+
+
+# --- Database giù dopo lo Storage: nessun originale orfano ------------------------------------
+
+
+class _DatabaseGiu:
+    """Una session factory il cui database non risponde: ogni sessione solleva `errore`."""
+
+    def __init__(self, errore: BaseException) -> None:
+        self.errore = errore
+
+    def __call__(self) -> object:
+        raise self.errore
+
+
+class _StorageCheNonElimina(StorageFinto):
+    async def elimina(self, percorso: str) -> None:
+        raise ErroreStorage("Storage: elimina non riuscita (HTTP 503)")
+
+
+async def _carica_col_database_giu(storage: StorageFinto, errore: BaseException) -> None:
+    await carica_scontrino(
+        _DatabaseGiu(errore),  # type: ignore[arg-type]
+        storage,
+        user_id=USER_ID,
+        contenuto=(SINTETICI / "semplice.png").read_bytes(),
+        content_type="image/png",
+    )
+
+
+async def test_se_l_accodamento_fallisce_l_originale_esce_dallo_storage_e_l_errore_sale() -> None:
+    storage = StorageFinto()
+
+    with pytest.raises(ConnectionRefusedError):
+        await _carica_col_database_giu(storage, ConnectionRefusedError())
+
+    assert storage.oggetti == {}
+
+
+async def test_se_anche_l_eliminazione_fallisce_sale_l_errore_del_database() -> None:
+    storage = _StorageCheNonElimina()
+
+    with pytest.raises(ConnectionRefusedError):
+        await _carica_col_database_giu(storage, ConnectionRefusedError())
+
+
+async def test_una_cancellazione_durante_l_accodamento_sale() -> None:
+    with pytest.raises(asyncio.CancelledError):
+        await _carica_col_database_giu(StorageFinto(), asyncio.CancelledError())
+
+
+async def test_col_database_giu_la_pagina_dice_di_riprovare_e_azzera_l_uploader(
+    user: User,
+) -> None:
+    # Senza `dipendenze_di_test` l'engine di `nicegui_main.py` punta a un database che non c'è.
+    await user.open("/login")
+    user.find(marker="email").type("a@b.it")
+    user.find(marker="password").type("giusta")
+    user.find(marker="accedi").click()
+    await user.should_see(marker="email-utente")
+    await user.open("/scontrini/carica")
+    caricamento = user.find(marker="caricamento").elements.pop()
+    assert isinstance(caricamento, ui.upload)
+    contenuto = (SINTETICI / "semplice.png").read_bytes()
+
+    await caricamento.handle_uploads(
+        [ui.upload.SmallFileUpload("semplice.png", "image/png", contenuto)]
+    )
+
+    await user.should_see(MESSAGGIO_ERRORE, retries=20)
+    await user.should_not_see(marker="stato-job")

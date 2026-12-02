@@ -5,8 +5,12 @@ non lascia nulla nello Storage né in coda. Poi il doppione per impronta (`cerca
 lo scontrino già salvato il file è respinto con data e totale; con una bozza aperta si va alla
 pagina del suo `Job`; in entrambi i casi niente Storage né `Job` nuovo. Con il caricamento
 spento (`CARICAMENTO_SCONTRINI`) la pagina lo dice e non accoda nulla; il worker non lo legge,
-i `Job` in coda proseguono.
+i `Job` in coda proseguono. Con lo Storage o il database giù la pagina dice di riprovare e
+azzera l'uploader, senza dati nel messaggio.
 """
+
+import asyncio
+import logging
 
 from nicegui import events, ui
 from spesometro_db.coda import FabbricaSessioni
@@ -25,11 +29,13 @@ from spesometro_web.salvataggio.letture import ScontrinoSalvato
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import euro
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.storage import ErroreStorage, Storage
+from spesometro_web.storage import Storage
+
+log = logging.getLogger(__name__)
 
 PERCORSO_CARICAMENTO = "/scontrini/carica"
 MESSAGGIO_SPENTO = "Caricamento momentaneamente non disponibile."
-MESSAGGIO_STORAGE = "Caricamento non riuscito, riprova."
+MESSAGGIO_ERRORE = "Caricamento non riuscito, riprova."
 
 
 def messaggio_gia_salvato(salvato: ScontrinoSalvato) -> str:
@@ -64,29 +70,39 @@ def registra(
                 uploader.reset()
                 mostra(rifiuto.messaggio)
                 return
-            # Dopo dimensione e formato, prima dello Storage e della coda.
-            match await cerca_doppione(session_factory, user_id=user_id, contenuto=contenuto):
+            try:
+                # Dopo dimensione e formato, prima dello Storage e della coda.
+                trovato = await cerca_doppione(
+                    session_factory, user_id=user_id, contenuto=contenuto
+                )
+                nuovo = (
+                    None
+                    if trovato is not None
+                    else await carica_scontrino(
+                        session_factory,
+                        storage,
+                        user_id=user_id,
+                        contenuto=contenuto,
+                        content_type=evento.file.content_type,
+                    )
+                )
+            except asyncio.CancelledError:
+                raise
+            except Exception as errore:
+                # Storage o database giù: nessun `Job` accodato e nessun originale rimasto
+                # (`carica_scontrino`). Solo il tipo nel log, nessun dato nel messaggio.
+                log.warning("Caricamento non riuscito: %s", type(errore).__name__)
+                uploader.reset()
+                mostra(MESSAGGIO_ERRORE)
+                return
+            match trovato:
                 case GiaSalvato(salvato):
                     uploader.reset()
                     mostra(messaggio_gia_salvato(salvato))
-                    return
                 case BozzaGiaAperta(job_id):
                     ui.navigate.to(percorso_job(job_id))
-                    return
-            try:
-                job_id = await carica_scontrino(
-                    session_factory,
-                    storage,
-                    user_id=user_id,
-                    contenuto=contenuto,
-                    content_type=evento.file.content_type,
-                )
-            except ErroreStorage:
-                # L'originale non è nello Storage: nessun `Job` accodato.
-                uploader.reset()
-                mostra(MESSAGGIO_STORAGE)
-                return
-            ui.navigate.to(percorso_job(job_id))
+            if nuovo is not None:
+                ui.navigate.to(percorso_job(nuovo))
 
         ui.label("Carica uno scontrino").classes("text-2xl")
         if not caricamento_acceso:
