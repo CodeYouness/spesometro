@@ -7,8 +7,10 @@ prima che l'originale sia nello Storage.
 
 import hashlib
 import uuid
+from enum import Enum
 from typing import Any
 
+from spesometro_core.riduzione_immagine import formato_ammesso
 from spesometro_db import accoda
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,6 +18,34 @@ from spesometro_web.storage import Storage
 
 TIPO_ESTRAZIONE = "estrazione_scontrino"
 CONTENT_TYPE_IGNOTO = "application/octet-stream"
+# SPEC §8: max 5 MB per foto scontrino, lo stesso limite del bucket `receipts`.
+DIMENSIONE_MASSIMA_BYTE = 5 * 1024 * 1024
+
+
+class Rifiuto(Enum):
+    """Perché un file è respinto prima di toccare lo Storage; `messaggio` è per l'utente."""
+
+    TROPPO_GRANDE = "File troppo grande: il massimo è 5 MB."
+    FORMATO_NON_ACCETTATO = (
+        "Formato non accettato: carica una foto o uno screenshot JPEG, PNG o WEBP."
+    )
+
+    @property
+    def messaggio(self) -> str:
+        return self.value
+
+
+def motivo_rifiuto(contenuto: bytes) -> Rifiuto | None:
+    """`None` se il file si può caricare, altrimenti il motivo del rifiuto.
+
+    Prima la dimensione, poi il formato riconosciuto dal contenuto (mai dall'estensione né dal
+    content type dichiarato dal browser): JPEG, PNG o WEBP. Un PDF è un formato come gli altri.
+    """
+    if len(contenuto) > DIMENSIONE_MASSIMA_BYTE:
+        return Rifiuto.TROPPO_GRANDE
+    if formato_ammesso(contenuto) is None:
+        return Rifiuto.FORMATO_NON_ACCETTATO
+    return None
 
 
 def impronta(contenuto: bytes) -> str:

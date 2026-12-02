@@ -51,6 +51,30 @@ def test_un_provider_sconosciuto_ferma_l_avvio_nominando_la_variabile() -> None:
         Impostazioni.da_ambiente({**COMPLETE, "VISION_PROVIDER": "gpt"})
 
 
+def test_caricamento_scontrini_assente_vale_acceso() -> None:
+    assert Impostazioni.da_ambiente(COMPLETE).caricamento_acceso is True
+
+
+def test_caricamento_scontrini_vuota_vale_acceso_come_assente() -> None:
+    # Come per le altre variabili, vuota equivale a mancante.
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": ""})
+
+    assert impostazioni.caricamento_acceso is True
+
+
+@pytest.mark.parametrize(("valore", "acceso"), [("acceso", True), ("spento", False)])
+def test_caricamento_scontrini_accetta_acceso_e_spento(valore: str, acceso: bool) -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": valore})
+
+    assert impostazioni.caricamento_acceso is acceso
+
+
+@pytest.mark.parametrize("valore", ["off", "Spento", "ACCESO", " acceso", "true", "0"])
+def test_un_altro_valore_di_caricamento_scontrini_ferma_l_avvio_nominandola(valore: str) -> None:
+    with pytest.raises(RuntimeError, match="CARICAMENTO_SCONTRINI"):
+        Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": valore})
+
+
 def test_nessuna_chiave_nel_repr() -> None:
     testo = repr(Impostazioni.da_ambiente(COMPLETE))
 

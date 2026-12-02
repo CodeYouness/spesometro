@@ -3,11 +3,24 @@
 Il flusso con il database è in `integration/test_caricamento.py`.
 """
 
+import io
 import uuid
+from pathlib import Path
 
 import pytest
 from nicegui.testing import User
-from spesometro_web.salvataggio.caricamento import impronta, payload_job, percorso_oggetto
+from PIL import Image
+from spesometro_web.salvataggio.caricamento import (
+    Rifiuto,
+    impronta,
+    motivo_rifiuto,
+    payload_job,
+    percorso_oggetto,
+)
+
+SINTETICI = Path(__file__).parents[3] / "packages" / "core" / "tests" / "sintetici"
+CINQUE_MB = 5 * 1024 * 1024
+PDF = b"%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n"
 
 USER_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 JOB_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
@@ -34,6 +47,72 @@ def test_il_payload_porta_impronta_e_percorso() -> None:
         "impronta": SHA256_ABC,
         "percorso": "11111111-2222-3333-4444-555555555555/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
     }
+
+
+def _scontrino(formato: str) -> bytes:
+    """Lo scontrino sintetico semplice, convertito nel formato chiesto."""
+    if formato == "PNG":
+        return (SINTETICI / "semplice.png").read_bytes()
+    buffer = io.BytesIO()
+    with Image.open(SINTETICI / "semplice.png") as immagine:
+        immagine.convert("RGB").save(buffer, format=formato)
+    return buffer.getvalue()
+
+
+def _riempito_fino_a(contenuto: bytes, dimensione: int) -> bytes:
+    """Byte in coda dopo l'immagine: il formato resta riconoscibile dall'intestazione."""
+    return contenuto + b"\0" * (dimensione - len(contenuto))
+
+
+@pytest.mark.parametrize("formato", ["JPEG", "PNG", "WEBP"])
+def test_jpeg_png_e_webp_entro_5_mb_sono_accettati(formato: str) -> None:
+    assert motivo_rifiuto(_scontrino(formato)) is None
+
+
+def test_lo_screenshot_lungo_e_accettato() -> None:
+    assert motivo_rifiuto((SINTETICI / "lungo.png").read_bytes()) is None
+
+
+def test_un_file_di_5_mb_esatti_e_accettato() -> None:
+    assert motivo_rifiuto(_riempito_fino_a(_scontrino("PNG"), CINQUE_MB)) is None
+
+
+def test_un_file_di_5_mb_piu_1_byte_e_troppo_grande() -> None:
+    contenuto = _riempito_fino_a(_scontrino("PNG"), CINQUE_MB + 1)
+
+    assert motivo_rifiuto(contenuto) is Rifiuto.TROPPO_GRANDE
+
+
+def test_la_dimensione_si_controlla_anche_se_il_formato_non_e_accettato() -> None:
+    assert motivo_rifiuto(b"x" * (CINQUE_MB + 1)) is Rifiuto.TROPPO_GRANDE
+
+
+@pytest.mark.parametrize(
+    "contenuto",
+    [
+        pytest.param(b"non sono una foto, anche se mi chiamo scontrino.jpg", id="testo"),
+        pytest.param(b"", id="vuoto"),
+        # L'intestazione di un JPEG senza il resto: non basta la firma iniziale.
+        pytest.param(b"\xff\xd8\xff" + b"\0" * 64, id="firma-jpeg-e-basta"),
+    ],
+)
+def test_un_contenuto_che_non_e_un_immagine_ha_formato_non_accettato(contenuto: bytes) -> None:
+    assert motivo_rifiuto(contenuto) is Rifiuto.FORMATO_NON_ACCETTATO
+
+
+@pytest.mark.parametrize(
+    "contenuto",
+    [pytest.param(PDF, id="pdf"), pytest.param(_scontrino("GIF"), id="gif")],
+)
+def test_pdf_e_gif_hanno_formato_non_accettato(contenuto: bytes) -> None:
+    assert motivo_rifiuto(contenuto) is Rifiuto.FORMATO_NON_ACCETTATO
+
+
+def test_un_messaggio_in_italiano_per_ogni_motivo() -> None:
+    assert Rifiuto.TROPPO_GRANDE.messaggio == "File troppo grande: il massimo è 5 MB."
+    assert Rifiuto.FORMATO_NON_ACCETTATO.messaggio == (
+        "Formato non accettato: carica una foto o uno screenshot JPEG, PNG o WEBP."
+    )
 
 
 @pytest.mark.parametrize(

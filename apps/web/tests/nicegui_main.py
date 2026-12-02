@@ -63,6 +63,8 @@ mount_ui(
     session_factory=session_factory,
     storage=storage,
     orologio=lambda: ADESSO,
+    # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
+    caricamento_acceso=getattr(app.state, "caricamento_acceso_di_test", True),
 )
 
 

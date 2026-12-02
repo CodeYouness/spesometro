@@ -23,13 +23,20 @@ def mount_ui(
     session_factory: FabbricaSessioni,
     storage: Storage,
     orologio: Orologio = orologio_utc,
+    caricamento_acceso: bool = True,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
-    `session_factory` è quella dell'unico engine dell'app; `storage` il client del bucket.
+    `session_factory` è quella dell'unico engine dell'app; `storage` il client del bucket;
+    `caricamento_acceso` il kill switch dell'upload (`CARICAMENTO_SCONTRINI`).
     """
     registra_pagine(accedi=accedi, orologio=orologio)
-    salvataggio.registra_pagine(session_factory=session_factory, storage=storage, orologio=orologio)
+    salvataggio.registra_pagine(
+        session_factory=session_factory,
+        storage=storage,
+        orologio=orologio,
+        caricamento_acceso=caricamento_acceso,
+    )
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)
