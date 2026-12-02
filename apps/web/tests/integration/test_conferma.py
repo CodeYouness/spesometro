@@ -7,11 +7,12 @@ caricamento → passo del worker → conferma. Si guarda ciò che c'è nel datab
 import asyncio
 import json
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
 from nicegui.testing import User
 from spesometro_core.estrazione_scontrino import VERSIONE_PROMPT
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
@@ -71,7 +72,7 @@ async def _conferma(
     assert job is not None
     scontrino = scontrino_della_bozza(job.risultato or {})
     return await conferma_bozza(
-        fabbrica, storage, user_id=user_id, job_id=job_id, scontrino=scontrino
+        fabbrica, storage, user_id=user_id, job_id=job_id, scontrino=scontrino, adesso=ADESSO
     )
 
 
@@ -273,7 +274,9 @@ async def _conferma_corretta(
     job = await job_di_estrazione(fabbrica, user_id=UID, job_id=job_id)
     assert job is not None
     scontrino = scontrino_della_bozza(job.risultato or {}).model_copy(update=correzioni)
-    return await conferma_bozza(fabbrica, storage, user_id=UID, job_id=job_id, scontrino=scontrino)
+    return await conferma_bozza(
+        fabbrica, storage, user_id=UID, job_id=job_id, scontrino=scontrino, adesso=ADESSO
+    )
 
 
 async def test_la_bozza_corretta_fino_a_uno_scontrino_gia_salvato_non_si_conferma(
@@ -471,3 +474,77 @@ async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_resta
     assert (nuovo["data_ora"], nuovo["totale"]) == (datetime(2026, 11, 2, 18, 45), Decimal("10.19"))
     testi = await _righe(fabbrica, "SELECT testo_grezzo FROM receipt_line")
     assert "LATTE INTERO UHT 1L" in {r["testo_grezzo"] for r in testi}
+
+
+async def test_se_la_conferma_solleva_il_pulsante_torna_attivo_e_il_log_non_ha_dati(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Un errore del database a metà conferma: l'utente deve poter riprovare, e l'errore che
+    # NiceGUI registra non porta righe, prezzi o data dello scontrino.
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _apri_bozza(user, job_id)
+    async with fabbrica() as session, session.begin():
+        await session.execute(text("ALTER TABLE receipt_line RENAME TO receipt_line_altrove"))
+
+    user.find(marker="conferma").click()
+
+    for _ in range(ATTESA):
+        await asyncio.sleep(0.1)
+        if _campo(user, "conferma").enabled:
+            break
+    assert _campo(user, "conferma").enabled
+    await user.should_see(marker="bozza")
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []
+    (errore,) = [r for r in caplog.get_records("call") if r.levelname == "ERROR"]
+    assert "receipt_line" in errore.getMessage()
+    for valore in ("LATTE PS UHT 1L", "2.58", "2026-11-02"):
+        assert valore not in caplog.text
+    caplog.clear()  # l'errore è atteso: il controllo del `user` di NiceGUI non deve vederlo
+
+
+# --- Bozza scaduta prima della passata di pulizia ---------------------------------------------
+
+
+async def _creata_il(fabbrica: Fabbrica, job_id: uuid.UUID, quando: datetime) -> None:
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET creato_il = :quando WHERE id = :id"),
+            {"quando": quando, "id": job_id},
+        )
+
+
+async def test_una_bozza_scaduta_non_si_conferma_anche_prima_della_pulizia(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=7, seconds=1))
+
+    esito = await _conferma(fabbrica, storage, job_id)
+
+    assert esito == NonConfermabile()
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []
+    (job,) = await _righe(fabbrica, "SELECT stato, risultato FROM job WHERE id = :id", id=job_id)
+    assert (job["stato"], job["risultato"]["esito"]) == ("done", "scaduta")
+
+
+async def test_una_bozza_di_7_giorni_esatti_si_conferma_ancora(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=7))
+
+    assert isinstance(await _conferma(fabbrica, storage, job_id), Confermata)
+
+
+async def test_confermando_una_bozza_scaduta_la_pagina_dice_che_e_scaduta(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=8))
+    await _apri_bozza(user, job_id)
+
+    user.find(marker="conferma").click()
+
+    await user.should_see("Bozza scaduta: non è stata confermata entro 7 giorni.", retries=ATTESA)
+    await user.should_not_see(marker="bozza")
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []

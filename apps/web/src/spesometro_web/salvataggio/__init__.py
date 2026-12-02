@@ -50,7 +50,11 @@ def crea_worker(
     """
     esecutori = {
         TIPO_ESTRAZIONE: partial(
-            esegui_estrazione, session_factory=session_factory, storage=storage, provider=provider
+            esegui_estrazione,
+            session_factory=session_factory,
+            storage=storage,
+            provider=provider,
+            orologio=orologio,
         ),
     }
     return Worker(

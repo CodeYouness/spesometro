@@ -5,15 +5,29 @@ le estrazioni assurde. Nessun campo di pagamento, carta o fidelity: non vengono 
 Gli importi sono `Decimal`, mai `float`.
 """
 
-from datetime import date, time
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
 from typing import Annotated, Any, Self
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from spesometro_core.enumerazioni import Catena
 
 PRIMO_ANNO = date(2020, 1, 1)
+# Gli scontrini portano la data italiana; il server (container) è in UTC.
+FUSO_DEGLI_SCONTRINI = ZoneInfo("Europe/Rome")
+
+
+def _adesso() -> datetime:
+    return datetime.now(UTC)
+
+
+def oggi_in_italia(adesso: datetime | None = None) -> date:
+    """La data di oggi in Italia (`Europe/Rome`), non quella del server: tra mezzanotte e l'una
+    (le due d'estate) ora italiana la data UTC è ancora ieri. `adesso` ha un fuso; senza, ora."""
+    return (adesso or _adesso()).astimezone(FUSO_DEGLI_SCONTRINI).date()
+
 
 Prezzo = Annotated[Decimal, Field(ge=Decimal(-100), le=Decimal(500))]
 Totale = Annotated[Decimal, Field(ge=Decimal(0), le=Decimal(2000))]
@@ -59,7 +73,8 @@ class Scontrino(_Schema):
     @field_validator("data")
     @classmethod
     def _data_tra_2020_e_oggi(cls, valore: date | None) -> date | None:
-        if valore is not None and not PRIMO_ANNO <= valore <= date.today():
+        # «Oggi» è quello italiano: in UTC uno scontrino appena dopo mezzanotte sarebbe futuro.
+        if valore is not None and not PRIMO_ANNO <= valore <= oggi_in_italia():
             raise ValueError("la data deve stare tra il 2020 e oggi")
         return valore
 

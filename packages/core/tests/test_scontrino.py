@@ -1,5 +1,5 @@
 import json
-from datetime import date, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -7,6 +7,8 @@ import pytest
 from jsonschema import Draft202012Validator
 from pydantic import ValidationError
 from spesometro_core import Scontrino, discrepanza_somma_totale, json_schema_scontrino
+from spesometro_core import scontrino as modulo_scontrino
+from spesometro_core.scontrino import oggi_in_italia
 
 
 def scontrino(**override: Any) -> dict[str, Any]:
@@ -114,11 +116,41 @@ def test_range_sconto(prezzo: str, sconto: str, valido: bool) -> None:
 
 
 def test_range_data() -> None:
-    oggi = date.today()
+    oggi = oggi_in_italia()
     accetta(scontrino(data="2020-01-01"))
     rifiuta(scontrino(data="2019-12-31"))
     accetta(scontrino(data=oggi.isoformat()))
     rifiuta(scontrino(data=(oggi + timedelta(days=1)).isoformat()))
+
+
+@pytest.mark.parametrize(
+    ("adesso", "oggi"),
+    [
+        # Inverno, UTC+1: alle 23:20 UTC in Italia è già il giorno dopo.
+        (datetime(2026, 12, 2, 23, 20, tzinfo=UTC), date(2026, 12, 3)),
+        (datetime(2026, 12, 2, 22, 59, tzinfo=UTC), date(2026, 12, 2)),
+        # Estate, UTC+2.
+        (datetime(2026, 7, 1, 22, 0, tzinfo=UTC), date(2026, 7, 2)),
+        (datetime(2026, 7, 1, 21, 59, tzinfo=UTC), date(2026, 7, 1)),
+    ],
+)
+def test_oggi_e_la_data_in_italia_non_quella_del_server(adesso: datetime, oggi: date) -> None:
+    assert oggi_in_italia(adesso) == oggi
+
+
+def test_lo_scontrino_di_oggi_in_italia_non_e_futuro_quando_in_utc_e_ancora_ieri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Il container è in UTC: scontrino del 3/12 alle 00:20, caricato prima dell'01:00 italiana.
+    monkeypatch.setattr(
+        modulo_scontrino,
+        "_adesso",
+        lambda: datetime(2026, 12, 2, 23, 30, tzinfo=UTC),
+        raising=False,
+    )
+
+    accetta(scontrino(data="2026-12-03", ora="00:20"))
+    rifiuta(scontrino(data="2026-12-04"))
 
 
 def test_gli_importi_letti_dal_json_sono_decimali() -> None:

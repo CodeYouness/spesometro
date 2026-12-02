@@ -171,13 +171,21 @@ def leggi_bozza(bozza: BozzaInModifica) -> BozzaValida | BozzaNonValida:
     """La bozza in modifica passata per lo schema `Scontrino` del dominio.
 
     Gli stessi range-check dell'estrazione: una violazione nomina il campo («riga 3,
-    quantità»). Data e ora mancanti non sono violazioni dello schema: le blocca la conferma.
-    Una riga è `rivisto` se diversa dalla riga estratta da cui nasce, o se aggiunta.
+    quantità»). In più, solo qui, i decimali che il database salva (`DECIMALI`): un valore con
+    più decimali verrebbe arrotondato in silenzio (o, per una quantità, portato a zero). Lo
+    schema `Scontrino` di `core` non cambia: lo usa anche l'estrazione. Data e ora mancanti non
+    sono violazioni dello schema: le blocca la conferma. Una riga è `rivisto` se diversa dalla
+    riga estratta da cui nasce, o se aggiunta.
     """
+    dati = _dati_della_bozza(bozza)
+    violazioni = _troppi_decimali(dati)
+    scontrino: Scontrino | None = None
     try:
-        scontrino = Scontrino.model_validate(_dati_della_bozza(bozza))
+        scontrino = Scontrino.model_validate(dati)
     except ValidationError as errore:
-        campi = [_nome_campo(e["loc"]) for e in errore.errors()]
+        violazioni += [tuple(e["loc"]) for e in errore.errors()]
+    if violazioni or scontrino is None:
+        campi = [_nome_campo(loc) for loc in sorted(violazioni, key=_ordine_campo)]
         return BozzaNonValida(list(dict.fromkeys(campi)))
     stati = [
         StatoProvenienza.AUTO if letta == riga.originale else StatoProvenienza.RIVISTO
@@ -218,7 +226,78 @@ def _decimale(valore: str) -> Decimal:
     return numero
 
 
-def _nome_campo(loc: tuple[int | str, ...]) -> str:
+type Posizione = tuple[int | str, ...]
+
+# I decimali che le colonne salvano (`models.py`): `receipt_line.quantita` Numeric(10,3);
+# `receipt.totale`, `receipt_line.prezzo` e `sconto` Numeric(10,2). Gli sconti di scontrino
+# stanno in JSONB, che non arrotonda: per loro vale la regola degli importi, al centesimo.
+DECIMALI_QUANTITA = 3
+DECIMALI_IMPORTO = 2
+DECIMALI_RIGA = {
+    "quantita": DECIMALI_QUANTITA,
+    "prezzo": DECIMALI_IMPORTO,
+    "sconto": DECIMALI_IMPORTO,
+}
+
+
+def _decimali(valore: str) -> int:
+    """I decimali significativi (1,250 ne ha 2); 0 se il valore non è un numero (ci pensa lo
+    schema)."""
+    try:
+        numero = Decimal(valore)
+    except InvalidOperation:
+        return 0
+    if not numero.is_finite():
+        return 0
+    esponente = numero.normalize().as_tuple().exponent
+    return max(0, -int(esponente))
+
+
+def _troppi_decimali(dati: Mapping[str, Any]) -> list[Posizione]:
+    """Le posizioni (come quelle di Pydantic) dei valori con più decimali di quanti ne salva il
+    database."""
+    violazioni: list[Posizione] = []
+    if _decimali(dati.get("totale", "")) > DECIMALI_IMPORTO:
+        violazioni.append(("totale",))
+    for i, riga in enumerate(dati["righe"]):
+        violazioni += [
+            ("righe", i, nome)
+            for nome, massimo in DECIMALI_RIGA.items()
+            if _decimali(riga.get(nome, "")) > massimo
+        ]
+    for i, sconto in enumerate(dati["sconti_scontrino"]):
+        if _decimali(sconto.get("importo", "")) > DECIMALI_IMPORTO:
+            violazioni.append(("sconti_scontrino", i, "importo"))
+    return violazioni
+
+
+_CAMPI_SCONTRINO = list(Scontrino.model_fields)
+_CAMPI_DI = {
+    "righe": list(RigaScontrino.model_fields),
+    "sconti_scontrino": list(ScontoScontrino.model_fields),
+}
+
+
+def _ordine_campo(loc: Posizione) -> tuple[int, int, int]:
+    """L'ordine dei campi nello schema, lo stesso in cui Pydantic riporta le violazioni.
+
+    Senza nome di campo (la regola dello sconto sul prezzo della riga) il campo è lo sconto.
+    """
+    match loc:
+        case (str(nome), int(i), str(sotto), *_):
+            return (_posizione(_CAMPI_SCONTRINO, nome), i, _posizione(_CAMPI_DI[nome], sotto))
+        case ("righe", int(i)):
+            return (_posizione(_CAMPI_SCONTRINO, "righe"), i, _CAMPI_DI["righe"].index("sconto"))
+        case (str(nome), *_):
+            return (_posizione(_CAMPI_SCONTRINO, nome), -1, -1)
+    return (len(_CAMPI_SCONTRINO), -1, -1)
+
+
+def _posizione(campi: list[str], nome: str) -> int:
+    return campi.index(nome) if nome in campi else len(campi)
+
+
+def _nome_campo(loc: Posizione) -> str:
     """Il campo nominato dalla posizione di Pydantic: («righe», 2, «quantita») → «riga 3, quantità».
 
     Senza nome di campo (la regola dello sconto sul prezzo della riga) il campo è lo sconto.
@@ -490,24 +569,31 @@ def _azione_conferma(bozza: BozzaInModifica, contesto: ContestoBozza, bloccata: 
         bloccata.visible = True
 
     async def conferma() -> None:
-        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga.
+        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga. Il
+        # pulsante torna attivo se la conferma non è riuscita (blocco o errore): si riprova.
         letta = leggi_bozza(bozza)
         if isinstance(letta, BozzaNonValida):
             blocca(letta.messaggio)
             return
         pulsante.disable()
-        esito = await conferma_bozza(
-            contesto.session_factory,
-            contesto.storage,
-            user_id=contesto.user_id,
-            job_id=contesto.job_id,
-            scontrino=letta.scontrino,
-            stati=letta.stati,
-        )
-        if isinstance(esito, Bloccata):
-            blocca(esito.messaggio)
-            pulsante.enable()
-            return
+        riuscita = False
+        try:
+            esito = await conferma_bozza(
+                contesto.session_factory,
+                contesto.storage,
+                user_id=contesto.user_id,
+                job_id=contesto.job_id,
+                scontrino=letta.scontrino,
+                stati=letta.stati,
+                adesso=contesto.orologio(),
+            )
+            if isinstance(esito, Bloccata):
+                blocca(esito.messaggio)
+                return
+            riuscita = True
+        finally:
+            if not riuscita:
+                pulsante.enable()
         await contesto.aggiorna()
 
     pulsante = ui.button("Conferma", on_click=conferma).mark("conferma")

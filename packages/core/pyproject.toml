@@ -9,6 +9,8 @@ dependencies = [
     "mistralai==3.10.0",
     "pillow==13.0.0",
     "pydantic==2.14.3",
+    # `zoneinfo` (data di oggi in Europe/Rome): l'immagine slim non garantisce i fusi di sistema.
+    "tzdata==2026.6",
 ]
 
 [build-system]

@@ -117,6 +117,7 @@ async def test_una_bozza_gia_confermata_non_si_scarta(
         user_id=UID,
         job_id=job_id,
         scontrino=Scontrino.model_validate(SCONTRINO),
+        adesso=ADESSO,
     )
     assert isinstance(confermata, Confermata)
     prima = await _job(fabbrica, job_id)

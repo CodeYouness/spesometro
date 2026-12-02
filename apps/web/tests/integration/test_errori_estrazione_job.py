@@ -8,7 +8,7 @@ Storage finto e le chiamate al `Provider` dopo i passi del worker.
 import json
 import logging
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -18,9 +18,10 @@ import httpx2
 import pytest
 from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
-from spesometro_db import accoda, crea_profilo
+from spesometro_db import JobPreso, accoda, crea_profilo
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE, carica_scontrino
+from spesometro_web.salvataggio.esecuzione import esegui_estrazione
 from spesometro_web.salvataggio.worker import Worker
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import RowMapping, text
@@ -63,6 +64,19 @@ async def _job(fabbrica: Fabbrica, job_id: uuid.UUID) -> RowMapping:
             {"id": job_id},
         )
         return risultato.mappings().one()
+
+
+class _Orologio:
+    """Un orologio fermo che i test spostano in avanti."""
+
+    def __init__(self) -> None:
+        self.adesso = ADESSO
+
+    def __call__(self) -> datetime:
+        return self.adesso
+
+    def avanza(self, quanto: timedelta) -> None:
+        self.adesso += quanto
 
 
 def _worker(fabbrica: Fabbrica, storage: StorageFinto, provider: ProviderFinto) -> Worker:
@@ -133,23 +147,56 @@ async def test_un_file_che_non_e_un_immagine_fallisce_senza_chiamare_il_provider
     assert percorso not in storage.oggetti
 
 
+async def test_dopo_un_errore_passeggero_il_job_aspetta_prima_del_nuovo_tentativo(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    # Uno Storage che risponde 503 per qualche secondo non deve bruciare i tre tentativi.
+    job_id, percorso = await _carica(fabbrica, storage)
+    provider = ProviderFinto(
+        [anthropic.APIConnectionError(request=RICHIESTA), risposta_finta(SCONTRINO)]
+    )
+    orologio = _Orologio()
+    worker = crea_worker(
+        session_factory=fabbrica, storage=storage, provider=provider, orologio=orologio
+    )
+
+    assert await worker.passo() is True
+    assert await worker.passo() is False  # subito dopo: il Job aspetta
+    orologio.avanza(timedelta(seconds=29))
+    assert await worker.passo() is False
+    job = await _job(fabbrica, job_id)
+    assert (job["stato"], job["tentativi"]) == ("pending", 1)
+    assert len(provider.chiamate) == 1
+
+    orologio.avanza(timedelta(seconds=1))
+    assert await worker.passo() is True
+    job = await _job(fabbrica, job_id)
+    assert (job["stato"], job["tentativi"]) == ("done", 2)
+    assert percorso in storage.oggetti
+
+
 async def test_un_errore_di_rete_rimette_in_coda_e_al_terzo_tentativo_fallisce(
     fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
     job_id, percorso = await _carica(fabbrica, storage)
     contenuto = storage.oggetti[percorso]
     provider = ProviderFinto([anthropic.APIConnectionError(request=RICHIESTA) for _ in range(3)])
-    worker = _worker(fabbrica, storage, provider)
+    orologio = _Orologio()
+    worker = crea_worker(
+        session_factory=fabbrica, storage=storage, provider=provider, orologio=orologio
+    )
 
     assert await worker.passo() is True
     job = await _job(fabbrica, job_id)
     assert (job["stato"], job["tentativi"], job["errore"]) == ("pending", 1, None)
     assert storage.oggetti[percorso] == contenuto
 
+    orologio.avanza(timedelta(minutes=1))
     assert await worker.passo() is True
     assert (await _job(fabbrica, job_id))["stato"] == "pending"
     assert percorso in storage.oggetti
 
+    orologio.avanza(timedelta(minutes=2))
     assert await worker.passo() is True
     job = await _job(fabbrica, job_id)
     assert (job["stato"], job["tentativi"]) == ("failed", 3)
@@ -169,14 +216,54 @@ async def test_un_errore_dello_storage_nello_scaricamento_e_passeggero(
         fabbrica, user_id=UID, tipo=TIPO_ESTRAZIONE, payload={"percorso": f"{UID}/assente"}
     )
     provider = ProviderFinto([])
-    worker = _worker(fabbrica, storage, provider)
+    orologio = _Orologio()
+    worker = crea_worker(
+        session_factory=fabbrica, storage=storage, provider=provider, orologio=orologio
+    )
 
     assert await worker.passo() is True
     job = await _job(fabbrica, job_id)
     assert (job["stato"], job["tentativi"]) == ("pending", 1)
 
-    assert await worker.passo() is True
-    assert await worker.passo() is True
+    for _ in range(2):
+        orologio.avanza(timedelta(minutes=2))
+        assert await worker.passo() is True
     job = await _job(fabbrica, job_id)
     assert (job["stato"], job["errore"]) == ("failed", "ErroreStorage")
     assert provider.chiamate == []
+
+
+# --- Un'esecuzione arrivata tardi (lease scaduto, `Job` rieseguito) -------------------------
+
+
+@pytest.mark.parametrize(
+    "risposta",
+    [
+        risposta_finta(SCONTRINO, motivo_arresto=MotivoArresto.RIFIUTO),
+        anthropic.APIConnectionError(request=RICHIESTA),
+    ],
+    ids=["errore_tipizzato", "errore_passeggero"],
+)
+async def test_un_esecuzione_arrivata_tardi_non_tocca_la_bozza_ne_il_suo_originale(
+    fabbrica: Fabbrica, storage: StorageFinto, risposta: Any
+) -> None:
+    job_id, percorso = await _carica(fabbrica, storage)
+    tardiva = JobPreso(
+        id=job_id, user_id=UID, tipo=TIPO_ESTRAZIONE, payload={"percorso": percorso}, tentativi=1
+    )
+    # Un'altra esecuzione ha già prodotto la bozza da confermare.
+    worker = _worker(fabbrica, storage, ProviderFinto([risposta_finta(SCONTRINO)]))
+    assert await worker.passo() is True
+    prima = await _job(fabbrica, job_id)
+    assert prima["risultato"]["esito"] == "da_confermare"
+
+    await esegui_estrazione(
+        tardiva,
+        session_factory=fabbrica,
+        storage=storage,
+        provider=ProviderFinto([risposta]),
+        orologio=lambda: ADESSO,
+    )
+
+    assert await _job(fabbrica, job_id) == prima
+    assert percorso in storage.oggetti

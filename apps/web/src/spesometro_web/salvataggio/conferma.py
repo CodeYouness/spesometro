@@ -35,6 +35,7 @@ from spesometro_web.salvataggio.esecuzione import (
     EsitoBozza,
     chiave_naturale,
 )
+from spesometro_web.salvataggio.pulizie import bozza_scaduta
 from spesometro_web.storage import ErroreStorage, Storage
 
 log = logging.getLogger(__name__)
@@ -150,11 +151,16 @@ async def conferma_bozza(
     job_id: uuid.UUID,
     scontrino: Scontrino,
     stati: Sequence[StatoProvenienza] | None = None,
+    adesso: datetime,
 ) -> Confermata | Bloccata | NonConfermabile:
     """Conferma la bozza `scontrino` del `Job` `job_id` dell'utente `user_id`.
 
     `scontrino` è la bozza come l'ha lasciata l'utente; `stati` la provenienza di ogni riga
-    (vedi `da_salvare`).
+    (vedi `da_salvare`); `adesso` l'istante della conferma, dall'orologio della pagina.
+
+    Una bozza più vecchia di 7 giorni (`bozza_scaduta`) non si conferma anche se la passata di
+    pulizia non l'ha ancora vista: la conferma scrive l'esito `scaduta` e restituisce
+    `NonConfermabile`; l'originale lo toglie la pulizia.
 
     Una sola transazione: `Receipt`, `ReceiptLine` ed esito `confermata` con l'id del `Receipt`
     nel `risultato`. La riga del `Job` è bloccata (`FOR UPDATE`) fino al commit: due conferme
@@ -170,7 +176,7 @@ async def conferma_bozza(
     async with session_factory() as session, session.begin():
         job = (
             await session.execute(
-                select(Job.stato, Job.risultato, Job.payload)
+                select(Job.stato, Job.risultato, Job.payload, Job.creato_il)
                 .where(Job.id == job_id, Job.user_id == user_id, Job.tipo == TIPO_ESTRAZIONE)
                 .with_for_update()
             )
@@ -180,6 +186,13 @@ async def conferma_bozza(
         decisione = decidi(job.stato, job.risultato)
         if not isinstance(decisione, Procedi):
             return decisione
+        if bozza_scaduta(
+            creato_il=job.creato_il, esito=job.risultato.get(CHIAVE_ESITO), adesso=adesso
+        ):
+            scaduta = {**job.risultato, CHIAVE_ESITO: EsitoBozza.SCADUTA.value}
+            await session.execute(update(Job).where(Job.id == job_id).values(risultato=scaduta))
+            log.info("Job %s: bozza scaduta alla conferma", job_id)
+            return NonConfermabile()
         receipt_id = uuid.uuid4()
         salvare = da_salvare(
             scontrino,
