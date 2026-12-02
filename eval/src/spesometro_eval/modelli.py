@@ -50,3 +50,7 @@ class AnnotazionePagina(_Formato):
 
 class PredizionePagina(AnnotazionePagina, _DatiPredizione):
     """Un'annotazione di pagina più modello, versione del prompt, costo e tempo."""
+
+    scartate_per_motivo: dict[str, int] = Field(default_factory=dict)
+    """Offerte scartate dall'estrazione, per motivo (ADR 0018). Vuoto se non ce ne sono o se la
+    predizione è precedente a questo campo."""
