@@ -2,7 +2,10 @@
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+
+from spesometro_core.provider.base import Provider
+from spesometro_core.provider.selezione import ErroreConfigurazioneProvider, crea_provider
 
 
 @dataclass(frozen=True)
@@ -13,6 +16,8 @@ class Impostazioni:
     storage_secret: str
     # Chiave segreta (sb_secret_...): solo lato server, per lo Storage; mai nel browser.
     supabase_chiave_segreta: str
+    # Il `Provider` di visione scelto con `VISION_PROVIDER` (ADR 0012), per il worker.
+    provider: Provider = field(repr=False)
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -30,4 +35,14 @@ class Impostazioni:
             database_url=richiesta("DATABASE_URL"),
             storage_secret=richiesta("NICEGUI_STORAGE_SECRET"),
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
+            provider=_provider(ambiente),
         )
+
+
+def _provider(ambiente: Mapping[str, str]) -> Provider:
+    """Il provider scelto; senza la sua chiave l'avvio si ferma nominando la variabile."""
+    try:
+        return crea_provider(ambiente)
+    except ErroreConfigurazioneProvider as errore:
+        # Il messaggio nomina la variabile, mai il valore di una chiave.
+        raise RuntimeError(str(errore)) from None

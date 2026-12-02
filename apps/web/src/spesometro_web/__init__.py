@@ -9,7 +9,10 @@ from spesometro_web import salvataggio
 from spesometro_web.middleware import AuthMiddleware
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.pagine import FunzioneAccesso, registra_pagine
+from spesometro_web.salvataggio import crea_worker
 from spesometro_web.storage import Storage
+
+__all__ = ["crea_worker", "mount_ui"]
 
 
 def mount_ui(
