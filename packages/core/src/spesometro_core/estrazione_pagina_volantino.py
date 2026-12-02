@@ -18,6 +18,7 @@ from typing import cast
 
 from pydantic import TypeAdapter, ValidationError
 
+from spesometro_core.enumerazioni import CondizioneOfferta
 from spesometro_core.errori_estrazione import (
     OutputNonValido,
     RifiutoDelModello,
@@ -158,13 +159,38 @@ def _valida_offerte(
                 OffertaScartata(MotivoScarto.NON_VALIDA, _testo_grezzo(grezza), _violazioni(errore))
             )
             continue
-        # TICKET 02: qui, su ogni offerta già valida, va il validatore dei prezzi (ADR 0018):
-        # se non torna, l'offerta va in `scartate` con `MotivoScarto.PREZZI_INCOERENTI`.
+        if not _prezzi_coerenti(offerta):
+            # Nessun valore nello scarto: solo il motivo e il testo grezzo (fuori da `repr`).
+            scartate.append(OffertaScartata(MotivoScarto.PREZZI_INCOERENTI, offerta.testo_grezzo))
+            continue
         offerte.append(offerta)
     return offerte, tuple(scartate)
 
 
 _OFFERTA = TypeAdapter(OffertaVolantino)
+
+_TOLLERANZA_MINIMA = Decimal("0.02")  # euro
+_TOLLERANZA_RELATIVA = Decimal("0.02")  # 2% del prezzo della confezione
+
+
+def _prezzi_coerenti(offerta: OffertaVolantino) -> bool:
+    """`prezzo_unitario × confezione_quantita` torna col prezzo della confezione (ADR 0018).
+
+    Si controlla solo con prezzo unitario e confezione presenti e nella stessa unità, e mai per
+    `multi_acquisto` (lì il prezzo unitario vale alla `quantita_minima`): negli altri casi passa.
+    """
+    if (
+        offerta.prezzo_unitario is None
+        or offerta.confezione_quantita is None
+        or offerta.unita is None
+        or offerta.confezione_unita is None
+        or offerta.unita != offerta.confezione_unita
+        or offerta.condizione is CondizioneOfferta.MULTI_ACQUISTO
+    ):
+        return True
+    atteso = offerta.prezzo_unitario * offerta.confezione_quantita
+    tolleranza = max(_TOLLERANZA_MINIMA, _TOLLERANZA_RELATIVA * offerta.prezzo_confezione)
+    return abs(atteso - offerta.prezzo_confezione) <= tolleranza
 
 
 def _testo_grezzo(grezza: Json) -> str | None:

@@ -3,7 +3,9 @@
 """
 
 import io
+import json
 from decimal import Decimal
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -79,11 +81,6 @@ async def test_i_conteggi_delle_scartate_sono_per_motivo() -> None:
     assert esito.scartate_per_motivo == {MotivoScarto.NON_VALIDA: 3}
     assert [s.testo_grezzo for s in esito.scartate] == ["Aragosta 1 kg", None, None]
     assert len(esito.pagina.offerte) == 1
-
-
-def test_il_motivo_prezzi_incoerenti_esiste_per_il_ticket_del_controllo_dei_prezzi() -> None:
-    assert MotivoScarto.PREZZI_INCOERENTI == "prezzi_incoerenti"
-    assert MotivoScarto.NON_VALIDA == "non_valida"
 
 
 async def test_le_scartate_non_espongono_valori_nelle_rappresentazioni() -> None:
@@ -191,3 +188,150 @@ async def test_l_esito_porta_costo_tempo_modello_arresto_e_versione_del_prompt()
     assert esito.costo_usd > 0
     assert esito.tempo_s >= 0
     assert esito.motivo_arresto is MotivoArresto.COMPLETA
+
+
+def _con_unitario(
+    testo: str,
+    confezione: str,
+    unitario: str,
+    prezzo: str,
+    *,
+    unita: str = "kg",
+    confezione_unita: str = "kg",
+    **altri: Any,
+) -> dict[str, Any]:
+    return _offerta(
+        testo,
+        prezzo,
+        confezione_quantita=confezione,
+        confezione_unita=confezione_unita,
+        prezzo_unitario=unitario,
+        unita=unita,
+        **altri,
+    )
+
+
+async def _testi_rimasti_e_scartate(*offerte: dict[str, Any]) -> tuple[list[str], list[Any]]:
+    provider = ProviderFinto([risposta_finta({"offerte": list(offerte)})])
+    esito = await estrai_pagina_volantino(provider, _pagina())
+    return [o.testo_grezzo for o in esito.pagina.offerte], list(esito.scartate)
+
+
+async def test_prezzi_incoerenti_sono_scartati_e_le_altre_offerte_restano() -> None:
+    inventata = _con_unitario("Ricotta 100 g", "0.1", "9.90", "0.79")  # 0,99 contro 0,79
+
+    rimaste, scartate = await _testi_rimasti_e_scartate(LATTE, inventata, CAFFE)
+
+    assert rimaste == ["Latte UHT 1 L", "Caffè 250 g"]
+    assert [(s.motivo, s.testo_grezzo, s.violazioni) for s in scartate] == [
+        (MotivoScarto.PREZZI_INCOERENTI, "Ricotta 100 g", ())
+    ]
+    assert "9.90" not in repr(scartate)
+    assert "Ricotta" not in repr(scartate)
+
+
+@pytest.mark.parametrize(
+    ("confezione", "unitario", "prezzo"),
+    [
+        ("0.1", "7.90", "0.79"),  # esatto
+        ("0.1", "7.90", "0.81"),  # sotto 1 €: scarto 0,02 = soglia
+        ("0.25", "6.99", "1.75"),  # 1,7475 contro 1,75
+        ("1", "20.00", "20.40"),  # prezzo alto: scarto 0,40 = 2%
+        ("0.5", "40.00", "20.40"),
+    ],
+)
+async def test_scarti_di_arrotondamento_entro_la_tolleranza_passano(
+    confezione: str, unitario: str, prezzo: str
+) -> None:
+    rimaste, scartate = await _testi_rimasti_e_scartate(
+        _con_unitario("Offerta", confezione, unitario, prezzo)
+    )
+
+    assert rimaste == ["Offerta"]
+    assert scartate == []
+
+
+@pytest.mark.parametrize(
+    ("confezione", "unitario", "prezzo"),
+    [
+        ("0.1", "7.90", "0.82"),  # sotto 1 €: scarto 0,03 > 0,02
+        ("1", "20.00", "20.41"),  # prezzo alto: scarto 0,41 > 2% (0,4082)
+        ("1", "20.00", "19.59"),  # stesso scarto, dall'altra parte
+    ],
+)
+async def test_uno_scarto_appena_oltre_la_tolleranza_e_scartato(
+    confezione: str, unitario: str, prezzo: str
+) -> None:
+    rimaste, scartate = await _testi_rimasti_e_scartate(
+        _con_unitario("Offerta", confezione, unitario, prezzo)
+    )
+
+    assert rimaste == []
+    assert [s.motivo for s in scartate] == [MotivoScarto.PREZZI_INCOERENTI]
+
+
+async def test_unita_diverse_tra_prezzo_unitario_e_confezione_passa_senza_controllo() -> None:
+    litri = _con_unitario("Succo", "0.2", "1.00", "3.00", unita="kg", confezione_unita="L")
+
+    rimaste, scartate = await _testi_rimasti_e_scartate(litri)
+
+    assert rimaste == ["Succo"]
+    assert scartate == []
+
+
+async def test_multi_acquisto_con_prezzi_che_non_tornano_passa() -> None:
+    tre_per_due = _con_unitario(
+        "3x2", "0.1", "1.00", "0.79", condizione="multi_acquisto", quantita_minima="3"
+    )
+
+    rimaste, scartate = await _testi_rimasti_e_scartate(tre_per_due)
+
+    assert rimaste == ["3x2"]
+    assert scartate == []
+
+
+@pytest.mark.parametrize(
+    "mancante", ["prezzo_unitario", "unita", "confezione_quantita", "confezione_unita"]
+)
+async def test_senza_prezzo_unitario_o_senza_confezione_passa(mancante: str) -> None:
+    offerta = _con_unitario("Incompleta", "0.1", "99.00", "0.79")
+    offerta[mancante] = None
+
+    rimaste, scartate = await _testi_rimasti_e_scartate(offerta)
+
+    assert rimaste == ["Incompleta"]
+    assert scartate == []
+
+
+async def test_i_conteggi_distinguono_non_valida_e_prezzi_incoerenti_nella_stessa_pagina() -> None:
+    incoerente = _con_unitario("Ricotta 100 g", "0.1", "9.90", "0.79")
+    provider = ProviderFinto(
+        [risposta_finta({"offerte": [FUORI_LIMITI, LATTE, incoerente, incoerente]})]
+    )
+
+    esito = await estrai_pagina_volantino(provider, _pagina())
+
+    assert esito.scartate_per_motivo == {
+        MotivoScarto.NON_VALIDA: 1,
+        MotivoScarto.PREZZI_INCOERENTI: 2,
+    }
+    assert len(esito.pagina.offerte) == 1
+
+
+_GOLDEN_VOLANTINI = Path(__file__).parents[3] / "eval" / "golden" / "volantini"
+
+
+async def test_le_offerte_annotate_del_golden_set_passano_il_validatore() -> None:
+    """Controllo una tantum dell'ADR 0018: nessuna delle offerte annotate è scartata."""
+    file = sorted(_GOLDEN_VOLANTINI.glob("*.json"))
+    assert file, "golden set dei volantini non trovato"
+    totale = 0
+    for percorso in file:
+        offerte = json.loads(percorso.read_text())["contenuto"]["offerte"]
+        provider = ProviderFinto([risposta_finta({"offerte": offerte})])
+
+        esito = await estrai_pagina_volantino(provider, _pagina())
+
+        assert esito.scartate == (), percorso.name
+        totale += len(offerte)
+    assert totale == 50
