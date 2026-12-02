@@ -14,7 +14,12 @@ from typing import Any
 
 from spesometro_core import Catena, Fonte, StatoProvenienza, UnitaBase
 from spesometro_core.decisione_matching import Candidato, riduci_candidati
-from spesometro_core.matching_modello import GruppoNuovo, ProdottoNuovo
+from spesometro_core.matching_modello import (
+    CandidatoProdotto,
+    DimensioneBase,
+    GruppoNuovo,
+    ProdottoNuovo,
+)
 from spesometro_core.normalizzazione import Dimensione
 from sqlalchemy import Float, func, insert, select, text, union_all, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
@@ -257,18 +262,37 @@ async def candidati_simili(
     return candidati_da_trigrammi((r.product_id, r.somiglianza) for r in righe)
 
 
-async def gruppi_dei_prodotti(
+async def prodotti_candidati(
     session: AsyncSession, *, user_id: uuid.UUID, prodotti: Collection[uuid.UUID]
-) -> dict[uuid.UUID, uuid.UUID | None]:
-    """Il gruppo di ognuno dei `prodotti` dell'utente (quelli di altri utenti non ci sono)."""
+) -> dict[uuid.UUID, CandidatoProdotto]:
+    """Nome, marca, formato e gruppo di ognuno dei `prodotti` dell'utente, come li riceve il
+    modello (spec, «Chiamata al modello»); quelli di altri utenti non ci sono."""
     if not prodotti:
         return {}
     righe = await session.execute(
-        select(Product.id, Product.group_id).where(
-            Product.user_id == user_id, Product.id.in_(list(prodotti))
-        )
+        select(
+            Product.id,
+            Product.nome,
+            Product.marca,
+            Product.dimensione_base,
+            Product.unita_base,
+            Product.group_id,
+        ).where(Product.user_id == user_id, Product.id.in_(list(prodotti)))
     )
-    return {r.id: r.group_id for r in righe}
+    return {
+        r.id: CandidatoProdotto(
+            id=r.id,
+            nome=r.nome,
+            marca=r.marca,
+            dimensione=(
+                DimensioneBase(r.dimensione_base, UnitaBase(r.unita_base))
+                if r.dimensione_base is not None and r.unita_base is not None
+                else None
+            ),
+            gruppo_id=r.group_id,
+        )
+        for r in righe
+    }
 
 
 async def blocca_righe_da_abbinare(

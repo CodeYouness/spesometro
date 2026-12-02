@@ -7,9 +7,11 @@ conteggi.
 Passi per riga (spec, «Passi del matching»): (1) «non prodotto» per regola → `non_prodotto`
 vero; (2) alias esatto (stesso utente, catena e testo grezzo, non rifiutato) → il suo prodotto,
 senza modello; (3) i primi 10 candidati per somiglianza a trigrammi; (4) somiglianza ≥ soglia
-alta → il primo candidato, senza modello (la scelta del modello tra i candidati arriva con il
-ticket 11); (5) altrimenti il modello propone prodotto e gruppo, creati `auto`. Ogni
-abbinamento nuovo crea un `ProductAlias` `auto` e scrive `product_id` sulla riga.
+alta → il primo candidato, senza modello; tra soglia bassa e alta il modello sceglie uno dei
+candidati o propone un prodotto nuovo; (5) sotto la bassa il modello propone prodotto e gruppo,
+creati `auto`, senza candidati. Righe di zona grigia e righe nuove vanno al modello nella stessa
+chiamata per scontrino. Ogni abbinamento nuovo crea un `ProductAlias` `auto` e scrive
+`product_id` sulla riga.
 
 Righe identiche (stessa catena e stesso testo grezzo) si decidono una volta sola e portano allo
 stesso `Product`. I gruppi nuovi con la stessa chiave (`chiave_gruppo_nuovo`) nello stesso
@@ -23,7 +25,7 @@ se non resta nulla da decidere, il modello non si chiama. Gli errori del servizi
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -37,6 +39,7 @@ from spesometro_core.decisione_matching import (
     decidi_passo,
 )
 from spesometro_core.matching_modello import (
+    CandidatoProdotto,
     DimensioneBase,
     EsitoRiga,
     GruppoNuovo,
@@ -62,7 +65,7 @@ from spesometro_db.catalogo import (
     crea_alias,
     crea_gruppo,
     crea_prodotto,
-    gruppi_dei_prodotti,
+    prodotti_candidati,
     scontrino_da_abbinare,
     segna_non_prodotto,
     valori_alias,
@@ -180,16 +183,16 @@ async def abbina_scontrino(
         non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
         testi = _per_testo(scontrino, normalizzate)
         testi = await _con_alias_e_candidati(session, user_id, scontrino.catena, testi)
-        # Il gruppo dei prodotti scelti per somiglianza, per l'esito.
-        gruppi = await gruppi_dei_prodotti(
+        # Nome, marca, formato e gruppo dei candidati: per il modello e per l'esito.
+        dettagli = await prodotti_candidati(
             session,
             user_id=user_id,
-            prodotti=[t.passo.product_id for t in testi if _per_somiglianza(t)],
+            prodotti={c.product_id for t in testi for c in t.candidati},
         )
     al_modello = [t for t in testi if t.alias is None and not _per_somiglianza(t)]
     # Ticket 12: i gruppi dell'utente come candidati. Qui ogni prodotto nuovo ha un gruppo nuovo.
     decisione = await decidi_righe(
-        provider, [_riga_da_decidere(t, scontrino) for t in al_modello], gruppi=[]
+        provider, [_riga_da_decidere(t, scontrino, dettagli) for t in al_modello], gruppi=[]
     )
     dal_modello = {
         t.testo_grezzo: esito for t, esito in zip(al_modello, decisione.decisioni, strict=True)
@@ -201,6 +204,7 @@ async def abbina_scontrino(
         await segna_non_prodotto(session, user_id=user_id, righe=non_prodotti)
         for riga in non_prodotti:
             esiti[riga] = EsitoRigaMatching(riga, Passo.NON_PRODOTTO)
+        gruppi = {p: d.gruppo_id for p, d in dettagli.items()}
         scrittura = _Scrittura(session, user_id=user_id, scontrino=scontrino, gruppi=gruppi)
         for testo in testi:
             righe = [r.id for r in testo.righe if r.id in ancora]
@@ -269,7 +273,25 @@ def _per_testo(
     return testi
 
 
-def _riga_da_decidere(testo: _TestoDaDecidere, scontrino: ScontrinoDaAbbinare) -> RigaDaDecidere:
+def candidati_per_il_modello(
+    candidati: Sequence[Candidato], dettagli: Mapping[uuid.UUID, CandidatoProdotto]
+) -> tuple[CandidatoProdotto, ...]:
+    """I candidati che il modello riceve per una riga, in ordine di somiglianza (spec, passo 4).
+
+    Solo in zona grigia (tra soglia bassa e alta): sotto la bassa il modello propone direttamente
+    un prodotto nuovo, senza candidati; sopra l'alta il modello non si chiama. Un candidato senza
+    dettagli (prodotto non dell'utente) non si manda.
+    """
+    if decidi_passo(candidati).passo is not Passo.MODELLO_CANDIDATI:
+        return ()
+    return tuple(dettagli[c.product_id] for c in candidati if c.product_id in dettagli)
+
+
+def _riga_da_decidere(
+    testo: _TestoDaDecidere,
+    scontrino: ScontrinoDaAbbinare,
+    dettagli: Mapping[uuid.UUID, CandidatoProdotto],
+) -> RigaDaDecidere:
     dimensione = testo.normalizzata.dimensione
     return RigaDaDecidere(
         testo_grezzo=testo.testo_grezzo,
@@ -280,6 +302,7 @@ def _riga_da_decidere(testo: _TestoDaDecidere, scontrino: ScontrinoDaAbbinare) -
             if dimensione is None
             else DimensioneBase(dimensione.quantita_base, dimensione.unita_base)
         ),
+        candidati=candidati_per_il_modello(testo.candidati, dettagli),
     )
 
 
@@ -321,9 +344,11 @@ class _Scrittura:
                 raise ValueError(f"passo senza abbinamento: {esito.passo}")
             case RigaNonValida(motivo=motivo):
                 return [EsitoRigaMatching(r, None, motivo=motivo) for r in righe]
-            case SceltaCandidato():
-                # Senza candidati (ticket 10–11) il dominio non può sceglierne uno.
-                raise NotImplementedError("scelta tra candidati: ticket 11")
+            case SceltaCandidato(prodotto_id=product_id, confidenza=confidenza):
+                # Il dominio ha già verificato che sia tra i candidati di questa riga.
+                return await self._abbina(
+                    testo, righe, Passo.MODELLO_CANDIDATI, product_id, confidenza
+                )
             case ProdottoNuovo():
                 return await self._prodotto_nuovo(testo, righe, esito)
 
