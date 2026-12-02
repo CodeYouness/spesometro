@@ -59,8 +59,11 @@ dipendenze = getattr(app.state, "dipendenze_di_test", None)
 if dipendenze is None:
     session_factory = create_session_factory(create_engine(DATABASE_URL_FINTO, pool_size=1))
     storage = StorageFinto()
-    # La home elenca le bozze aperte: senza database, una lettura finta e vuota.
-    bozze_aperte: LetturaBozzeAperte | None = nessuna_bozza
+    # La home elenca le bozze aperte: senza database, una lettura finta e vuota, salvo i test
+    # che ne mettono una in `app.state` prima di eseguirlo.
+    bozze_aperte: LetturaBozzeAperte | None = getattr(
+        app.state, "bozze_aperte_di_test", nessuna_bozza
+    )
 else:
     session_factory, storage = dipendenze
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta

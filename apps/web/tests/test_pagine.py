@@ -1,6 +1,7 @@
 """Pagine /login e home con l'utente di test di NiceGUI (montaggio `ui.run_with`)."""
 
 import uuid
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -161,3 +162,40 @@ async def test_login_con_sessione_scaduta_mostra_il_form(user: User) -> None:
 
     await user.should_see(marker="accedi")
     await user.should_not_see(marker="email-utente")
+
+
+# --- Home col database giù ----------------------------------------------------------------
+
+
+async def _bozze_illeggibili(user_id: uuid.UUID) -> list[object]:
+    # Il pooler non risponde; il messaggio porta dati che non devono finire nei log.
+    raise ConnectionRefusedError("LATTE PS UHT 1L 2,58")
+
+
+@pytest.fixture
+def _bozze_aperte_guaste() -> Iterator[None]:
+    app.state.bozze_aperte_di_test = _bozze_illeggibili
+    yield
+    del app.state.bozze_aperte_di_test
+
+
+@pytest.fixture
+def user_database_giu(_bozze_aperte_guaste: None, user: User) -> User:
+    # `_bozze_aperte_guaste` prima: il main file la legge quando il `user` lo esegue.
+    return user
+
+
+async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
+    user_database_giu: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    user = user_database_giu
+    await user.open("/login")
+
+    await _entra(user, "giusta")
+
+    await user.should_see(marker="email-utente")
+    await user.should_see(marker="esci")
+    await user.should_see(marker="link-caricamento")
+    await user.should_not_see(marker="bozze-aperte")
+    assert "ConnectionRefusedError" in caplog.text
+    assert "LATTE" not in caplog.text

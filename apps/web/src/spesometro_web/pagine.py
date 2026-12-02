@@ -1,5 +1,7 @@
 """Pagine `/login` e home. Registrate da `registra_pagine` con le dipendenze iniettate."""
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable
 from typing import assert_never
 from urllib.parse import urlsplit
@@ -26,6 +28,8 @@ from spesometro_web.sessione import (
     sessione_presente,
     utente_corrente_id,
 )
+
+log = logging.getLogger(__name__)
 
 type FunzioneAccesso = Callable[[str, str, str], Awaitable[Esito]]
 
@@ -116,7 +120,14 @@ def registra_pagine(
         ui.label(app.storage.user[CHIAVE_EMAIL]).mark("email-utente")
         ui.link("Carica uno scontrino", PERCORSO_CARICAMENTO).mark("link-caricamento")
         ui.button("Esci", on_click=esci).mark("esci")
-        bozze = await bozze_aperte(user_id)
+        try:
+            bozze = await bozze_aperte(user_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            # Database giù: la home resta usabile, senza elenco. Solo il tipo nel log.
+            log.warning("Bozze aperte non lette: %s", type(errore).__name__)
+            bozze = []
         if bozze:
             with ui.column().mark("bozze-aperte"):
                 ui.label("Bozze aperte").classes("text-lg")
