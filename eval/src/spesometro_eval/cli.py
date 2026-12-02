@@ -1,8 +1,11 @@
-"""Comandi: `scheletro`, `valida`, `report`, `estrai`.
+"""Comandi: `scheletro`, `valida`, `report`, `estrai`, `matching`, `report-matching`.
 
-`estrai --tipo {scontrini,pagine,tutti}` sceglie cosa estrarre (default `tutti`). Solo `estrai`
-usa la rete (chiama il provider scelto con `VISION_PROVIDER` o `--provider`) e scrive le
-predizioni di scontrini e pagine in `data/predizioni/<modello>/`, fuori da git. Gli altri non
+`estrai --tipo {scontrini,pagine,tutti}` sceglie cosa estrarre (default `tutti`). `estrai` e
+`matching` usano la rete: `estrai` chiama il provider di visione (`VISION_PROVIDER` o
+`--provider`) e scrive le predizioni di scontrini e pagine in `data/predizioni/<modello>/`;
+`matching` rigioca il matching col modello di testo (`TEXT_PROVIDER` o `--provider`) in un
+Postgres usa e getta in locale (`EVAL_DATABASE_URL` o `--database-url`, mai avviato da qui) e
+scrive `data/predizioni/<modello>/matching/rigioco.json`. Tutto fuori da git. Gli altri non
 toccano modelli né rete.
 """
 
@@ -25,6 +28,7 @@ from spesometro_core.provider.base import Provider
 from spesometro_core.riduzione_immagine import ErroreImmagine
 
 from spesometro_eval.caricamento import (
+    CARTELLA_MATCHING,
     CARTELLA_SCONTRINI,
     CARTELLA_VOLANTINI,
     ErroreGolden,
@@ -42,6 +46,18 @@ from spesometro_eval.modelli import (
     PredizioneScontrino,
 )
 from spesometro_eval.report import costruisci_report
+from spesometro_eval.report_matching import costruisci_report_matching
+from spesometro_eval.rigioco_matching import (
+    OPZIONE_DATABASE,
+    VARIABILE_DATABASE,
+    ErroreRigioco,
+    cartelle_con_rigioco,
+    leggi_predizione,
+    rigioca_su_database_nuovo,
+    scontrini_in_ordine,
+    scrivi_predizione,
+    url_del_database,
+)
 from spesometro_eval.scorer import SOGLIA_SOMIGLIANZA
 
 RADICE = Path(__file__).resolve().parents[3]
@@ -65,6 +81,10 @@ _ERRORI_DI_ESTRAZIONE = (
     NoResponseError,
     OSError,  # immagine mancante o illeggibile
 )
+
+# Errori del servizio del modello durante il rigioco del matching (rete, 429 dopo il backoff):
+# il rigioco si ferma senza scrivere la predizione. Il resto è un bug e sale.
+_ERRORI_DEL_SERVIZIO = (anthropic.APIError, MistralError, NoResponseError)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -118,6 +138,42 @@ def _parser() -> argparse.ArgumentParser:
         "--provider",
         help="provider (anthropic, mistral...); se omesso vale VISION_PROVIDER",
     )
+
+    matching = sub.add_parser(
+        "matching",
+        help="rigioca il matching sul golden set in un Postgres usa e getta (usa la rete)",
+    )
+    matching.add_argument("--golden", type=Path, default=GOLDEN)
+    matching.add_argument("--data", type=Path, default=DATA)
+    matching.add_argument(
+        "--out",
+        type=Path,
+        default=PREDIZIONI,
+        help="cartella base: la predizione va in <out>/<modello>/matching/ (default %(default)s)",
+    )
+    matching.add_argument(
+        "--provider",
+        help="modello di testo (anthropic, mistral...); se omesso vale TEXT_PROVIDER",
+    )
+    matching.add_argument(
+        OPZIONE_DATABASE,
+        dest="database_url",
+        help=f"URL del Postgres usa e getta, solo in locale; se omesso vale {VARIABILE_DATABASE}",
+    )
+
+    report_matching = sub.add_parser(
+        "report-matching", help="scrive il report del matching dai rigiochi di uno o più modelli"
+    )
+    report_matching.add_argument("--golden", type=Path, default=GOLDEN)
+    report_matching.add_argument("--data", type=Path, default=DATA)
+    report_matching.add_argument(
+        "--predizioni",
+        type=Path,
+        nargs="+",
+        help="cartelle dei modelli (data/predizioni/<modello>); se omesso, tutte quelle con un "
+        "rigioco del matching",
+    )
+    report_matching.add_argument("--out", type=Path, default=REPORTS)
     return parser
 
 
@@ -294,14 +350,73 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     return 0
 
 
+def _crea_provider_testo(nome: str | None) -> Provider:
+    from spesometro_core.provider.selezione import (
+        ErroreConfigurazioneProvider,
+        crea_provider_testo,
+    )
+
+    env = dict(os.environ)
+    if nome:
+        env["TEXT_PROVIDER"] = nome
+    try:
+        return crea_provider_testo(env)
+    except ErroreConfigurazioneProvider as e:
+        raise ErroreRigioco(f"{e} (modello di testo da --provider o TEXT_PROVIDER)") from None
+
+
+def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
+    """Prima i controlli (URL, provider, golden set), poi il rigioco: se falliscono, nulla si
+    scrive."""
+    url = url_del_database(args.database_url, os.environ)
+    provider = provider or _crea_provider_testo(args.provider)
+    scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
+    try:
+        predizione = rigioca_su_database_nuovo(url, provider, scontrini)
+    except _ERRORI_DEL_SERVIZIO as e:
+        raise ErroreRigioco(
+            f"rigioco interrotto, nessuna predizione scritta: {type(e).__name__}: {e}"
+        ) from e
+    destinazione = scrivi_predizione(args.out, predizione)
+    print(
+        f"OK: {len(predizione.righe)} righe di {len(scontrini)} scontrini, "
+        f"costo {predizione.costo_usd} USD, in {destinazione}"
+    )
+    return 0
+
+
+def _report_matching(args: argparse.Namespace) -> int:
+    golden = carica_golden(args.golden, args.data)
+    matching = carica_golden_matching(args.golden, golden.scontrini)
+    if matching is None:
+        raise ErroreGolden(f"{args.golden / CARTELLA_MATCHING}: golden set del matching mancante")
+    cartelle = args.predizioni or cartelle_con_rigioco(PREDIZIONI)
+    if not cartelle:
+        raise ErroreGolden(f"{PREDIZIONI}: nessun rigioco del matching (prima il comando matching)")
+    predizioni = [leggi_predizione(c) for c in cartelle]
+    args.out.mkdir(parents=True, exist_ok=True)
+    destinazione = args.out / f"report-matching-{matching.testata.versione}-{date.today()}.md"
+    destinazione.write_text(costruisci_report_matching(matching, predizioni))
+    print(destinazione)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None) -> int:
-    """`provider` è il punto d'iniezione dei test; in uso reale lo sceglie `estrai`."""
+    """`provider` è il punto d'iniezione dei test; in uso reale lo scelgono `estrai` e
+    `matching`."""
     args = _parser().parse_args(argv)
-    comandi = {"scheletro": _scheletro, "valida": _valida, "report": _report}
+    comandi = {
+        "scheletro": _scheletro,
+        "valida": _valida,
+        "report": _report,
+        "report-matching": _report_matching,
+    }
     try:
         if args.comando == "estrai":
             return _estrai(args, provider)
+        if args.comando == "matching":
+            return _matching(args, provider)
         return comandi[args.comando](args)
-    except ErroreGolden as e:
+    except (ErroreGolden, ErroreRigioco) as e:
         print(f"ERRORE {e}", file=sys.stderr)
         return 1
