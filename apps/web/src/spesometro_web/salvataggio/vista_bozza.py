@@ -585,6 +585,7 @@ def _azione_conferma(bozza: BozzaInModifica, contesto: ContestoBozza, bloccata: 
                 job_id=contesto.job_id,
                 scontrino=letta.scontrino,
                 stati=letta.stati,
+                adesso=contesto.orologio(),
             )
             if isinstance(esito, Bloccata):
                 blocca(esito.messaggio)

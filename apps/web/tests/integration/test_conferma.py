@@ -7,7 +7,7 @@ caricamento → passo del worker → conferma. Si guarda ciò che c'è nel datab
 import asyncio
 import json
 import uuid
-from datetime import UTC, date, datetime, time
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -72,7 +72,7 @@ async def _conferma(
     assert job is not None
     scontrino = scontrino_della_bozza(job.risultato or {})
     return await conferma_bozza(
-        fabbrica, storage, user_id=user_id, job_id=job_id, scontrino=scontrino
+        fabbrica, storage, user_id=user_id, job_id=job_id, scontrino=scontrino, adesso=ADESSO
     )
 
 
@@ -274,7 +274,9 @@ async def _conferma_corretta(
     job = await job_di_estrazione(fabbrica, user_id=UID, job_id=job_id)
     assert job is not None
     scontrino = scontrino_della_bozza(job.risultato or {}).model_copy(update=correzioni)
-    return await conferma_bozza(fabbrica, storage, user_id=UID, job_id=job_id, scontrino=scontrino)
+    return await conferma_bozza(
+        fabbrica, storage, user_id=UID, job_id=job_id, scontrino=scontrino, adesso=ADESSO
+    )
 
 
 async def test_la_bozza_corretta_fino_a_uno_scontrino_gia_salvato_non_si_conferma(
@@ -498,3 +500,51 @@ async def test_se_la_conferma_solleva_il_pulsante_torna_attivo_e_il_log_non_ha_d
     for valore in ("LATTE PS UHT 1L", "2.58", "2026-11-02"):
         assert valore not in caplog.text
     caplog.clear()  # l'errore è atteso: il controllo del `user` di NiceGUI non deve vederlo
+
+
+# --- Bozza scaduta prima della passata di pulizia ---------------------------------------------
+
+
+async def _creata_il(fabbrica: Fabbrica, job_id: uuid.UUID, quando: datetime) -> None:
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET creato_il = :quando WHERE id = :id"),
+            {"quando": quando, "id": job_id},
+        )
+
+
+async def test_una_bozza_scaduta_non_si_conferma_anche_prima_della_pulizia(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=7, seconds=1))
+
+    esito = await _conferma(fabbrica, storage, job_id)
+
+    assert esito == NonConfermabile()
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []
+    (job,) = await _righe(fabbrica, "SELECT stato, risultato FROM job WHERE id = :id", id=job_id)
+    assert (job["stato"], job["risultato"]["esito"]) == ("done", "scaduta")
+
+
+async def test_una_bozza_di_7_giorni_esatti_si_conferma_ancora(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=7))
+
+    assert isinstance(await _conferma(fabbrica, storage, job_id), Confermata)
+
+
+async def test_confermando_una_bozza_scaduta_la_pagina_dice_che_e_scaduta(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
+    await _creata_il(fabbrica, job_id, ADESSO - timedelta(days=8))
+    await _apri_bozza(user, job_id)
+
+    user.find(marker="conferma").click()
+
+    await user.should_see("Bozza scaduta: non è stata confermata entro 7 giorni.", retries=ATTESA)
+    await user.should_not_see(marker="bozza")
+    assert await _righe(fabbrica, "SELECT id FROM receipt") == []

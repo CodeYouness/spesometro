@@ -347,6 +347,7 @@ async def test_il_file_di_uno_scontrino_confermato_e_respinto_con_data_e_totale_
         user_id=UID,
         job_id=job_id,
         scontrino=scontrino_della_bozza(job.risultato or {}),
+        adesso=ADESSO,
     )
     assert isinstance(esito, Confermata)
 
