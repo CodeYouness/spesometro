@@ -1,5 +1,6 @@
 """Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13); cambia
-prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15); correggi (ticket 16).
+prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15); correggi (ticket 16); rifiuta
+(ticket 17).
 
 Postgres usa e getta; il catalogo si prepara inserendo direttamente prodotti, gruppi e alias
 come li scrive il matching (`stato` `auto`). Dati sintetici.
@@ -20,7 +21,7 @@ from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.matching import abbina_scontrino
-from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
     CampiCorrezione,
@@ -37,6 +38,7 @@ from spesometro_db.revisione import (
     elementi_in_revisione,
     leggi_correzione,
     prodotti_da_verificare,
+    rifiuta_abbinamento,
     sposta_in_gruppo_nuovo,
 )
 from sqlalchemy import func, insert, select, text
@@ -753,3 +755,57 @@ async def test_un_formato_incompatibile_col_gruppo_o_un_prodotto_altrui_non_si_s
         letto = await _prodotto_completo(fabbrica, prodotto)
         assert (letto.stato, letto.dimensione_stimata, letto.nome) == ("auto", True, "Latte UHT")
         assert (letto.dimensione_base, letto.unita_base) == (Decimal("1"), "L")
+
+
+# Rifiuta (ticket 17).
+
+
+async def _job(fabbrica: Fabbrica, user_id: uuid.UUID) -> int:
+    async with fabbrica() as session:
+        return await session.scalar(select(func.count()).where(Job.user_id == user_id)) or 0
+
+
+async def test_il_rifiuto_rifiuta_l_alias_e_rimanda_da_abbinare_le_righe_di_quella_catena(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    latte = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io))
+    alias = await _alias(fabbrica, io, latte, testo="LATTE UHT 1L")
+    righe = [await _riga_di(fabbrica, io, product_id=latte) for _ in range(2)]
+    eurospin = await _riga_di(fabbrica, io, catena="eurospin", product_id=latte)
+    altro_testo = await _riga_di(fabbrica, io, testo="LATTE INTERO", product_id=latte)
+
+    async with fabbrica() as session, session.begin():
+        assert await rifiuta_abbinamento(session, user_id=io, alias_id=alias) is True
+
+    assert (await _stato_alias(fabbrica, alias))[0] == "rifiutato"
+    for riga in righe:
+        letta = await _prodotto_della_riga(fabbrica, riga)
+        assert (letta.product_id, letta.non_prodotto) == (None, False)
+        assert (letta.stato, letta.fonte) == ("auto", "scontrino")
+    assert (await _prodotto_della_riga(fabbrica, eurospin)).product_id == latte
+    assert (await _prodotto_della_riga(fabbrica, altro_testo)).product_id == latte
+    # Nessun riabbinamento automatico: niente `Job`, le righe restano da abbinare fino a
+    # «riprova»; il prodotto resta nel catalogo.
+    assert await _job(fabbrica, io) == 0
+    assert (await _prodotto_completo(fabbrica, latte)).stato == "auto"
+    assert alias not in [e.id for e in await _elenco(fabbrica, io)]
+
+
+async def test_il_rifiuto_su_un_alias_dell_altro_utente_o_non_piu_auto_non_scrive_nulla(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    suo = await _prodotto(fabbrica, altro, await _gruppo(fabbrica, altro))
+    suo_alias = await _alias(fabbrica, altro, suo)
+    sua_riga = await _riga_di(fabbrica, altro, product_id=suo)
+    mio = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io))
+    confermato = await _alias(fabbrica, io, mio, stato="rivisto")
+
+    async with fabbrica() as session, session.begin():
+        assert await rifiuta_abbinamento(session, user_id=io, alias_id=suo_alias) is False
+        assert await rifiuta_abbinamento(session, user_id=io, alias_id=confermato) is False
+
+    assert (await _stato_alias(fabbrica, suo_alias))[0] == "auto"
+    assert (await _stato_alias(fabbrica, confermato))[0] == "rivisto"
+    assert (await _prodotto_della_riga(fabbrica, sua_riga)).product_id == suo

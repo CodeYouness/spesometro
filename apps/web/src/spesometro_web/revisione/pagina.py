@@ -9,10 +9,10 @@ Sotto la coda, la sezione «Attributi da verificare» elenca i prodotti già con
 attributi non verificati: la conferma non vale per gli attributi (ADR 0021 punto 10), quindi la
 pagina continua a segnarli; non sono elementi in revisione e la home non li conta.
 
-Le azioni stanno in `_azioni_abbinamento`, `_azioni_prodotto` e `_azioni_da_verificare`: i
-ticket 14–17 (cambia prodotto, cambia gruppo, correggi, rifiuta) ci aggiungono i loro pulsanti,
-con `ContestoRevisione` per scrivere e ridisegnare l'elenco. I dialoghi delle azioni stanno in
-`dialoghi.py`, con i loro selettori.
+Le azioni stanno in `_azioni_abbinamento` (conferma, cambia prodotto, rifiuta),
+`_azioni_prodotto` (conferma, cambia gruppo, correggi) e `_azioni_da_verificare` (correggi, con
+la spunta «attributi verificati»), con `ContestoRevisione` per scrivere e ridisegnare l'elenco.
+I dialoghi delle azioni stanno in `dialoghi.py`, con i loro selettori.
 
 Logica pura, testata in CI: `testo_formato` e `formato_in_evidenza` (il formato proposto dal
 modello si vede subito), `testo_attributi` e `da_verificare`.
@@ -20,7 +20,8 @@ modello si vede subito), `testo_attributi` e `da_verificare`.
 Selettori per i test: `elenco-revisione` (contenitore, figli in ordine), `elemento-revisione` e
 `elemento-<id>` (un elemento: id dell'alias o del prodotto), `conferma` e `conferma-<id>`,
 `non-rivisto` (badge), `formato-stimato`, `da-verificare-<id>`, `revisione-vuota`,
-`attributi-da-verificare` (sezione), `prodotto-da-verificare` e `prodotto-da-verificare-<id>`.
+`attributi-da-verificare` (sezione), `prodotto-da-verificare` e `prodotto-da-verificare-<id>`,
+`rifiuta` e `rifiuta-<id>`; quelli dei dialoghi in `dialoghi.py`.
 """
 
 from decimal import Decimal
@@ -36,6 +37,7 @@ from spesometro_db.revisione import (
     conferma_prodotto,
     elementi_in_revisione,
     prodotti_da_verificare,
+    rifiuta_abbinamento,
 )
 from starlette.responses import RedirectResponse
 
@@ -108,11 +110,26 @@ def _pulsante_conferma(elemento: ElementoInRevisione, contesto: ContestoRevision
     ui.button("Conferma", on_click=conferma).mark(f"conferma conferma-{elemento.id}")
 
 
+def _pulsante_rifiuta(elemento: AbbinamentoInRevisione, contesto: ContestoRevisione) -> None:
+    """Rifiuta l'abbinamento senza indicare quello giusto: le righe tornano da abbinare (la home
+    offre «riprova») e quel prodotto non viene più proposto per quel testo in quella catena."""
+
+    async def rifiuta() -> None:
+        async with contesto.session_factory() as session, session.begin():
+            await rifiuta_abbinamento(session, user_id=contesto.user_id, alias_id=elemento.id)
+        await contesto.aggiorna()
+
+    ui.button("Rifiuta", on_click=rifiuta).props("flat color=negative").mark(
+        f"rifiuta rifiuta-{elemento.id}"
+    )
+
+
 def _azioni_abbinamento(elemento: AbbinamentoInRevisione, contesto: ContestoRevisione) -> None:
-    """I pulsanti di un abbinamento: conferma e cambia prodotto (ticket 17 aggiunge rifiuta)."""
+    """I pulsanti di un abbinamento: conferma, cambia prodotto e rifiuta."""
     with ui.row():
         _pulsante_conferma(elemento, contesto)
         pulsante_cambia_prodotto(elemento, contesto)
+        _pulsante_rifiuta(elemento, contesto)
 
 
 def _azioni_prodotto(elemento: ProdottoInRevisione, contesto: ContestoRevisione) -> None:

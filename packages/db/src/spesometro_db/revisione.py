@@ -12,8 +12,14 @@ confermati con gli attributi non verificati: non sono in revisione, ma restano �
 
 Le funzioni ricevono la sessione e lavorano dentro la transazione di chi chiama; ogni query e
 ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente, o non più
-`auto`, non scrive nulla e restituisce `False`. Le azioni dei ticket 14–17 (cambia prodotto,
-cambia gruppo, correggi, rifiuta) si aggiungono qui accanto a `conferma_*`.
+`auto`, non scrive nulla e restituisce `False`.
+
+Azioni: `conferma_*` (ticket 13); `cambia_prodotto` con la ricerca `cerca_prodotti` (14);
+`cambia_gruppo` e `sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo`
+(15); `correggi_prodotto`, con `leggi_correzione` e `valori_correzione` (16), che vale anche per
+i prodotti `rivisto` con attributi da verificare; `rifiuta_abbinamento` (17). Le funzioni
+`leggi_*`, `valori_*` e `gruppi_proponibili` sono pure: un campo non valido è un
+`CampoNonValido` con il messaggio per la pagina.
 """
 
 import re
@@ -682,5 +688,43 @@ async def correggi_prodotto(
         return valori
     await session.execute(
         update(Product).where(Product.id == product_id, Product.user_id == user_id).values(**valori)
+    )
+    return True
+
+
+# Rifiuta (ticket 17).
+
+
+async def rifiuta_abbinamento(
+    session: AsyncSession, *, user_id: uuid.UUID, alias_id: uuid.UUID
+) -> bool:
+    """Rifiuta l'abbinamento `alias_id` senza indicare quello giusto.
+
+    L'alias diventa `rifiutato` e resta nel database (ADR 0014 punto 11): da lì il passo alias
+    lo ignora e i candidati di quel testo in quella catena non ripropongono il suo prodotto
+    (`catalogo.candidati_simili`). Le righe dell'utente con quel testo e quella catena, abbinate
+    a quel prodotto, tornano da abbinare (`product_id` vuoto, `non_prodotto` falso) con la loro
+    provenienza. Nessun `Job`: restano da abbinare finché l'utente non usa «riprova» sul loro
+    scontrino. Il prodotto resta nel catalogo.
+
+    `False` (nulla scritto) se l'alias non è dell'utente o non è più `auto`.
+    """
+    rifiutato = (
+        await session.execute(
+            update(ProductAlias)
+            .where(ProductAlias.id == alias_id, _alias_in_revisione(user_id))
+            .values(stato=StatoProvenienza.RIFIUTATO.value)
+            .returning(ProductAlias.catena, ProductAlias.testo_grezzo, ProductAlias.product_id)
+        )
+    ).one_or_none()
+    if rifiutato is None:
+        return False
+    await session.execute(
+        update(ReceiptLine)
+        .where(
+            _righe_del_testo(user_id, catena=rifiutato.catena, testo_grezzo=rifiutato.testo_grezzo),
+            ReceiptLine.product_id == rifiutato.product_id,
+        )
+        .values(product_id=None, non_prodotto=False)
     )
     return True

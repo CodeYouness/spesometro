@@ -410,3 +410,22 @@ async def test_la_spunta_attributi_verificati_toglie_il_prodotto_da_quelli_da_ve
     await user.should_not_see(marker=f"prodotto-da-verificare-{latte}")
     letto = await _prodotto_letto(fabbrica, latte)
     assert (letto.attributi, letto.attributi_verificati) == (["glutine", "lattosio"], True)
+
+
+# Rifiuta (ticket 17).
+
+
+async def test_il_pulsante_di_rifiuto_toglie_l_abbinamento_dall_elenco(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica, stato="rivisto")
+    alias = await _alias(fabbrica, latte)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"rifiuta-{alias}").click()
+
+    await user.should_not_see(marker=f"elemento-{alias}")
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("rifiutato", latte)
+    # Il prodotto resta nel catalogo.
+    assert (await _prodotto_letto(fabbrica, latte)).stato == "rivisto"
