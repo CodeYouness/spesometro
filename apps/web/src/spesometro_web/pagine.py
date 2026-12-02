@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import uuid
 from collections.abc import Awaitable, Callable
 from typing import assert_never
 from urllib.parse import urlsplit
@@ -17,7 +18,19 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
+from spesometro_web.matching.riprova import (
+    FunzioneRiprova,
+    LetturaMatchingHome,
+    ScontrinoConRigheDaAbbinare,
+    StatoMatchingHome,
+    messaggio_riprova,
+    offri_riprova,
+    testo_elementi_in_revisione,
+    testo_righe_da_abbinare,
+    testo_scontrino,
+)
 from spesometro_web.orologio import Orologio
+from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
 from spesometro_web.salvataggio.pagina_job import percorso_job
@@ -74,10 +87,42 @@ def testo_bozza(bozza: BozzaAperta) -> str:
     return f"Da confermare: {NOMI_CATENA[scontrino.catena]}, totale {euro(scontrino.totale)}"
 
 
+type Clic = Callable[[], Awaitable[None]]
+
+
+def _mostra_scontrino(scontrino: ScontrinoConRigheDaAbbinare, riprova: Clic) -> None:
+    with ui.row().mark(f"scontrino-da-abbinare scontrino-da-abbinare-{scontrino.receipt_id}"):
+        ui.label(testo_scontrino(scontrino))
+        if offri_riprova(scontrino):
+            ui.button("Riprova", on_click=riprova).mark(f"riprova riprova-{scontrino.receipt_id}")
+        elif scontrino.matching_in_corso:
+            ui.label("Abbinamento in corso").mark(
+                f"matching-in-corso matching-in-corso-{scontrino.receipt_id}"
+            )
+
+
+def _mostra_matching(stato: StatoMatchingHome, riprova: Callable[[uuid.UUID], Clic]) -> None:
+    """I due contatori (anche a zero), il link alla coda e gli scontrini con righe da abbinare."""
+    with ui.column().mark("matching-home"):
+        ui.label(testo_righe_da_abbinare(stato.righe_da_abbinare)).mark("righe-da-abbinare")
+        ui.link(testo_elementi_in_revisione(stato.elementi_in_revisione), PERCORSO_REVISIONE).mark(
+            "elementi-in-revisione"
+        )
+        for scontrino in stato.scontrini:
+            _mostra_scontrino(scontrino, riprova(scontrino.receipt_id))
+
+
 def registra_pagine(
-    *, accedi: FunzioneAccesso, orologio: Orologio, bozze_aperte: LetturaBozzeAperte
+    *,
+    accedi: FunzioneAccesso,
+    orologio: Orologio,
+    bozze_aperte: LetturaBozzeAperte,
+    matching_home: LetturaMatchingHome,
+    riprova_matching: FunzioneRiprova,
 ) -> None:
-    """`bozze_aperte` legge le bozze aperte dell'utente della sessione per l'elenco della home."""
+    """`bozze_aperte` legge le bozze aperte dell'utente della sessione per l'elenco della home;
+    `matching_home` i contatori del matching e gli scontrini con righe da abbinare;
+    `riprova_matching` accoda un `Job` di matching nuovo per uno scontrino dell'utente."""
 
     @ui.page("/login")
     def login(redirect_to: str = HOME) -> RedirectResponse | None:
@@ -133,4 +178,26 @@ def registra_pagine(
                 ui.label("Bozze aperte").classes("text-lg")
                 for bozza in bozze:
                     ui.link(testo_bozza(bozza), percorso_job(bozza.id)).mark("bozza-aperta")
+
+        @ui.refreshable
+        async def matching() -> None:
+            try:
+                stato = await matching_home(user_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception as errore:
+                # Database giù: la home resta usabile, senza contatori. Solo il tipo nel log.
+                log.warning("Contatori del matching non letti: %s", type(errore).__name__)
+                return
+            _mostra_matching(stato, riprova)
+
+        def riprova(receipt_id: uuid.UUID) -> Clic:
+            async def clic() -> None:
+                esito = await riprova_matching(user_id, receipt_id)
+                ui.notify(messaggio_riprova(esito))
+                await matching.refresh()
+
+            return clic
+
+        await matching()
         return None
