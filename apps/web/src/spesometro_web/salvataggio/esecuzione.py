@@ -50,6 +50,7 @@ from spesometro_web.storage import Storage
 log = logging.getLogger(__name__)
 
 CHIAVE_ESITO = "esito"
+ESECUZIONE_TARDIVA = "Job %s: non più running (esecuzione arrivata tardi), nulla scritto"
 CHIAVE_RECEIPT_ID = "receipt_id"
 
 # Il tipo di `Job` di questo modulo: chi accoda, chi esegue e chi legge usano questo nome.
@@ -172,6 +173,9 @@ async def esegui_estrazione(
     Un'eccezione dell'estrazione non sale al worker: decide `fallimento_di`. `CancelledError`
     invece sale sempre e il `Job` resta `running` finché il lease scade. Un errore del database
     sale anch'esso. Nessun dato dello scontrino nei log: solo l'id del `Job` e i tipi.
+
+    Un'esecuzione arrivata tardi (lease scaduto, `Job` liberato e rieseguito, ora non più
+    `running`) non scrive nulla (la coda lo garantisce) e non elimina l'originale.
     """
     payload = job.payload or {}
     try:
@@ -192,10 +196,15 @@ async def esegui_estrazione(
         else await _receipt_con_chiave(session_factory, user_id=job.user_id, chiave=chiave)
     )
     if gia_salvato is None:
-        await completa(session_factory, job.id, risultato_estrazione(esito))
-        log.info("Job %s: bozza da confermare", job.id)
+        if await completa(session_factory, job.id, risultato_estrazione(esito)):
+            log.info("Job %s: bozza da confermare", job.id)
+        else:
+            log.warning(ESECUZIONE_TARDIVA, job.id)
         return
-    await completa(session_factory, job.id, risultato_duplicata(esito, gia_salvato))
+    if not await completa(session_factory, job.id, risultato_duplicata(esito, gia_salvato)):
+        # Il `Job` è di un'altra esecuzione: l'originale potrebbe servirle ancora.
+        log.warning(ESECUZIONE_TARDIVA, job.id)
+        return
     log.info("Job %s: scontrino già salvato (Receipt %s)", job.id, gia_salvato)
     await _elimina_originale(job, storage)
 
@@ -242,11 +251,18 @@ async def _registra_fallimento(
     adesso: datetime,
 ) -> None:
     fallimento = fallimento_di(errore)
+    stato: StatoJob | None
     if fallimento.decisione is Decisione.FALLISCI_SUBITO:
-        await fallisci(session_factory, job.id, fallimento.errore, risultato=fallimento.risultato)
-        stato = StatoJob.FAILED
+        scritto = await fallisci(
+            session_factory, job.id, fallimento.errore, risultato=fallimento.risultato
+        )
+        stato = StatoJob.FAILED if scritto else None
     else:
         stato = await rimetti_in_coda(session_factory, job.id, fallimento.errore, adesso=adesso)
+    if stato is None:
+        # Il `Job` è di un'altra esecuzione: niente da scrivere né da eliminare.
+        log.warning(ESECUZIONE_TARDIVA, job.id)
+        return
     log.warning(
         "Job %s: estrazione non riuscita (%s), ora %s", job.id, type(errore).__name__, stato
     )

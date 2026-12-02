@@ -119,9 +119,13 @@ async def prendi_prossimo(
 
 async def completa(
     session_factory: FabbricaSessioni, job_id: uuid.UUID, risultato: dict[str, Any]
-) -> None:
-    """`done` con il `risultato`; il lease si azzera."""
-    await _aggiorna(
+) -> bool:
+    """`done` con il `risultato`; il lease si azzera.
+
+    Solo un `Job` ancora `running`: un completamento arrivato tardi (lease scaduto, `Job`
+    liberato e rieseguito) non scrive nulla. Restituisce `True` se ha scritto.
+    """
+    return await _aggiorna_se_running(
         session_factory,
         job_id,
         stato=StatoJob.DONE.value,
@@ -136,13 +140,14 @@ async def fallisci(
     errore: str,
     *,
     risultato: dict[str, Any] | None = None,
-) -> None:
+) -> bool:
     """`failed` subito con l'`errore`, qualunque sia il numero di tentativi.
 
     `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo).
+    Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
     valori: dict[str, Any] = {"risultato": risultato} if risultato is not None else {}
-    await _aggiorna(
+    return await _aggiorna_se_running(
         session_factory,
         job_id,
         stato=StatoJob.FAILED.value,
@@ -154,18 +159,24 @@ async def fallisci(
 
 async def rimetti_in_coda(
     session_factory: FabbricaSessioni, job_id: uuid.UUID, errore: str, *, adesso: datetime
-) -> StatoJob:
+) -> StatoJob | None:
     """Di nuovo `pending` se restano tentativi, altrimenti `failed` con l'`errore`.
 
     Un `Job` di nuovo `pending` si riprende solo dopo `attesa_prima_del_nuovo_tentativo`
-    (`lease_scade_il` fa da «non prima di»). Restituisce lo stato in cui il `Job` è finito.
+    (`lease_scade_il` fa da «non prima di»). Restituisce lo stato in cui il `Job` è finito, o
+    `None` se il `Job` non è più `running` (esecuzione arrivata tardi): allora non scrive nulla.
     """
     async with session_factory() as session, session.begin():
-        tentativi = await session.scalar(
-            select(Job.tentativi).where(Job.id == job_id).with_for_update()
-        )
-        if tentativi is None:
+        riga = (
+            await session.execute(
+                select(Job.stato, Job.tentativi).where(Job.id == job_id).with_for_update()
+            )
+        ).one_or_none()
+        if riga is None:
             raise LookupError(f"Job {job_id} inesistente")
+        if riga.stato != StatoJob.RUNNING.value:
+            return None
+        tentativi = riga.tentativi
         stato = stato_dopo_interruzione(tentativi)
         valori = _valori_interruzione(stato, errore)
         if stato is StatoJob.PENDING:
@@ -204,6 +215,14 @@ def _valori_interruzione(stato: StatoJob, errore: str) -> dict[str, Any]:
     return valori
 
 
-async def _aggiorna(session_factory: FabbricaSessioni, job_id: uuid.UUID, **valori: Any) -> None:
+async def _aggiorna_se_running(
+    session_factory: FabbricaSessioni, job_id: uuid.UUID, **valori: Any
+) -> bool:
     async with session_factory() as session, session.begin():
-        await session.execute(update(Job).where(Job.id == job_id).values(**valori))
+        risultato = await session.execute(
+            update(Job)
+            .where(Job.id == job_id, Job.stato == StatoJob.RUNNING.value)
+            .values(**valori)
+            .returning(Job.id)
+        )
+        return risultato.one_or_none() is not None

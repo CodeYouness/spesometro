@@ -18,9 +18,10 @@ import httpx2
 import pytest
 from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
-from spesometro_db import accoda, crea_profilo
+from spesometro_db import JobPreso, accoda, crea_profilo
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.caricamento import TIPO_ESTRAZIONE, carica_scontrino
+from spesometro_web.salvataggio.esecuzione import esegui_estrazione
 from spesometro_web.salvataggio.worker import Worker
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import RowMapping, text
@@ -230,3 +231,39 @@ async def test_un_errore_dello_storage_nello_scaricamento_e_passeggero(
     job = await _job(fabbrica, job_id)
     assert (job["stato"], job["errore"]) == ("failed", "ErroreStorage")
     assert provider.chiamate == []
+
+
+# --- Un'esecuzione arrivata tardi (lease scaduto, `Job` rieseguito) -------------------------
+
+
+@pytest.mark.parametrize(
+    "risposta",
+    [
+        risposta_finta(SCONTRINO, motivo_arresto=MotivoArresto.RIFIUTO),
+        anthropic.APIConnectionError(request=RICHIESTA),
+    ],
+    ids=["errore_tipizzato", "errore_passeggero"],
+)
+async def test_un_esecuzione_arrivata_tardi_non_tocca_la_bozza_ne_il_suo_originale(
+    fabbrica: Fabbrica, storage: StorageFinto, risposta: Any
+) -> None:
+    job_id, percorso = await _carica(fabbrica, storage)
+    tardiva = JobPreso(
+        id=job_id, user_id=UID, tipo=TIPO_ESTRAZIONE, payload={"percorso": percorso}, tentativi=1
+    )
+    # Un'altra esecuzione ha già prodotto la bozza da confermare.
+    worker = _worker(fabbrica, storage, ProviderFinto([risposta_finta(SCONTRINO)]))
+    assert await worker.passo() is True
+    prima = await _job(fabbrica, job_id)
+    assert prima["risultato"]["esito"] == "da_confermare"
+
+    await esegui_estrazione(
+        tardiva,
+        session_factory=fabbrica,
+        storage=storage,
+        provider=ProviderFinto([risposta]),
+        orologio=lambda: ADESSO,
+    )
+
+    assert await _job(fabbrica, job_id) == prima
+    assert percorso in storage.oggetti

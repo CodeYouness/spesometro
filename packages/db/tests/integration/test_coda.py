@@ -313,3 +313,53 @@ async def test_la_liberazione_dei_lease_non_tocca_job_di_altri_stati(
     assert await libera_lease_scaduti(fabbrica, adesso=ADESSO + timedelta(days=1)) == 0
     assert (await _job(fabbrica, in_coda))["stato"] == "pending"
     assert (await _job(fabbrica, fatto))["stato"] == "done"
+
+
+# --- Un'esecuzione arrivata tardi non scrive -----------------------------------------------
+
+
+async def _rieseguito_e_confermato(fabbrica: Fabbrica, utente: uuid.UUID) -> uuid.UUID:
+    """Un `Job` la cui prima esecuzione ha superato il lease: liberato, rieseguito, confermato."""
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    dopo = ADESSO + timedelta(minutes=6)
+    await libera_lease_scaduti(fabbrica, adesso=dopo)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=dopo)
+    await completa(fabbrica, job_id, {"esito": "confermata", "receipt_id": "r"})
+    return job_id
+
+
+async def test_un_completamento_arrivato_tardi_non_sovrascrive_la_bozza_confermata(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await _rieseguito_e_confermato(fabbrica, utente)
+    prima = await _job(fabbrica, job_id)
+
+    scritto = await completa(fabbrica, job_id, {"esito": "da_confermare"})
+
+    assert await _job(fabbrica, job_id) == prima
+    assert scritto is False
+
+
+async def test_un_fallimento_arrivato_tardi_non_scrive(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await _rieseguito_e_confermato(fabbrica, utente)
+    prima = await _job(fabbrica, job_id)
+
+    scritto = await fallisci(fabbrica, job_id, "RifiutoDelModello", risultato={"x": 1})
+
+    assert await _job(fabbrica, job_id) == prima
+    assert scritto is False
+
+
+async def test_un_job_non_piu_running_non_si_rimette_in_coda(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await _rieseguito_e_confermato(fabbrica, utente)
+    prima = await _job(fabbrica, job_id)
+
+    stato = await rimetti_in_coda(fabbrica, job_id, "ConnectError", adesso=ADESSO)
+
+    assert await _job(fabbrica, job_id) == prima
+    assert stato is None
