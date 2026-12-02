@@ -1,0 +1,14 @@
+{
+  "coppie": [
+    {
+      "a": {"scontrino": "scontrino", "riga": 1, "testo_grezzo": "LATTE PS UHT 1L"},
+      "b": {"scontrino": "scontrino", "riga": 5, "testo_grezzo": "YOGURT BIANCO 2X125G"},
+      "stesso_gruppo": false
+    },
+    {
+      "a": {"scontrino": "scontrino", "riga": 3, "testo_grezzo": "PASTA SPAGHETTI 500G"},
+      "b": {"scontrino": "scontrino", "riga": 2, "testo_grezzo": "BANANE"},
+      "stesso_gruppo": false
+    }
+  ]
+}

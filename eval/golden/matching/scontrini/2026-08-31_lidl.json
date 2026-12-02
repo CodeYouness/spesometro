@@ -1,0 +1,9 @@
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "YOGURT GRECO COLATO", "prodotto": "yogurt-greco-colato", "gruppo": "yogurt-greco"},
+    {"riga": 2, "testo_grezzo": "BARRETTE SEMI MIELE", "prodotto": "barrette-semi-miele", "gruppo": "barrette-cereali"},
+    {"riga": 3, "testo_grezzo": "KNORR RISOTTO FUNGHI", "prodotto": "risotto-funghi-knorr", "gruppo": "risotto-pronto"},
+    {"riga": 4, "testo_grezzo": "KNORR RISOTTO MILAN.", "prodotto": "risotto-milanese-knorr", "gruppo": "risotto-pronto"},
+    {"riga": 5, "testo_grezzo": "CONTENIT SALVAFRESC-0496690", "prodotto": "contenitori-salvafreschezza", "gruppo": "contenitori-alimenti", "dubbio": "Articolo non alimentare: etichettato come prodotto (la regola «non prodotto» copre solo sacchetti, borse, cauzioni e vuoti)."}
+  ]
+}

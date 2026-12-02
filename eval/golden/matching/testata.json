@@ -1,0 +1,12 @@
+{
+ "versione": "1",
+ "data": "2026-12-02",
+ "precompilato": true,
+ "limiti": [
+  "Golden set ridotto (ADR 0021): le 78 righe dei 10 scontrini del golden set dell'estrazione v1 e 50 coppie «stesso gruppo sì/no», al posto delle 200 righe della SPEC §5. Le percentuali hanno un'incertezza ampia.",
+  "Etichette precompilate da un modello sul solo testo delle righe e verificate a mano sugli scontrini: un errore sistematico del modello può essere sfuggito alla verifica e favorire una pipeline che ragiona allo stesso modo.",
+  "Annotato durante l'implementazione del matching, non prima (deroga dichiarata in ADR 0021): chi annotava conosceva già le regole della pipeline.",
+  "Catene: 8 scontrini Lidl e 2 della catena `altra` (Conad e Iperlando). Nessun bisogno compare in due catene: le coppie tra catene sono tutte «no», e il caso «stesso bisogno in due catene» non è misurato.",
+  "Il gruppo è un giudizio sul bisogno (gusti, tagli, formati sostituibili): dove l'annotatore era incerto la riga o la coppia porta un campo `dubbio`."
+ ]
+}

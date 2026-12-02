@@ -1,0 +1,18 @@
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "BORSA SPESA 52X65", "non_prodotto": true},
+    {"riga": 2, "testo_grezzo": "BORSA BIO 30X10X59", "non_prodotto": true},
+    {"riga": 3, "testo_grezzo": "EX.OLIVA CORICELLI 1", "prodotto": "olio-evo-coricelli-1l", "gruppo": "olio-extravergine-oliva"},
+    {"riga": 4, "testo_grezzo": "BRIE PRESIDENT 200GR", "prodotto": "brie-president-200g", "gruppo": "brie"},
+    {"riga": 5, "testo_grezzo": "TON. 1884 O.O.G70X6", "prodotto": "tonno-olio-oliva-1884-6x70g", "gruppo": "tonno-olio-oliva"},
+    {"riga": 6, "testo_grezzo": "MULLERMILK GEOLIER", "prodotto": "mullermilch-geolier", "gruppo": "latte-aromatizzato", "dubbio": "Prezzo 0,10: promozione o riga diversa da una bevanda? Verificare sull'immagine."},
+    {"riga": 7, "testo_grezzo": "MULLERMILK GEOLIER", "prodotto": "mullermilch-geolier", "gruppo": "latte-aromatizzato"},
+    {"riga": 8, "testo_grezzo": "YOG.MULLER 2X125GR", "prodotto": "yogurt-muller-2x125g", "gruppo": "yogurt", "dubbio": "Yogurt Müller in un gruppo diverso dallo yogurt greco: verificare il tipo (bianco, alla frutta, con cereali)."},
+    {"riga": 9, "testo_grezzo": "YOG.MULLER 2X125GR", "prodotto": "yogurt-muller-2x125g", "gruppo": "yogurt"},
+    {"riga": 10, "testo_grezzo": "YOG.MULLER 2X125GR", "prodotto": "yogurt-muller-2x125g", "gruppo": "yogurt"},
+    {"riga": 11, "testo_grezzo": "YOG.MULLER 2X125GR", "prodotto": "yogurt-muller-2x125g", "gruppo": "yogurt"},
+    {"riga": 12, "testo_grezzo": "MOZZ.VALLELATA 880GR", "prodotto": "mozzarella-vallelata-880g", "gruppo": "mozzarella", "dubbio": "880 g a 2,90 contro 720 g a 5,90: formato o prezzo forse letti male; prodotti diversi, stesso gruppo."},
+    {"riga": 13, "testo_grezzo": "MOZ.VALLELATA 720 GR", "prodotto": "mozzarella-vallelata-720g", "gruppo": "mozzarella"},
+    {"riga": 14, "testo_grezzo": "FUSI POLLO MARTINI", "prodotto": "fusi-pollo-martini", "gruppo": "fusi-pollo"}
+  ]
+}
