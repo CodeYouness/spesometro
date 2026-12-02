@@ -1,0 +1,8 @@
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "BAGUETTE", "prodotto": "baguette", "gruppo": "pane-fresco", "dubbio": "Vedi 09-02 riga 1: baguette nello stesso gruppo della pagnotta."},
+    {"riga": 2, "testo_grezzo": "YOMO DELTA YOG.GREC.", "prodotto": "yogurt-greco-yomo-delta", "gruppo": "yogurt-greco"},
+    {"riga": 3, "testo_grezzo": "PISELLI FINI", "prodotto": "piselli-fini", "gruppo": "piselli"},
+    {"riga": 4, "testo_grezzo": "MIELE MILLEF.SQUEEZE", "prodotto": "miele-millefiori-squeeze", "gruppo": "miele"}
+  ]
+}
