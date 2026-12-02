@@ -5,18 +5,25 @@ Il flusso con il database è in `integration/test_caricamento.py`.
 
 import io
 import uuid
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
 from nicegui.testing import User
 from PIL import Image
 from spesometro_web.salvataggio.caricamento import (
+    BozzaGiaAperta,
+    GiaSalvato,
     Rifiuto,
+    doppione,
     impronta,
     motivo_rifiuto,
     payload_job,
     percorso_oggetto,
 )
+from spesometro_web.salvataggio.letture import ScontrinoSalvato
+from spesometro_web.salvataggio.pagina_caricamento import messaggio_gia_salvato
 
 SINTETICI = Path(__file__).parents[3] / "packages" / "core" / "tests" / "sintetici"
 CINQUE_MB = 5 * 1024 * 1024
@@ -112,6 +119,33 @@ def test_un_messaggio_in_italiano_per_ogni_motivo() -> None:
     assert Rifiuto.TROPPO_GRANDE.messaggio == "File troppo grande: il massimo è 5 MB."
     assert Rifiuto.FORMATO_NON_ACCETTATO.messaggio == (
         "Formato non accettato: carica una foto o uno screenshot JPEG, PNG o WEBP."
+    )
+
+
+# --- Doppione per impronta: la decisione, presi i risultati delle ricerche (ticket 11) --------
+
+SALVATO = ScontrinoSalvato(data_ora=datetime(2026, 11, 2, 18, 45), totale=Decimal("11.40"))
+
+
+def test_con_lo_scontrino_gia_salvato_il_caricamento_e_respinto_con_quello_scontrino() -> None:
+    assert doppione(SALVATO, None) == GiaSalvato(SALVATO)
+
+
+def test_con_una_bozza_aperta_l_utente_e_portato_a_quella_bozza() -> None:
+    assert doppione(None, JOB_ID) == BozzaGiaAperta(JOB_ID)
+
+
+def test_senza_scontrino_salvato_ne_bozza_aperta_il_caricamento_procede() -> None:
+    assert doppione(None, None) is None
+
+
+def test_con_scontrino_salvato_e_bozza_aperta_vince_lo_scontrino_salvato() -> None:
+    assert doppione(SALVATO, JOB_ID) == GiaSalvato(SALVATO)
+
+
+def test_il_file_gia_salvato_e_respinto_con_data_e_totale_dello_scontrino() -> None:
+    assert messaggio_gia_salvato(SALVATO) == (
+        "File già caricato: lo scontrino è già salvato (02/11/2026 18:45, totale 11,40 €)."
     )
 
 

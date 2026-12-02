@@ -1,8 +1,11 @@
 """Pagina di caricamento: si sceglie la foto o lo screenshot e si arriva alla pagina del `Job`.
 
 Prima di toccare lo Storage il file passa dalla validazione (`motivo_rifiuto`): un file respinto
-non lascia nulla nello Storage né in coda. Con il caricamento spento (`CARICAMENTO_SCONTRINI`)
-la pagina lo dice e non accoda nulla; il worker non lo legge, i `Job` in coda proseguono.
+non lascia nulla nello Storage né in coda. Poi il doppione per impronta (`cerca_doppione`): con
+lo scontrino già salvato il file è respinto con data e totale; con una bozza aperta si va alla
+pagina del suo `Job`; in entrambi i casi niente Storage né `Job` nuovo. Con il caricamento
+spento (`CARICAMENTO_SCONTRINI`) la pagina lo dice e non accoda nulla; il worker non lo legge,
+i `Job` in coda proseguono.
 """
 
 from nicegui import events, ui
@@ -11,17 +14,30 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
+    BozzaGiaAperta,
+    GiaSalvato,
     Rifiuto,
     carica_scontrino,
+    cerca_doppione,
     motivo_rifiuto,
 )
+from spesometro_web.salvataggio.letture import ScontrinoSalvato
 from spesometro_web.salvataggio.pagina_job import percorso_job
+from spesometro_web.salvataggio.vista_bozza import euro
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import ErroreStorage, Storage
 
 PERCORSO_CARICAMENTO = "/scontrini/carica"
 MESSAGGIO_SPENTO = "Caricamento momentaneamente non disponibile."
 MESSAGGIO_STORAGE = "Caricamento non riuscito, riprova."
+
+
+def messaggio_gia_salvato(salvato: ScontrinoSalvato) -> str:
+    """Il file respinto perché il suo scontrino è già salvato: data e ora come stampate, totale."""
+    quando = salvato.data_ora.strftime("%d/%m/%Y %H:%M")
+    return (
+        f"File già caricato: lo scontrino è già salvato ({quando}, totale {euro(salvato.totale)})."
+    )
 
 
 def registra(
@@ -48,6 +64,15 @@ def registra(
                 uploader.reset()
                 mostra(rifiuto.messaggio)
                 return
+            # Dopo dimensione e formato, prima dello Storage e della coda.
+            match await cerca_doppione(session_factory, user_id=user_id, contenuto=contenuto):
+                case GiaSalvato(salvato):
+                    uploader.reset()
+                    mostra(messaggio_gia_salvato(salvato))
+                    return
+                case BozzaGiaAperta(job_id):
+                    ui.navigate.to(percorso_job(job_id))
+                    return
             try:
                 job_id = await carica_scontrino(
                     session_factory,

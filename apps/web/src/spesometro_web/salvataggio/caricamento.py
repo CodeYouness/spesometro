@@ -3,20 +3,31 @@
 Nel bucket va l'originale così come caricato, non ridotto (ADR 0007, precisazione del 2/12),
 al percorso `<user_id>/<job_id>`. Il `Job` si accoda solo dopo: un worker non può prenderlo
 prima che l'originale sia nello Storage.
+
+Prima dello Storage, dopo dimensione e formato, il doppione per impronta (`cerca_doppione`):
+un file il cui scontrino è già salvato è respinto, uno con una bozza aperta porta a quella.
 """
 
 import hashlib
 import uuid
+from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from spesometro_core.riduzione_immagine import formato_ammesso
 from spesometro_db import accoda
+from spesometro_db.models import Job, Receipt
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_web.storage import Storage
 
+if TYPE_CHECKING:
+    # Solo per i tipi: `letture` importa questo modulo (`TIPO_ESTRAZIONE`).
+    from spesometro_web.salvataggio.letture import ScontrinoSalvato
+
 TIPO_ESTRAZIONE = "estrazione_scontrino"
+CHIAVE_IMPRONTA = "impronta"  # nel payload del `Job`
 CONTENT_TYPE_IGNOTO = "application/octet-stream"
 # SPEC §8: max 5 MB per foto scontrino, lo stesso limite del bucket `receipts`.
 DIMENSIONE_MASSIMA_BYTE = 5 * 1024 * 1024
@@ -53,12 +64,77 @@ def impronta(contenuto: bytes) -> str:
     return hashlib.sha256(contenuto).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class GiaSalvato:
+    """Lo scontrino di questo file è già salvato: il caricamento è respinto con data e totale."""
+
+    salvato: "ScontrinoSalvato"
+
+
+@dataclass(frozen=True, slots=True)
+class BozzaGiaAperta:
+    """Questo file ha già una bozza aperta: l'utente va alla pagina del suo `Job`."""
+
+    job_id: uuid.UUID
+
+
+type Doppione = GiaSalvato | BozzaGiaAperta
+
+
+def doppione(salvato: "ScontrinoSalvato | None", bozza_aperta: uuid.UUID | None) -> Doppione | None:
+    """Che fare di un file, presi i risultati delle ricerche per impronta; `None`: procedi.
+
+    `salvato` è il `Receipt` dell'utente con quell'impronta, `bozza_aperta` il `Job` della sua
+    bozza aperta. Se ci sono entrambi vince lo scontrino salvato: il file non va estratto.
+    """
+    if salvato is not None:
+        return GiaSalvato(salvato)
+    if bozza_aperta is not None:
+        return BozzaGiaAperta(bozza_aperta)
+    return None
+
+
+async def cerca_doppione(
+    session_factory: async_sessionmaker[AsyncSession], *, user_id: uuid.UUID, contenuto: bytes
+) -> Doppione | None:
+    """Il doppione del file tra i dati dell'utente `user_id`, mai di altri; `None`: procedi.
+
+    Cerca per impronta il `Receipt` dell'utente e la sua bozza aperta più vecchia (definizione
+    in `letture`); `Job` falliti e bozze chiuse non contano. Nessun indice sull'impronta nel
+    payload: con due utenti non serve (spec).
+    """
+    # Import qui: `letture` importa questo modulo (`TIPO_ESTRAZIONE`).
+    from spesometro_web.salvataggio.letture import ScontrinoSalvato, condizione_bozza_aperta
+
+    cercata = impronta(contenuto)
+    async with session_factory() as session:
+        riga = (
+            await session.execute(
+                select(Receipt.data_ora, Receipt.totale)
+                .where(Receipt.user_id == user_id, Receipt.impronta == cercata)
+                .limit(1)
+            )
+        ).one_or_none()
+        bozza_aperta = await session.scalar(
+            select(Job.id)
+            .where(
+                condizione_bozza_aperta(),
+                Job.user_id == user_id,
+                Job.payload[CHIAVE_IMPRONTA].astext == cercata,
+            )
+            .order_by(Job.creato_il, Job.id)
+            .limit(1)
+        )
+    salvato = None if riga is None else ScontrinoSalvato(data_ora=riga.data_ora, totale=riga.totale)
+    return doppione(salvato, bozza_aperta)
+
+
 def percorso_oggetto(user_id: uuid.UUID, job_id: uuid.UUID) -> str:
     return f"{user_id}/{job_id}"
 
 
 def payload_job(contenuto: bytes, user_id: uuid.UUID, job_id: uuid.UUID) -> dict[str, Any]:
-    return {"impronta": impronta(contenuto), "percorso": percorso_oggetto(user_id, job_id)}
+    return {CHIAVE_IMPRONTA: impronta(contenuto), "percorso": percorso_oggetto(user_id, job_id)}
 
 
 async def carica_scontrino(

@@ -10,6 +10,7 @@ import json
 import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -19,10 +20,14 @@ from nicegui.testing import User
 from PIL import Image
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db import accoda, crea_profilo
-from spesometro_web.salvataggio import crea_worker
+from spesometro_db.models import Receipt
+from spesometro_web.salvataggio import Worker, crea_worker
 from spesometro_web.salvataggio.caricamento import carica_scontrino
+from spesometro_web.salvataggio.conferma import Confermata, conferma_bozza
+from spesometro_web.salvataggio.letture import job_di_estrazione
+from spesometro_web.salvataggio.vista_bozza import scontrino_della_bozza
 from spesometro_web.storage import ErroreStorage, StorageFinto
-from sqlalchemy import RowMapping, text
+from sqlalchemy import RowMapping, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
@@ -310,3 +315,144 @@ async def test_con_il_caricamento_spento_un_job_gia_in_coda_viene_eseguito_dal_w
     assert await worker.passo() is True
 
     assert [(r["id"], r["stato"]) for r in await _job(fabbrica)] == [(job_id, "done")]
+
+
+# --- Doppione per impronta all'upload (ticket 11) -------------------------------------------
+
+MESSAGGIO_GIA_SALVATO = (
+    "File già caricato: lo scontrino è già salvato (02/11/2026 18:45, totale 11,40 €)."
+)
+SEMPLICE = json.loads((SINTETICI / "semplice.json").read_text())  # lidl, 02/11 18:45, 11,40
+
+
+def _worker(fabbrica: Fabbrica, storage: StorageFinto, provider: ProviderFinto) -> Worker:
+    return crea_worker(
+        session_factory=fabbrica, storage=storage, provider=provider, orologio=lambda: ADESSO
+    )
+
+
+async def test_il_file_di_uno_scontrino_confermato_e_respinto_con_data_e_totale_senza_estrarlo(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    provider = ProviderFinto([risposta_finta(SEMPLICE)])
+    worker = _worker(fabbrica, storage, provider)
+    await _entra(user)
+    contenuto, job_id = await _carica(user, "semplice.png")
+    assert await worker.passo() is True
+    job = await job_di_estrazione(fabbrica, user_id=UID, job_id=job_id)
+    assert job is not None
+    esito = await conferma_bozza(
+        fabbrica,
+        storage,
+        user_id=UID,
+        job_id=job_id,
+        scontrino=scontrino_della_bozza(job.risultato or {}),
+    )
+    assert isinstance(esito, Confermata)
+
+    await _invia(user, "semplice.png", "image/png", contenuto)
+
+    await user.should_see(MESSAGGIO_GIA_SALVATO, retries=ATTESA)
+    assert [r["id"] for r in await _job(fabbrica)] == [job_id]
+    assert storage.oggetti == {}
+    assert await worker.passo() is False
+    assert len(provider.chiamate) == 1
+
+
+@pytest.mark.parametrize("estratta", [False, True], ids=["pending", "da_confermare"])
+async def test_il_file_di_una_bozza_aperta_porta_alla_pagina_di_quella_bozza(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto, estratta: bool
+) -> None:
+    await _entra(user)
+    contenuto, job_id = await _carica(user, "semplice.png")
+    if estratta:
+        provider = ProviderFinto([risposta_finta(SEMPLICE)])
+        assert await _worker(fabbrica, storage, provider).passo() is True
+
+    await _invia(user, "semplice.png", "image/png", contenuto)
+
+    # Il contenuto della pagina del `Job`, sia l'attesa sia la bozza.
+    await user.should_see(marker="contenuto-job", retries=ATTESA)
+    assert user.back_history[-1] == f"{PREFISSO_JOB}{job_id}"
+    assert [r["id"] for r in await _job(fabbrica)] == [job_id]
+    assert storage.oggetti == {f"{UID}/{job_id}": contenuto}
+
+
+async def _job_chiuso(
+    fabbrica: Fabbrica, user_id: uuid.UUID, contenuto: bytes, stato: str, esito: str | None
+) -> uuid.UUID:
+    """Un `Job` di estrazione del file già chiuso: `failed`, o `done` con l'esito della bozza."""
+    job_id = await accoda(
+        fabbrica,
+        user_id=user_id,
+        tipo="estrazione_scontrino",
+        payload={"impronta": hashlib.sha256(contenuto).hexdigest()},
+    )
+    risultato = None if esito is None else json.dumps({"esito": esito})
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE job SET stato = :stato, risultato = CAST(:risultato AS jsonb)"
+                " WHERE id = :id"
+            ),
+            {"stato": stato, "risultato": risultato, "id": job_id},
+        )
+    return job_id
+
+
+@pytest.mark.parametrize(
+    ("stato", "esito"),
+    [
+        ("failed", None),
+        ("done", "scartata"),
+        ("done", "duplicata"),
+        ("done", "scaduta"),
+    ],
+)
+async def test_dopo_un_job_fallito_o_una_bozza_chiusa_lo_stesso_file_si_ricarica(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto, stato: str, esito: str | None
+) -> None:
+    contenuto = (SINTETICI / "semplice.png").read_bytes()
+    chiuso = await _job_chiuso(fabbrica, UID, contenuto, stato, esito)
+    await _entra(user)
+
+    await _invia(user, "semplice.png", "image/png", contenuto)
+
+    job_id = await _arrivo_al_job(user)
+    assert job_id != chiuso
+    assert {r["id"] for r in await _job(fabbrica)} == {chiuso, job_id}
+    assert storage.oggetti == {f"{UID}/{job_id}": contenuto}
+
+
+async def test_lo_stesso_file_salvato_e_in_bozza_dall_altro_utente_non_blocca_il_caricamento(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    contenuto = (SINTETICI / "semplice.png").read_bytes()
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            insert(Receipt).values(
+                user_id=altro,
+                catena="lidl",
+                data_ora=datetime(2026, 11, 2, 18, 45),
+                totale=Decimal("11.40"),
+                impronta=hashlib.sha256(contenuto).hexdigest(),
+            )
+        )
+    bozza_altrui = await accoda(
+        fabbrica,
+        user_id=altro,
+        tipo="estrazione_scontrino",
+        payload={"impronta": hashlib.sha256(contenuto).hexdigest()},
+    )
+    await _entra(user)
+
+    await _invia(user, "semplice.png", "image/png", contenuto)
+
+    job_id = await _arrivo_al_job(user)
+    assert {(r["id"], r["user_id"]) for r in await _job(fabbrica)} == {
+        (bozza_altrui, altro),
+        (job_id, UID),
+    }
+    assert storage.oggetti == {f"{UID}/{job_id}": contenuto}
