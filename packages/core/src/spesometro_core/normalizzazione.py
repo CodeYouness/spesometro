@@ -135,17 +135,21 @@ _ABBREVIAZIONI_PER_CATENA: dict[Catena, dict[str, str]] = {
 # Righe che non sono prodotti (GLOSSARY, «Non prodotto»), sul testo normalizzato, parole intere.
 # Le parole generiche valgono per tutte le catene; le altre sono quelle viste nel golden set.
 # Il reso di un prodotto stampa il testo del prodotto: non è qui e si abbina come le altre righe.
+# Una borsa della spesa è una borsa in ogni catena: anche le voci viste solo su Conad e Iper Lando
+# stanno tra le comuni.
 _NON_PRODOTTO_COMUNI = (
+    "borsa bio",
+    "borsa spesa",
     "cauzione",
     "sacchetti",
     "sacchetto",
     "shopper",
+    "sportina",
+    "sportine",
     "vuoti a rendere",
     "vuoto a rendere",
 )
-_NON_PRODOTTO_PER_CATENA: dict[Catena, tuple[str, ...]] = {
-    Catena.ALTRA: ("borsa bio", "borsa spesa", "sportina", "sportine"),
-}
+_NON_PRODOTTO_PER_CATENA: dict[Catena, tuple[str, ...]] = {}
 
 
 def _parole_intere(chiavi: Iterable[str]) -> re.Pattern[str]:
