@@ -167,29 +167,16 @@ async def esegui_matching(
         )
     else:
         log.warning(ESECUZIONE_TARDIVA, job.id)
-    if ha_scritto(esito):
-        await _ricalcola(ricalcola, session_factory, job)
+    # `ricalcola` gestisce da sé gli errori (False, nel log il tipo): qui nessuna seconda
+    # protezione; `CancelledError` sale.
+    if ha_scritto(esito) and not await ricalcola(session_factory, job.user_id):
+        log.warning("Job %s: magazzino non ricalcolato", job.id)
 
 
 def ha_scritto(esito: EsitoMatching) -> bool:
     """Il `Job` ha scritto qualcosa: almeno una riga trattata da un passo (anche «non
     prodotto»). Solo allora gli acquisti possono essere cambiati e il magazzino si ricalcola."""
     return any(r.passo is not None for r in esito.righe)
-
-
-async def _ricalcola(
-    ricalcola: Ricalcolo, session_factory: FabbricaSessioni, job: JobPreso
-) -> None:
-    """Il ricalcolo del magazzino dopo il `Job`, che resta com'è anche se il ricalcolo fallisce:
-    errore nei log col solo tipo, il prossimo ricalcolo rimedia."""
-    try:
-        await ricalcola(session_factory, job.user_id)
-    except asyncio.CancelledError:
-        raise
-    except Exception as errore:
-        log.warning(
-            "Job %s: ricalcolo del magazzino non riuscito (%s)", job.id, type(errore).__name__
-        )
 
 
 async def _fallisci(session_factory: FabbricaSessioni, job: JobPreso, errore: str) -> None:

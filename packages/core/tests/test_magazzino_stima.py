@@ -4,7 +4,7 @@ magazzino-lista, ticket 01; ADR 0022, punti 1–3).
 Funzioni pure: niente orologio, niente database. Stato, residuo e lista sono del ticket 02.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,6 +15,7 @@ from spesometro_core.enumerazioni import (
     UnitaDiVendita,
 )
 from spesometro_core.magazzino import (
+    GIORNI_MINIMI_PER_IL_TASSO,
     Acquisto,
     GruppoDaStimare,
     RigaAcquistata,
@@ -211,3 +212,64 @@ def test_acquisti_tutti_lo_stesso_giorno_restano_al_livello_0() -> None:
     assert stima is not None
     assert (stima.livello, stima.quantita_ultimo_acquisto) == (0, Decimal(2))
     assert stima.tasso_consumo is None
+
+
+# Revisione, difetto 5 (decisione di Youness): il livello 1 vuole almeno 2 acquisti e almeno
+# `GIORNI_MINIMI_PER_IL_TASSO` giorni tra il primo e l'ultimo; sotto, livello 0 con la somma.
+ACQUA = GruppoDaStimare(NON_DEPERIBILE, None, "acqua e bibite")
+YOGURT = GruppoDaStimare(STIMATA, 10, "yogurt e dessert")
+
+
+def test_acquisti_ravvicinati_sono_un_acquisto_solo_al_livello_0_con_la_somma() -> None:
+    # 9 L sabato 21/11 e 9 L domenica 22/11: non 9 L al giorno.
+    acquisti = (Acquisto(date(2026, 11, 21), Decimal(9)), Acquisto(date(2026, 11, 22), Decimal(9)))
+
+    assert stima_del_gruppo(ACQUA, acquisti) == Stima(
+        livello=0,
+        livello_confidenza=LivelloConfidenza.BASSA,
+        data_ultimo_acquisto=date(2026, 11, 22),
+        quantita_ultimo_acquisto=Decimal(18),
+        tasso_consumo=None,
+        durata_stimata_giorni=None,
+    )
+
+
+def test_tre_acquisti_in_cinque_giorni_restano_al_livello_0_con_la_durata() -> None:
+    acquisti = (
+        Acquisto(date(2026, 11, 16), Decimal(4)),
+        Acquisto(date(2026, 11, 18), Decimal(4)),
+        Acquisto(date(2026, 11, 21), Decimal(2)),
+    )
+
+    assert stima_del_gruppo(YOGURT, acquisti) == Stima(
+        livello=0,
+        livello_confidenza=LivelloConfidenza.BASSA,
+        data_ultimo_acquisto=date(2026, 11, 21),
+        quantita_ultimo_acquisto=Decimal(10),
+        tasso_consumo=None,
+        durata_stimata_giorni=10,
+    )
+
+
+@pytest.mark.parametrize(
+    ("giorni", "livello"),
+    [
+        pytest.param(GIORNI_MINIMI_PER_IL_TASSO - 1, 0, id="6 giorni: livello 0"),
+        pytest.param(GIORNI_MINIMI_PER_IL_TASSO, 1, id="esattamente 7 giorni: livello 1"),
+    ],
+)
+def test_il_livello_1_vuole_almeno_7_giorni_tra_primo_e_ultimo_acquisto(
+    giorni: int, livello: int
+) -> None:
+    primo = date(2026, 11, 1)
+    acquisti = (
+        Acquisto(primo, Decimal(1)),
+        Acquisto(primo + timedelta(days=giorni), Decimal(1)),
+    )
+
+    stima = stima_del_gruppo(LATTE, acquisti)
+
+    assert stima is not None
+    assert stima.livello == livello
+    assert (stima.tasso_consumo is None) is (livello == 0)
+    assert GIORNI_MINIMI_PER_IL_TASSO == 7

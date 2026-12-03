@@ -217,3 +217,17 @@ async def test_senza_voci_la_lista_lo_dice_e_non_mostra_l_altro_utente(
     await user.should_not_see(marker="lista")
     await user.should_not_see(marker=f"voce-{suo}")
     await user.should_not_see(marker=f"voce-{latte}")
+
+
+async def test_aprendo_la_lista_entrano_le_righe_abbinate_senza_inventory_item(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    # Revisione, difetto 4: la lista ricalcola all'apertura, come `/magazzino`. Pane da 2
+    # giorni comprato il 20/11: già finito, in lista.
+    pane = await _gruppo(fabbrica, "pane", durata_tipica_giorni=2)
+    await _acquisto(fabbrica, await _prodotto(fabbrica, pane, nome="Pane"), "2026-11-20")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"voce-{pane}")

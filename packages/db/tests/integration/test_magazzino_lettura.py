@@ -12,7 +12,14 @@ from decimal import Decimal
 
 import pytest
 from spesometro_core import Catena, LivelloConfidenza, TipoDurata, UnitaBase, UnitaDiVendita
-from spesometro_core.magazzino import Stima
+from spesometro_core.magazzino import (
+    Scorta,
+    StatoScorta,
+    Stima,
+    arrotonda_quantita,
+    da_comprare,
+    scorta,
+)
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.magazzino import (
     UltimoAcquisto,
@@ -279,3 +286,35 @@ async def test_la_lettura_fa_due_query_qualunque_sia_il_numero_dei_gruppi(
 
     assert len(voci) == 3
     assert len(query) == 2
+
+
+async def test_col_tasso_salvato_a_4_decimali_scorta_e_lista_non_arrotondano_l_errore(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 1: il tasso 1/3 o 1/7 si salva 0,3333 o 0,1429 e le pagine ricalcolano
+    # da lì. Latte: 1 L ogni 3 giorni dal 1/11 al 10/11 (almeno 7 giorni per il livello 1,
+    # difetto 5); uova: 1 pezzo il 1/11 e l'8/11.
+    io = await utente(fabbrica)
+    latte = await gruppo(fabbrica, io)
+    ps = await prodotto(fabbrica, io, latte)
+    for giorno in (1, 4, 7, 10):
+        await acquisto(fabbrica, io, ps, data_ora=datetime(2026, 11, giorno, 9))
+    uova = await gruppo(fabbrica, io, nome="uova", unita_base="pezzo", categoria="uova")
+    uovo = await prodotto(fabbrica, io, uova, nome="Uovo", dimensione_base=None, unita_base=None)
+    for giorno in (1, 8):
+        await acquisto(
+            fabbrica, io, uovo, data_ora=datetime(2026, 11, giorno, 9), testo_grezzo="UOVO"
+        )
+    await _ricalcola(fabbrica, io)
+
+    voci = await _voci(fabbrica, io)
+    del_latte, delle_uova = voci[latte], voci[uova]
+
+    assert del_latte.stima.tasso_consumo == Decimal("0.3333")
+    assert scorta(del_latte.stima, del_latte.tipo_durata, oggi=date(2026, 11, 13)) == Scorta(
+        StatoScorta.PROBABILMENTE_FINITO, Decimal(0), date(2026, 11, 13)
+    )
+    assert delle_uova.stima.tasso_consumo == Decimal("0.1429")
+    in_lista = da_comprare(delle_uova.stima, delle_uova.tipo_durata, oggi=date(2026, 11, 15))
+    assert in_lista is not None
+    assert arrotonda_quantita(in_lista, UnitaBase.PEZZO) == 2

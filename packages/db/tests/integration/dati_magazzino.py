@@ -130,8 +130,10 @@ async def riga(
     quantita: Decimal = Decimal("1"),
     testo_grezzo: str = "LATTE UHT",
     non_prodotto: bool = False,
+    prezzo: Decimal = Decimal("1.00"),
 ) -> uuid.UUID:
-    """Una `ReceiptLine` abbinata a `product_id` (`None`: da abbinare o «non prodotto»)."""
+    """Una `ReceiptLine` abbinata a `product_id` (`None`: da abbinare o «non prodotto»); un
+    reso ha `quantita` positiva e `prezzo` negativo."""
     async with fabbrica() as session, session.begin():
         return await session.scalar(
             insert(ReceiptLine)
@@ -140,7 +142,7 @@ async def riga(
                 receipt_id=receipt_id,
                 testo_grezzo=testo_grezzo,
                 quantita=quantita,
-                prezzo=Decimal("1.00"),
+                prezzo=prezzo,
                 product_id=product_id,
                 non_prodotto=non_prodotto,
                 fonte="scontrino",

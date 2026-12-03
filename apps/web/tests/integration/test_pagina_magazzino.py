@@ -8,11 +8,13 @@ importano: i test di `apps` si raccolgono prima e il modulo non sarebbe ancora n
 """
 
 import itertools
+import sys
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from nicegui import ElementFilter
 from nicegui.testing import User
 from spesometro_db import crea_profilo
@@ -209,3 +211,65 @@ async def test_senza_inventory_item_la_pagina_lo_dice_e_non_mostra_l_altro_utent
     await user.should_not_see(marker="magazzino")
     await user.should_not_see(marker=f"gruppo-{suo}")
     await user.should_not_see("latte dell'altro")
+
+
+async def test_aprendo_la_pagina_entrano_le_righe_abbinate_senza_inventory_item(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    # Revisione, difetto 4: righe abbinate prima di questo ramo, o un ricalcolo fallito dopo il
+    # matching. La pagina ricalcola all'apertura, prima di leggere.
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{latte}")
+    await user.should_not_see(marker="magazzino-vuoto")
+
+
+async def test_se_il_ricalcolo_all_apertura_fallisce_la_pagina_mostra_quello_che_c_e(
+    user: User,
+    fabbrica: Fabbrica,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _ricalcola(fabbrica)
+    await _entra(user)
+
+    async def ricalcolo_rotto(*args: Any, **kwargs: Any) -> None:
+        raise OSError("pooler giù")
+
+    # Il modulo che usa la pagina di questo test è quello in `sys.modules` dopo l'esecuzione del
+    # main file (NiceGUI toglie i moduli delle pagine dopo ogni test), non quello di un import.
+    monkeypatch.setattr(
+        sys.modules["spesometro_web.ricalcolo"], "ricalcola_magazzino", ricalcolo_rotto
+    )
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{latte}")
+    assert "Ricalcolo del magazzino non riuscito: OSError" in caplog.text
+
+
+async def test_tre_acquisti_in_cinque_giorni_sono_livello_0_con_stima_provvisoria(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    # Revisione, difetto 5: meno di 7 giorni tra primo e ultimo acquisto → livello 0 con la
+    # somma, e «stima provvisoria» anche con 3 acquisti. Yogurt da 10 giorni, ultimo il 22/11:
+    # in casa, senza residuo «≈».
+    yogurt = await _gruppo(fabbrica, "yogurt", unita_base="pezzo", durata_tipica_giorni=10)
+    vasetto = await _prodotto(
+        fabbrica, yogurt, nome="Yogurt", dimensione_base=None, unita_base=None
+    )
+    for giorno in ("2026-11-17", "2026-11-19", "2026-11-22"):
+        await _acquisto(fabbrica, vasetto, giorno, "4")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{yogurt}")
+    assert _nella_riga(user, yogurt, "stima-provvisoria")
+    assert not any("≈" in testo for testo in _testi_nella_riga(user, yogurt))

@@ -31,7 +31,7 @@ from spesometro_core.magazzino import (
     quantita_in_unita_base,
     stima_del_gruppo,
 )
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -87,8 +87,13 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
     gruppi, in una sola query su righe, scontrini, prodotti e gruppi.
 
     Il join esclude le righe senza prodotto e i prodotti senza gruppo; il filtro, le righe «non
-    prodotto». Le righe che non si portano in `unità_base` (formato mancante o incompatibile) le
-    scarta `quantita_in_unita_base`. Il giorno di un acquisto è la data di `receipt.data_ora`.
+    prodotto» e i resi. Le righe che non si portano in `unità_base` (formato mancante o
+    incompatibile) le scarta `quantita_in_unita_base`. Il giorno di un acquisto è la data di
+    `receipt.data_ora`.
+
+    Un reso è una riga con `quantita` positiva e `prezzo` negativo, abbinata come un prodotto:
+    non è un acquisto e non può essere l'ultimo acquisto (revisione di magazzino-lista). Limite:
+    il reso non toglie nulla all'acquisto originale, che resta con la quantità comprata.
     """
     righe = await session.execute(
         select(
@@ -122,7 +127,11 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
             ProductGroup,
             (ProductGroup.user_id == Product.user_id) & (ProductGroup.id == Product.group_id),
         )
-        .where(ReceiptLine.user_id == user_id, ReceiptLine.non_prodotto.is_(False))
+        .where(
+            ReceiptLine.user_id == user_id,
+            ReceiptLine.non_prodotto.is_(False),
+            ReceiptLine.prezzo >= 0,
+        )
     )
     valide = []
     for r in righe:
@@ -200,15 +209,34 @@ def _valori_della_stima(stima: Stima) -> dict[str, Any]:
     }
 
 
+# Classe del lock di transazione del ricalcolo (primo argomento di `pg_advisory_xact_lock`):
+# tiene questo lock separato da altri lock consultivi con chiavi a 32 bit. «MAGA» in ASCII.
+CLASSE_LOCK_RICALCOLO = 0x4D41_4741
+
+
+def chiave_lock_ricalcolo(user_id: uuid.UUID) -> int:
+    """Secondo argomento di `pg_advisory_xact_lock`: i primi 4 byte dell'`user_id`, come
+    intero a 32 bit con segno. Stabile tra processi e riavvii (non `hash()`); due utenti con la
+    stessa chiave si metterebbero solo in fila."""
+    return int.from_bytes(user_id.bytes[:4], "big", signed=True)
+
+
 async def ricalcola_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> None:
     """Allinea `inventory_item` agli acquisti dell'utente: una riga per gruppo comprato, con la
     stima di `stima_del_gruppo`.
 
+    Prima istruzione: il lock di transazione dell'utente (`pg_advisory_xact_lock`), così due
+    ricalcoli dello stesso utente si mettono in fila e il secondo legge quanto ha scritto il
+    primo, invece di sovrascriverlo con una lettura vecchia. Si libera al commit o al rollback.
+
     Upsert su (`user_id`, `group_id`) delle sole righe nuove o con valori cambiati, confrontati
     alle scale delle colonne: rieseguita senza cambi non scrive nulla. Le righe dei gruppi senza
-    più acquisti si eliminano. Tre letture (acquisti, gruppi, `inventory_item`) e al più due
-    scritture, qualunque sia il numero dei gruppi.
+    più acquisti si eliminano. Il lock, tre letture (acquisti, gruppi, `inventory_item`) e al
+    più due scritture, qualunque sia il numero dei gruppi.
     """
+    await session.execute(
+        select(func.pg_advisory_xact_lock(CLASSE_LOCK_RICALCOLO, chiave_lock_ricalcolo(user_id)))
+    )
     stime = await _stime_dei_gruppi(session, user_id=user_id)
     attuali = {
         r.group_id: {colonna: getattr(r, colonna) for colonna in _COLONNE_DELLA_STIMA}
@@ -289,7 +317,7 @@ class VoceMagazzino:
     unita_base: UnitaBase
     tipo_durata: TipoDurata
     stima: Stima  # ricostruita dalle colonne di `inventory_item`
-    # Acquisti del gruppo (giorni distinti): per `stima_provvisoria` (decisione 2 del 3/12).
+    # Acquisti del gruppo (giorni distinti): con il livello, per `stima_provvisoria`.
     numero_acquisti: int
     ultimo_acquisto: UltimoAcquisto
     non_rivisto: bool

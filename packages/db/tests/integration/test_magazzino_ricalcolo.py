@@ -16,7 +16,8 @@ from spesometro_db import create_engine, create_session_factory
 from spesometro_db.magazzino import acquisti_dei_gruppi, ricalcola_magazzino
 from spesometro_db.models import InventoryItem, ProductAlias
 from spesometro_db.revisione import cambia_gruppo, rifiuta_abbinamento
-from sqlalchemy import insert, literal_column, select
+from sqlalchemy import insert, literal_column, select, text
+from sqlalchemy.exc import DBAPIError
 
 from packages.db.tests.integration.dati_magazzino import (
     Fabbrica,
@@ -209,7 +210,7 @@ async def test_rieseguire_il_ricalcolo_senza_cambi_non_modifica_nessuna_riga(
     await acquisto(
         fabbrica, io, await prodotto(fabbrica, io, latte), data_ora=datetime(2026, 11, 2, 9)
     )
-    # Livello 1 con un tasso che va arrotondato: 1 kg in 3 giorni.
+    # Livello 1 con un tasso che va arrotondato: 1 kg in 9 giorni (almeno 7, difetto 5).
     banane = await gruppo(fabbrica, io, nome="banane", unita_base="kg", categoria="frutta")
     a_peso = await prodotto(
         fabbrica,
@@ -222,7 +223,7 @@ async def test_rieseguire_il_ricalcolo_senza_cambi_non_modifica_nessuna_riga(
     )
     await acquisto(fabbrica, io, a_peso, data_ora=datetime(2026, 11, 1, 9), quantita=Decimal("1"))
     await acquisto(
-        fabbrica, io, a_peso, data_ora=datetime(2026, 11, 4, 9), quantita=Decimal("0.845")
+        fabbrica, io, a_peso, data_ora=datetime(2026, 11, 10, 9), quantita=Decimal("0.845")
     )
     # Livello 1 con quantità e tasso oltre la scala: 1,25 g ogni 30 giorni.
     sale = await gruppo(fabbrica, io, nome="sale", unita_base="kg", categoria="altro")
@@ -237,7 +238,7 @@ async def test_rieseguire_il_ricalcolo_senza_cambi_non_modifica_nessuna_riga(
     await _ricalcola(fabbrica, io)
     dopo = await _inventario(fabbrica, io)
 
-    assert prima[banane].InventoryItem.tasso_consumo == Decimal("0.3333")
+    assert prima[banane].InventoryItem.tasso_consumo == Decimal("0.1111")
     # Un tasso positivo non diventa 0 arrotondando.
     assert prima[sale].InventoryItem.tasso_consumo == Decimal("0.0001")
     assert prima[sale].InventoryItem.quantita_ultimo_acquisto == Decimal("0.001")
@@ -311,3 +312,98 @@ async def test_gli_acquisti_e_il_magazzino_dell_altro_utente_restano_intatti(
     suo_dopo = await _inventario(fabbrica, altro)
     assert set(suo_dopo) == {suo_latte, suo_pane}
     assert {g: r.xmin for g, r in suo_dopo.items()} == {g: r.xmin for g, r in suo_prima.items()}
+
+
+async def test_un_reso_il_giorno_dopo_non_e_un_acquisto_ne_l_ultimo_acquisto(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 2: il reso è una riga con quantità positiva e prezzo negativo,
+    # abbinata come un prodotto. Non conta: un solo acquisto, livello 0, data dell'acquisto.
+    io = await utente(fabbrica)
+    latte = await gruppo(fabbrica, io)
+    uht = await prodotto(fabbrica, io, latte)
+    await acquisto(fabbrica, io, uht, data_ora=datetime(2026, 11, 1, 9))
+    reso = await scontrino(fabbrica, io, data_ora=datetime(2026, 11, 2, 9))
+    await riga(fabbrica, io, reso, uht, testo_grezzo="RESO LATTE UHT", prezzo=Decimal("-1.00"))
+
+    assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 1), Decimal(1)),)}
+    await _ricalcola(fabbrica, io)
+    voce = (await _inventario(fabbrica, io))[latte].InventoryItem
+    assert (voce.livello, voce.data_ultimo_acquisto) == (0, date(2026, 11, 1))
+
+
+async def test_un_reso_nello_stesso_scontrino_non_raddoppia_la_quantita(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await utente(fabbrica)
+    latte = await gruppo(fabbrica, io)
+    uht = await prodotto(fabbrica, io, latte)
+    receipt_id = await scontrino(fabbrica, io, data_ora=datetime(2026, 11, 1, 9))
+    await riga(fabbrica, io, receipt_id, uht, quantita=Decimal("2"))
+    await riga(fabbrica, io, receipt_id, uht, testo_grezzo="RESO", prezzo=Decimal("-1.00"))
+
+    assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 1), Decimal(2)),)}
+
+
+async def test_il_ricalcolo_aspetta_quello_dello_stesso_utente_ancora_aperto(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 3: due ricalcoli concorrenti dello stesso utente. Il primo tiene la
+    # transazione aperta; il secondo non procede finché il primo non chiude (lock di 200 ms per
+    # dimostrarlo senza aspettare). Un altro utente non aspetta. Il magazzino è già allineato:
+    # nessuno dei due scrive, quindi nessun lock di riga li mette in fila al posto del lock.
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    for user_id in (io, altro):
+        latte = await gruppo(fabbrica, user_id)
+        uht = await prodotto(fabbrica, user_id, latte)
+        await acquisto(fabbrica, user_id, uht, data_ora=datetime(2026, 11, 1, 9))
+        await _ricalcola(fabbrica, user_id)
+
+    async with fabbrica() as primo, primo.begin():
+        await ricalcola_magazzino(primo, user_id=io)
+        async with fabbrica() as secondo:
+            with pytest.raises(DBAPIError) as errore:
+                async with secondo.begin():
+                    await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                    await ricalcola_magazzino(secondo, user_id=io)
+            assert errore.value.orig is not None
+            assert getattr(errore.value.orig, "sqlstate", None) == "55P03"  # lock_not_available
+        async with fabbrica() as dell_altro, dell_altro.begin():
+            await dell_altro.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            await ricalcola_magazzino(dell_altro, user_id=altro)
+
+    # Chiusa la prima transazione, il secondo ricalcolo procede.
+    async with fabbrica() as secondo, secondo.begin():
+        await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
+        await ricalcola_magazzino(secondo, user_id=io)
+
+
+async def test_acquisti_a_meno_di_7_giorni_scrivono_il_livello_0_con_la_somma(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 5: 9 L di acqua sabato 21/11 e 9 L domenica 22/11 non sono 9 L al
+    # giorno: livello 0, ultimo acquisto domenica con 18 L; `non_deperibile`, nessuna durata.
+    io = await utente(fabbrica)
+    acqua = await gruppo(
+        fabbrica,
+        io,
+        nome="acqua",
+        tipo_durata="non_deperibile",
+        durata_tipica_giorni=None,
+        categoria="acqua e bibite",
+    )
+    casse = await prodotto(fabbrica, io, acqua, nome="Acqua 6 × 1,5 L", dimensione_base=Decimal(9))
+    for giorno in (21, 22):
+        await acquisto(fabbrica, io, casse, data_ora=datetime(2026, 11, giorno, 9))
+
+    await _ricalcola(fabbrica, io)
+
+    voce = (await _inventario(fabbrica, io))[acqua].InventoryItem
+    assert (
+        voce.livello,
+        voce.livello_confidenza,
+        voce.data_ultimo_acquisto,
+        voce.quantita_ultimo_acquisto,
+        voce.tasso_consumo,
+        voce.durata_stimata_giorni,
+    ) == (0, "bassa", date(2026, 11, 22), Decimal("18.000"), None, None)

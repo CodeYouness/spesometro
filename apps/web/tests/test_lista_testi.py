@@ -57,6 +57,35 @@ def test_il_promemoria_dice_cosa_si_e_comprato_l_ultima_volta(
     assert testi.testo_promemoria(ultimo) == atteso
 
 
+@pytest.mark.parametrize(
+    ("formato", "atteso"),
+    [
+        # Come le salva la regex della normalizzazione (minuscole, `lt` e `gr` già ridotte).
+        pytest.param(("1", "l"), "Prodotto 1 L × 2", id="l della regex"),
+        pytest.param(("1.5", "l"), "Prodotto 1,5 L × 2", id="1,5 l"),
+        pytest.param(("500", "g"), "Prodotto 500 g × 2", id="g"),
+        pytest.param(("500", "ml"), "Prodotto 500 ml × 2", id="ml"),
+        pytest.param(("33", "cl"), "Prodotto 33 cl × 2", id="cl"),
+        pytest.param(("1", "kg"), "Prodotto 1 kg × 2", id="kg"),
+        # Come le salva il modello (`unita_base`) o la revisione (`UNITA_FORMATO`).
+        pytest.param(("1", "L"), "Prodotto 1 L × 2", id="L del modello"),
+        pytest.param(("6", "pezzo"), "Prodotto 6 pezzi × 2", id="6 pezzo"),
+        pytest.param(("1", "pezzo"), "Prodotto 1 pezzo × 2", id="1 pezzo"),
+        # Forme stampate o scritte a mano.
+        pytest.param(("1", "LT"), "Prodotto 1 L × 2", id="LT"),
+        pytest.param(("250", "GR"), "Prodotto 250 g × 2", id="GR"),
+        pytest.param(("1", "Kg"), "Prodotto 1 kg × 2", id="Kg"),
+        pytest.param(("4", "pz"), "Prodotto 4 pezzi × 2", id="pz"),
+    ],
+)
+def test_il_promemoria_scrive_l_unita_in_forma_leggibile(
+    formato: tuple[str, str], atteso: str
+) -> None:
+    ultimo = _ultimo("Prodotto", formato=formato)
+
+    assert testi.testo_promemoria(ultimo) == f"l'ultima volta: {atteso}"
+
+
 def test_le_sezioni_hanno_il_nome_della_catena_e_altra_e_altro_negozio() -> None:
     assert [testi.nome_sezione(c) for c in testi.ORDINE_CATENE] == [
         "Lidl", "Eurospin", "Coop", "Altro negozio",
