@@ -12,7 +12,7 @@ from decimal import Decimal
 
 from spesometro_db import crea_profilo
 from spesometro_db.models import Product, ProductGroup, Receipt, ReceiptLine
-from sqlalchemy import insert
+from sqlalchemy import insert, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 type Fabbrica = async_sessionmaker[AsyncSession]
@@ -85,6 +85,23 @@ async def prodotto(
                 dimensione_stimata=dimensione_stimata,
             )
             .returning(Product.id)
+        )
+
+
+async def formato_originale(
+    fabbrica: Fabbrica,
+    user_id: uuid.UUID,
+    product_id: uuid.UUID,
+    *,
+    quantita: Decimal | None,
+    unita: str | None,
+) -> None:
+    """Il formato come stampato (`dimensione_originale_quantita`/`_unita`) di un `Product`."""
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            update(Product)
+            .where(Product.user_id == user_id, Product.id == product_id)
+            .values(dimensione_originale_quantita=quantita, dimensione_originale_unita=unita)
         )
 
 
