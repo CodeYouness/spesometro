@@ -3,7 +3,8 @@
 Ogni dialogo nasce chiuso accanto al suo pulsante e scrive solo col suo pulsante di conferma:
 si chiude anche con un mousedown fuori (Quasar 2.35), e chiuderlo così vale come «Annulla».
 Le scritture passano da `spesometro_db.revisione` con l'utente della sessione
-(`ContestoRevisione`), mai dall'URL; dopo una scrittura `aggiorna` ridisegna l'elenco.
+(`ContestoRevisione`), mai dall'URL; dopo una scrittura `dopo_la_scrittura` ricalcola il
+magazzino, se l'azione è riuscita, e ridisegna l'elenco.
 
 Selettori per i test (`<id>` è l'id dell'elemento in revisione):
 cambia prodotto: `cambia-prodotto-<id>` (pulsante), `dialogo-cambia-prodotto-<id>`,
@@ -58,12 +59,23 @@ NOMI_VENDITA = {UnitaDiVendita.PEZZO: "A pezzo", UnitaDiVendita.PESO_VARIABILE: 
 
 @dataclass(frozen=True)
 class ContestoRevisione:
-    """Ciò che serve alle azioni su un elemento: database, utente della sessione e `aggiorna`,
-    che rilegge e ridisegna l'elenco dopo una scrittura."""
+    """Ciò che serve alle azioni su un elemento: database, utente della sessione, `aggiorna`,
+    che rilegge e ridisegna l'elenco dopo una scrittura, e `ricalcola`, il ricalcolo del
+    magazzino dell'utente (`spesometro_web.ricalcolo`) dopo le azioni che possono cambiare
+    prodotto, gruppo o formato delle righe."""
 
     session_factory: FabbricaSessioni
     user_id: uuid.UUID
     aggiorna: Callable[[], Awaitable[None]]
+    ricalcola: Callable[[], Awaitable[bool]]
+
+    async def dopo_la_scrittura(self, *, cambia_gli_acquisti: bool) -> None:
+        """Dopo il commit di un'azione: il ricalcolo del magazzino, in una transazione sua, se
+        l'azione è riuscita e può aver cambiato gli acquisti, poi l'elenco ridisegnato. Un
+        ricalcolo fallito non si mostra (è nei log): la pagina si ridisegna come sempre."""
+        if cambia_gli_acquisti:
+            await self.ricalcola()
+        await self.aggiorna()
 
 
 def testo_prodotto_trovato(prodotto: ProdottoTrovato) -> str:
@@ -117,7 +129,7 @@ def pulsante_cambia_prodotto(elemento: AbbinamentoInRevisione, contesto: Contest
             errore.visible = True
             return
         dialogo.close()
-        await contesto.aggiorna()
+        await contesto.dopo_la_scrittura(cambia_gli_acquisti=esito)
 
     with ui.dialog().mark(f"dialogo-cambia-prodotto-{elemento.id}") as dialogo, ui.card():
         ui.label(f"Il prodotto giusto per «{elemento.testo_grezzo}»").classes("text-bold")
@@ -182,10 +194,10 @@ def pulsante_cambia_gruppo(prodotto: ProdottoInRevisione, contesto: ContestoRevi
             return
         dialogo.close()
         async with contesto.session_factory() as session, session.begin():
-            await cambia_gruppo(
+            spostato = await cambia_gruppo(
                 session, user_id=contesto.user_id, product_id=prodotto.id, group_id=scelto[0].id
             )
-        await contesto.aggiorna()
+        await contesto.dopo_la_scrittura(cambia_gli_acquisti=spostato)
 
     def categoria_scelta() -> None:
         """La categoria propone il suo tipo di durata e la sua durata tipica."""
@@ -210,10 +222,10 @@ def pulsante_cambia_gruppo(prodotto: ProdottoInRevisione, contesto: ContestoRevi
             return
         dialogo.close()
         async with contesto.session_factory() as session, session.begin():
-            await sposta_in_gruppo_nuovo(
+            nuovo = await sposta_in_gruppo_nuovo(
                 session, user_id=contesto.user_id, product_id=prodotto.id, gruppo=letto
             )
-        await contesto.aggiorna()
+        await contesto.dopo_la_scrittura(cambia_gli_acquisti=nuovo is not None)
 
     with ui.dialog().mark(f"dialogo-cambia-gruppo-{prodotto.id}") as dialogo, ui.card():
         ui.label(f"Il gruppo di «{prodotto.nome}»").classes("text-bold")
@@ -306,7 +318,7 @@ def pulsante_correggi(prodotto: ProdottoInRevisione, contesto: ContestoRevisione
             blocca(esito.messaggio)
             return
         dialogo.close()
-        await contesto.aggiorna()
+        await contesto.dopo_la_scrittura(cambia_gli_acquisti=esito)
 
     with ui.dialog().mark(f"dialogo-correggi-{id_}") as dialogo, ui.card():
         ui.label("Correggi il prodotto").classes("text-bold")
