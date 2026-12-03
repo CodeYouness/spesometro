@@ -40,14 +40,19 @@ async def test_login_porta_alla_home_con_email_e_user_id_in_sessione(user: User)
     assert isinstance(datetime.fromisoformat(sessione["login_at"]), datetime)
 
 
-async def test_la_home_ha_il_link_al_magazzino(user: User) -> None:
+@pytest.mark.parametrize(
+    ("marker", "percorso"), [("link-magazzino", "/magazzino"), ("link-lista", "/lista")]
+)
+async def test_la_home_ha_i_link_a_magazzino_e_lista(
+    user: User, marker: str, percorso: str
+) -> None:
     await user.open("/login")
 
     await _entra(user, "giusta")
 
-    await user.should_see(marker="link-magazzino")
-    link = user.find(marker="link-magazzino").elements.pop()
-    assert link.props["href"] == "/magazzino"
+    await user.should_see(marker=marker)
+    link = user.find(marker=marker).elements.pop()
+    assert link.props["href"] == percorso
 
 
 async def test_invio_nel_campo_password_vale_come_il_pulsante(user: User) -> None:
@@ -207,6 +212,7 @@ async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
     await user.should_see(marker="esci")
     await user.should_see(marker="link-caricamento")
     await user.should_see(marker="link-magazzino")
+    await user.should_see(marker="link-lista")
     await user.should_not_see(marker="bozze-aperte")
     assert "ConnectionRefusedError" in caplog.text
     assert "LATTE" not in caplog.text

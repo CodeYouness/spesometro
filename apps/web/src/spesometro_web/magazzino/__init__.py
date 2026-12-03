@@ -7,14 +7,14 @@ link della home.
 
 from spesometro_db.coda import FabbricaSessioni
 
-from spesometro_web.magazzino import pagina_magazzino
+from spesometro_web.magazzino import pagina_lista, pagina_magazzino
+from spesometro_web.magazzino.pagina_lista import PERCORSO_LISTA
 from spesometro_web.magazzino.pagina_magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.orologio import Orologio
 
 __all__ = ["PERCORSO_LISTA", "PERCORSO_MAGAZZINO", "registra_pagine"]
 
-PERCORSO_LISTA = "/lista"
-
 
 def registra_pagine(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
     pagina_magazzino.registra(session_factory=session_factory, orologio=orologio)
+    pagina_lista.registra(session_factory=session_factory, orologio=orologio)
