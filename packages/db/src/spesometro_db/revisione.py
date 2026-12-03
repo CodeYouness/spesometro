@@ -5,7 +5,9 @@ La coda non è un cancello: i dati `auto` sono già usati; la revisione è lo `s
 provenienza, non una riga separata.
 
 **Elemento in revisione** (definizione unica, `_alias_in_revisione` e `_prodotto_in_revisione`):
-un `ProductAlias` `auto` (un abbinamento) o un `Product` `auto` (gruppo, formato, attributi).
+un `ProductAlias` `auto` (un abbinamento) o un `Product` `auto` (gruppo, formato, attributi)
+ancora in uso, cioè con righe o con un alias non rifiutato (`catalogo.prodotto_in_uso`): un
+prodotto il cui unico testo è stato rifiutato o cambiato non è più in revisione.
 `conta_elementi_in_revisione` li conta per utente (la home la riusa); `elementi_in_revisione`
 li elenca a confidenza crescente. `prodotti_da_completare` elenca a parte i prodotti già
 `rivisto` con gli attributi non verificati o il formato ancora stimato (lo spostamento in un
@@ -52,7 +54,12 @@ from spesometro_core.normalizzazione import normalizza_riga
 from sqlalchemy import ColumnElement, Float, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_db.catalogo import crea_gruppo, formati_dei_prodotti, valori_gruppo
+from spesometro_db.catalogo import (
+    crea_gruppo,
+    formati_dei_prodotti,
+    prodotto_in_uso,
+    valori_gruppo,
+)
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 
 
@@ -98,7 +105,12 @@ def _alias_in_revisione(user_id: uuid.UUID) -> ColumnElement[bool]:
 
 
 def _prodotto_in_revisione(user_id: uuid.UUID) -> ColumnElement[bool]:
-    return (Product.user_id == user_id) & (Product.stato == StatoProvenienza.AUTO.value)
+    """Un `Product` `auto` ancora in uso: con righe o con un alias non rifiutato."""
+    return (
+        (Product.user_id == user_id)
+        & (Product.stato == StatoProvenienza.AUTO.value)
+        & prodotto_in_uso(user_id)
+    )
 
 
 def ordina_per_confidenza(elementi: Iterable[ElementoInRevisione]) -> list[ElementoInRevisione]:

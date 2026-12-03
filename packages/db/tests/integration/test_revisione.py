@@ -14,12 +14,13 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from spesometro_core import TipoDurata
+from spesometro_core import Catena, TipoDurata
 from spesometro_core.categorie import Categoria
 from spesometro_core.decisione_matching import Passo
 from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
+from spesometro_db.catalogo import candidati_simili
 from spesometro_db.matching import abbina_scontrino
 from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
@@ -91,8 +92,12 @@ async def _prodotto(
     stato: str = "auto",
     confidenza: str | None = "0.900",
     dimensione_stimata: bool = False,
+    in_uso: bool = True,
     **altri: Any,
 ) -> uuid.UUID:
+    """Un `Product` come lo scrive il matching. `in_uso`: con un alias `rivisto` di un'altra
+    catena e di un testo suo, che non entra in coda: un prodotto `auto` senza righe né alias non
+    rifiutati non è in revisione né candidato per nome (`catalogo.prodotto_in_uso`)."""
     valori = {
         "user_id": user_id,
         "nome": nome,
@@ -109,7 +114,11 @@ async def _prodotto(
         **altri,
     }
     async with fabbrica() as session, session.begin():
-        return await session.scalar(insert(Product).values(**valori).returning(Product.id))
+        product_id = await session.scalar(insert(Product).values(**valori).returning(Product.id))
+    if in_uso:
+        testo = f"IN USO {product_id}"
+        await _alias(fabbrica, user_id, product_id, testo=testo, stato="rivisto", catena="altra")
+    return product_id
 
 
 async def _alias(
@@ -544,7 +553,9 @@ async def test_cambiare_verso_un_prodotto_non_dell_utente_o_su_un_alias_altrui_n
     assert (await _stato_alias(fabbrica, confermato))[0] == "rivisto"
     assert (await _prodotto_della_riga(fabbrica, riga)).product_id == mio
     async with fabbrica() as session:
-        conta = select(func.count()).where(ProductAlias.user_id.in_([io, altro]))
+        conta = select(func.count()).where(
+            ProductAlias.user_id.in_([io, altro]), ProductAlias.catena == "lidl"
+        )
         assert await session.scalar(conta) == 3
 
 
@@ -836,3 +847,55 @@ async def test_il_rifiuto_su_un_alias_dell_altro_utente_o_non_piu_auto_non_scriv
     assert (await _stato_alias(fabbrica, suo_alias))[0] == "auto"
     assert (await _stato_alias(fabbrica, confermato))[0] == "rivisto"
     assert (await _prodotto_della_riga(fabbrica, sua_riga)).product_id == suo
+
+
+# Prodotti rimasti senza righe né alias (revisione della feature).
+
+
+async def test_un_prodotto_auto_rimasto_senza_righe_ne_alias_esce_dalla_coda_e_dai_candidati(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    latte = await _prodotto(fabbrica, io, gruppo, nome="latte uht 1l", in_uso=False)
+    rivisto = await _prodotto(
+        fabbrica, io, gruppo, nome="latte uht 1l", stato="rivisto", in_uso=False
+    )
+    alias = await _alias(fabbrica, io, latte)
+    assert {e.id for e in await _elenco(fabbrica, io)} == {alias, latte}
+
+    # Rifiutato l'unico testo, il prodotto creato dal matching non ha più righe né alias.
+    async with fabbrica() as session, session.begin():
+        assert await rifiuta_abbinamento(session, user_id=io, alias_id=alias)
+
+    assert await _elenco(fabbrica, io) == []
+    assert await _conta(fabbrica, io) == 0
+    async with fabbrica() as session:
+        candidati = await candidati_simili(
+            session,
+            user_id=io,
+            catena=Catena.COOP,
+            testo_grezzo="LATTE UHT 1L",
+            testo_normalizzato="latte uht 1l",
+        )
+    # Il prodotto resta nel catalogo, ma per nome è candidato solo quello rivisto.
+    assert [c.product_id for c in candidati] == [rivisto]
+    async with fabbrica() as session:
+        assert await session.scalar(select(Product.stato).where(Product.id == latte)) == "auto"
+
+
+async def test_cambiando_il_prodotto_dell_unico_testo_il_vecchio_esce_dalla_coda(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    sbagliato = await _prodotto(fabbrica, io, gruppo, in_uso=False)
+    giusto = await _prodotto(fabbrica, io, gruppo, nome="Latte intero", stato="rivisto")
+    alias = await _alias(fabbrica, io, sbagliato)
+    await _riga_di(fabbrica, io, product_id=sbagliato)
+    assert sbagliato in {e.id for e in await _elenco(fabbrica, io)}
+
+    async with fabbrica() as session, session.begin():
+        assert await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=giusto)
+
+    assert sbagliato not in {e.id for e in await _elenco(fabbrica, io)}

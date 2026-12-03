@@ -23,7 +23,7 @@ from spesometro_core.matching_modello import (
     ProdottoNuovo,
 )
 from spesometro_core.normalizzazione import Dimensione
-from sqlalchemy import Float, func, insert, select, text, union_all, update
+from sqlalchemy import ColumnElement, Float, func, insert, select, text, union_all, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -259,6 +259,24 @@ def candidati_da_trigrammi(trovati: Iterable[tuple[uuid.UUID, float]]) -> tuple[
     return tuple(riduci_candidati(Candidato.da_trigrammi(p, s) for p, s in trovati))
 
 
+def prodotto_in_uso(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Il `Product` (della query che la usa) ha almeno una `ReceiptLine` o un alias non
+    rifiutato dell'utente.
+
+    Un prodotto `auto` che non è in uso (il matching l'ha creato, poi la revisione ne ha
+    rifiutato o cambiato l'unico testo) non è un elemento in revisione e non è candidato per
+    nome: resta nel catalogo, ma nessuno lo vede né lo ripropone finché non torna in uso."""
+    righe = select(ReceiptLine.id).where(
+        ReceiptLine.user_id == user_id, ReceiptLine.product_id == Product.id
+    )
+    alias = select(ProductAlias.id).where(
+        ProductAlias.user_id == user_id,
+        ProductAlias.product_id == Product.id,
+        ProductAlias.stato != StatoProvenienza.RIFIUTATO.value,
+    )
+    return righe.exists() | alias.exists()
+
+
 def _somiglianza(colonna: Any, testo: str) -> Any:
     # `pg_trgm` sta nello schema `extensions` (ADR 0014, punto 19): nel Postgres dei test non è
     # nel `search_path`, su Supabase sì; il nome qualificato vale in entrambi.
@@ -276,7 +294,8 @@ async def candidati_simili(
     """I primi 10 prodotti dell'utente simili al testo normalizzato di una riga (spec, passo 3).
 
     Fonti: (a) il `testo_normalizzato` degli alias non rifiutati della stessa catena (ADR 0021,
-    punto 8), (b) il nome di ogni `Product` dell'utente, a prescindere dalla catena. Scansione
+    punto 8), (b) il nome di ogni `Product` dell'utente, a prescindere dalla catena, tranne i
+    prodotti `auto` non più in uso (`prodotto_in_uso`). Scansione
     esatta, senza indice (ADR 0010: con qualche centinaio di prodotti non serve).
 
     Un prodotto rifiutato dall'utente per questo testo in questa catena (alias `rifiutato`,
@@ -295,7 +314,9 @@ async def candidati_simili(
             da_alias > 0,
         ),
         select(Product.id.label("product_id"), da_nome.label("somiglianza")).where(
-            Product.user_id == user_id, da_nome > 0
+            Product.user_id == user_id,
+            da_nome > 0,
+            (Product.stato != StatoProvenienza.AUTO.value) | prodotto_in_uso(user_id),
         ),
     ).subquery()
     rifiutati = select(ProductAlias.product_id).where(

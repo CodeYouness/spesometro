@@ -68,7 +68,9 @@ async def _prodotto(
     """Un `Product` `auto` col suo gruppo e gli alias (catena, testo grezzo, normalizzato).
 
     `formato` (`unità_base`, `dimensione_base`): quello delle righe che gli si abbinano per
-    somiglianza senza modello; senza, il prodotto è a pezzi senza formato."""
+    somiglianza senza modello; senza, il prodotto è a pezzi senza formato.
+    Senza alias ha un alias `rivisto` di un'altra catena e di un testo suo: un prodotto `auto`
+    senza righe né alias non rifiutati non è candidato per nome (`catalogo.prodotto_in_uso`)."""
     product_id, group_id = uuid.uuid4(), uuid.uuid4()
     unita_base, dimensione = formato or ("pezzo", None)
     async with fabbrica() as session, session.begin():
@@ -95,7 +97,8 @@ async def _prodotto(
                 confidenza=Decimal("0.9"),
             )
         )
-        for catena, grezzo, normalizzato in alias:
+        in_uso = alias or [("altra", f"IN USO {product_id}", f"in uso {product_id}")]
+        for catena, grezzo, normalizzato in in_uso:
             await session.execute(
                 insert(ProductAlias).values(
                     user_id=user_id,

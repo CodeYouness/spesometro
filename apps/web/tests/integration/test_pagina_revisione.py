@@ -61,7 +61,12 @@ async def _prodotto(fabbrica: Fabbrica, **altri: Any) -> uuid.UUID:
             "dimensione_stimata": True,
             **altri,
         }
-        return await session.scalar(insert(Product).values(**valori).returning(Product.id))
+        product_id = await session.scalar(insert(Product).values(**valori).returning(Product.id))
+    # In uso: un prodotto `auto` senza righe né alias non rifiutati non è in revisione
+    # (`catalogo.prodotto_in_uso`). L'alias `rivisto` di un'altra catena non entra in coda.
+    testo = f"IN USO {product_id}"
+    await _alias(fabbrica, product_id, testo_grezzo=testo, catena="altra", stato="rivisto")
+    return product_id
 
 
 async def _alias(fabbrica: Fabbrica, product_id: uuid.UUID, **altri: Any) -> uuid.UUID:

@@ -58,7 +58,10 @@ async def _prodotto(
     dimensione: str | None,
     alias: Sequence[tuple[str, str]] = (),
 ) -> uuid.UUID:
-    """Un `Product` `auto` col suo gruppo e gli alias Lidl `auto` (testo grezzo, normalizzato)."""
+    """Un `Product` `auto` col suo gruppo e gli alias Lidl `auto` (testo grezzo, normalizzato).
+
+    Senza alias ha un alias `rivisto` di un'altra catena e di un testo suo: un prodotto `auto`
+    senza righe né alias non rifiutati non è candidato per nome (`catalogo.prodotto_in_uso`)."""
     product_id, group_id = uuid.uuid4(), uuid.uuid4()
     async with fabbrica() as session, session.begin():
         await session.execute(
@@ -84,11 +87,14 @@ async def _prodotto(
                 confidenza=Decimal("0.9"),
             )
         )
-        for grezzo, normalizzato in alias:
+        in_uso = [("lidl", g, n) for g, n in alias] or [
+            ("altra", f"IN USO {product_id}", f"in uso {product_id}")
+        ]
+        for catena, grezzo, normalizzato in in_uso:
             await session.execute(
                 insert(ProductAlias).values(
                     user_id=user_id,
-                    catena="lidl",
+                    catena=catena,
                     testo_grezzo=grezzo,
                     testo_normalizzato=normalizzato,
                     product_id=product_id,
@@ -343,4 +349,4 @@ async def test_cambia_prodotto_rifiuta_un_prodotto_incompatibile_con_le_righe(
     )
     assert dopo["stato"] == "auto"
     assert await _prodotto_della_riga(fabbrica, "BANANE") == banane
-    assert len(await _righe(fabbrica, "SELECT id FROM product_alias")) == 1
+    assert len(await _righe(fabbrica, "SELECT id FROM product_alias WHERE catena = 'lidl'")) == 1
