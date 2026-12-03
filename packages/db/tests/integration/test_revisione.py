@@ -32,12 +32,13 @@ from spesometro_db.revisione import (
     cambia_prodotto,
     cerca_prodotti,
     conferma_abbinamento,
+    conferma_formato,
     conferma_prodotto,
     conta_elementi_in_revisione,
     correggi_prodotto,
     elementi_in_revisione,
     leggi_correzione,
-    prodotti_da_verificare,
+    prodotti_da_completare,
     rifiuta_abbinamento,
     sposta_in_gruppo_nuovo,
 )
@@ -347,7 +348,7 @@ async def test_i_prodotti_confermati_con_attributi_non_verificati_restano_da_ver
     async with fabbrica() as session, session.begin():
         await conferma_prodotto(session, user_id=io, product_id=latte)
     async with fabbrica() as session:
-        da_verificare = await prodotti_da_verificare(session, user_id=io)
+        da_verificare = await prodotti_da_completare(session, user_id=io)
 
     assert [(p.id, p.stato, p.attributi) for p in da_verificare] == [
         (latte, "rivisto", ("lattosio",))
@@ -575,9 +576,35 @@ async def test_spostare_un_prodotto_in_un_gruppo_con_la_stessa_unita_base_lo_por
 
     async with fabbrica() as session, session.begin():
         assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=nuovo) is True
-    # Rivisto come alla conferma: gruppo e formato rivisti, il formato non è più stimato.
-    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", nuovo, False)
+    # Rivisto, ma il formato stimato non è stato mostrato: resta stimato e da completare.
+    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", nuovo, True)
     assert latte not in [e.id for e in await _elenco(fabbrica, io)]
+    async with fabbrica() as session:
+        assert latte in [p.id for p in await prodotti_da_completare(session, user_id=io)]
+
+
+async def test_un_formato_stimato_di_un_prodotto_rivisto_si_conferma_a_parte(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    gruppo = await _gruppo(fabbrica, io)
+    latte = await _prodotto(
+        fabbrica, io, gruppo, stato="rivisto", attributi_verificati=True, dimensione_stimata=True
+    )
+    suo = await _prodotto(
+        fabbrica, altro, await _gruppo(fabbrica, altro), stato="rivisto", dimensione_stimata=True
+    )
+    async with fabbrica() as session:
+        assert [p.id for p in await prodotti_da_completare(session, user_id=io)] == [latte]
+
+    async with fabbrica() as session, session.begin():
+        assert await conferma_formato(session, user_id=io, product_id=suo) is False
+        assert await conferma_formato(session, user_id=io, product_id=latte) is True
+
+    assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", gruppo, False)
+    assert tuple(await _gruppo_del_prodotto(fabbrica, suo))[2] is True
+    async with fabbrica() as session:
+        assert await prodotti_da_completare(session, user_id=io) == []
 
 
 async def _gruppo_letto(fabbrica: Fabbrica, group_id: uuid.UUID) -> Any:
@@ -713,7 +740,7 @@ async def test_gli_attributi_diventano_verificati_solo_con_la_spunta(fabbrica: F
     letto = await _prodotto_letto(fabbrica, con)
     assert (letto.attributi, letto.attributi_verificati) == (["lattosio"], True)
     async with fabbrica() as session:
-        assert [p.id for p in await prodotti_da_verificare(session, user_id=io)] == [senza]
+        assert [p.id for p in await prodotti_da_completare(session, user_id=io)] == [senza]
 
 
 async def test_da_pezzo_a_peso_variabile_il_prodotto_e_al_kg_senza_formato(

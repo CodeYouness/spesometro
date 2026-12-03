@@ -159,7 +159,7 @@ async def test_un_prodotto_confermato_resta_da_verificare_negli_attributi(
 
     await user.should_not_see(marker=f"elemento-{latte}")
     # Fuori dalla coda, senza badge «non rivisto», ma gli attributi restano da verificare.
-    await user.should_see(marker="attributi-da-verificare")
+    await user.should_see(marker="da-completare")
     await user.should_see(marker=f"da-verificare-{latte}")
     await user.should_not_see(marker="non-rivisto")
     await user.should_see("Formato: 1,5 L")
@@ -422,7 +422,7 @@ async def test_correggere_il_formato_dal_dialogo_toglie_il_prodotto_dalla_coda(
     assert (letto.stato, letto.dimensione_stimata, letto.marca) == ("rivisto", False, "Bontà")
     assert letto.dimensione_base == Decimal("1")
     # Senza spunta gli attributi restano da verificare.
-    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+    await user.should_see(marker=f"prodotto-da-completare-{latte}")
 
 
 async def test_un_formato_incompatibile_col_gruppo_non_si_salva_e_la_pagina_dice_perche(
@@ -451,7 +451,7 @@ async def test_la_spunta_attributi_verificati_toglie_il_prodotto_da_quelli_da_ve
     latte = await _prodotto(fabbrica, stato="rivisto", dimensione_stimata=False)
     await _entra(user)
     await user.open(PERCORSO)
-    await user.should_see(marker=f"prodotto-da-verificare-{latte}")
+    await user.should_see(marker=f"prodotto-da-completare-{latte}")
 
     user.find(marker=f"correggi-{latte}").click()
     assert _campo(user, f"correggi-attributi-{latte}").value == ["lattosio"]
@@ -459,9 +459,33 @@ async def test_la_spunta_attributi_verificati_toglie_il_prodotto_da_quelli_da_ve
     user.find(marker=f"attributi-verificati-{latte}").click()
     user.find(marker=f"salva-correzione-{latte}").click()
 
-    await user.should_not_see(marker=f"prodotto-da-verificare-{latte}")
+    await user.should_not_see(marker=f"prodotto-da-completare-{latte}")
     letto = await _prodotto_letto(fabbrica, latte)
     assert (letto.attributi, letto.attributi_verificati) == (["glutine", "lattosio"], True)
+
+
+async def test_un_formato_stimato_resta_da_completare_dopo_lo_spostamento_e_si_conferma(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _prodotto(fabbrica)  # `auto`, formato stimato 1,5 L
+    altro = await _gruppo(fabbrica, "latte fresco")
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-gruppo-{latte}").click()
+    await user.should_see(marker=f"scegli-gruppo-{altro}")
+    user.find(marker=f"scegli-gruppo-{altro}").click()
+    user.find(marker=f"conferma-gruppo-{latte}").click()
+
+    # Fuori dalla coda, ma il formato non è stato mostrato: resta stimato, da completare.
+    await user.should_not_see(marker=f"elemento-{latte}")
+    await user.should_see(marker=f"prodotto-da-completare-{latte}")
+    await user.should_see("Formato stimato: 1,5 L")
+    user.find(marker=f"conferma-formato-{latte}").click()
+
+    await user.should_not_see(marker=f"conferma-formato-{latte}")
+    letto = await _prodotto_letto(fabbrica, latte)
+    assert (letto.stato, letto.dimensione_stimata, letto.group_id) == ("rivisto", False, altro)
 
 
 # Rifiuta (ticket 17).

@@ -7,17 +7,20 @@ provenienza, non una riga separata.
 **Elemento in revisione** (definizione unica, `_alias_in_revisione` e `_prodotto_in_revisione`):
 un `ProductAlias` `auto` (un abbinamento) o un `Product` `auto` (gruppo, formato, attributi).
 `conta_elementi_in_revisione` li conta per utente (la home la riusa); `elementi_in_revisione`
-li elenca a confidenza crescente. `prodotti_da_verificare` elenca a parte i prodotti già
-confermati con gli attributi non verificati: non sono in revisione, ma restano «da verificare».
+li elenca a confidenza crescente. `prodotti_da_completare` elenca a parte i prodotti già
+`rivisto` con gli attributi non verificati o il formato ancora stimato (lo spostamento in un
+altro gruppo non mostra il formato): non sono in revisione, ma restano «da completare», con la
+correzione e, per il formato, `conferma_formato`.
 
 Le funzioni ricevono la sessione e lavorano dentro la transazione di chi chiama; ogni query e
 ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente, o non più
 `auto`, non scrive nulla e restituisce `False`.
 
-Azioni: `conferma_*` (ticket 13); `cambia_prodotto` con la ricerca `cerca_prodotti` (14);
-`cambia_gruppo` e `sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo`
-(15); `correggi_prodotto`, con `leggi_correzione` e `valori_correzione` (16), che vale anche per
-i prodotti `rivisto` con attributi da verificare; `rifiuta_abbinamento` (17). Le funzioni
+Azioni: `conferma_*` (ticket 13; `conferma_formato` per i prodotti da completare);
+`cambia_prodotto` con la ricerca `cerca_prodotti` (14); `cambia_gruppo` e
+`sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo` (15);
+`correggi_prodotto`, con `leggi_correzione` e `valori_correzione` (16), che vale anche per i
+prodotti `rivisto` da completare; `rifiuta_abbinamento` (17). Le funzioni
 `leggi_*`, `valori_*` e `gruppi_proponibili` sono pure: un campo non valido è un
 `CampoNonValido` con il messaggio per la pagina.
 """
@@ -155,22 +158,45 @@ async def elementi_in_revisione(
     return ordina_per_confidenza([AbbinamentoInRevisione(*riga) for riga in alias] + prodotti)
 
 
-async def prodotti_da_verificare(
+async def prodotti_da_completare(
     session: AsyncSession, *, user_id: uuid.UUID
 ) -> Sequence[ProdottoInRevisione]:
-    """I prodotti `rivisto` dell'utente con gli attributi non ancora verificati, per nome.
+    """I prodotti `rivisto` dell'utente con gli attributi non ancora verificati o il formato
+    ancora stimato, per nome.
 
-    Non sono elementi in revisione (la conferma li ha tolti dalla coda e la home non li conta),
-    ma la pagina continua a segnarli «da verificare»: la conferma non vale per gli attributi
-    (Q20, ADR 0021 punto 10), che si verificano solo con la spunta della correzione."""
+    Non sono elementi in revisione (la conferma o lo spostamento li ha tolti dalla coda e la
+    home non li conta), ma la pagina continua a segnarli: la conferma non vale per gli attributi
+    (Q20, ADR 0021 punto 10), che si verificano solo con la spunta della correzione; lo
+    spostamento in un altro gruppo non vale per il formato, che si conferma (`conferma_formato`)
+    o si corregge."""
     prodotti = await _prodotti(
         session,
         user_id=user_id,
         dove=(Product.user_id == user_id)
         & (Product.stato == StatoProvenienza.RIVISTO.value)
-        & Product.attributi_verificati.is_(False),
+        & (Product.attributi_verificati.is_(False) | Product.dimensione_stimata.is_(True)),
     )
     return sorted(prodotti, key=lambda p: (p.nome, str(p.id)))
+
+
+async def conferma_formato(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
+) -> bool:
+    """Conferma il formato stimato di un prodotto `rivisto` dell'utente: `dimensione_stimata`
+    falsa, e il suo prezzo unitario entra in `price_observation`. `False` (nulla scritto) se il
+    prodotto non è suo, non è `rivisto` o il formato non è stimato."""
+    confermato = await session.scalar(
+        update(Product)
+        .where(
+            Product.id == product_id,
+            Product.user_id == user_id,
+            Product.stato == StatoProvenienza.RIVISTO.value,
+            Product.dimensione_stimata.is_(True),
+        )
+        .values(dimensione_stimata=False)
+        .returning(Product.id)
+    )
+    return confermato is not None
 
 
 async def _prodotti(
@@ -440,10 +466,11 @@ def leggi_gruppo_nuovo(
 
 
 def valori_cambio_gruppo(group_id: uuid.UUID) -> dict[str, Any]:
-    """Cosa scrive lo spostamento di un prodotto: il gruppo nuovo e, come alla conferma, `rivisto`
-    con `dimensione_stimata` falsa (la revisione del prodotto vale per gruppo e formato). Mai
+    """Cosa scrive lo spostamento di un prodotto: il gruppo nuovo e `rivisto`. Il formato non si
+    tocca: lo spostamento non lo mostra, quindi uno stimato resta stimato (fuori da
+    `price_observation`) e il prodotto resta «da completare» (`prodotti_da_completare`). Mai
     `attributi_verificati`."""
-    return {**valori_conferma_prodotto(), "group_id": group_id}
+    return {"stato": StatoProvenienza.RIVISTO.value, "group_id": group_id}
 
 
 async def _unita_base_in_revisione(

@@ -195,11 +195,8 @@ def test_il_gruppo_nuovo_non_valido_dice_perche() -> None:
 
 def test_lo_spostamento_vale_come_conferma_del_prodotto_nel_gruppo_nuovo() -> None:
     gruppo = uuid.UUID(int=7)
-    assert valori_cambio_gruppo(gruppo) == {
-        "stato": "rivisto",
-        "dimensione_stimata": False,
-        "group_id": gruppo,
-    }
+    # Il formato non si tocca: lo spostamento non lo mostra (resta stimato e da completare).
+    assert valori_cambio_gruppo(gruppo) == {"stato": "rivisto", "group_id": gruppo}
 
 
 def _campi(**altri: Any) -> CampiCorrezione:
