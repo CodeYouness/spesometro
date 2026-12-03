@@ -24,6 +24,7 @@ from spesometro_core import StatoJob
 from spesometro_core.estrazione_pagina_volantino import EsitoPagina, estrai_pagina_volantino
 from spesometro_core.provider.base import Provider
 from spesometro_core.rasterizzazione import ErrorePdf, TroppePagine, rasterizza_pdf
+from spesometro_core.testata_volantino import EsitoTestata, proponi_testata
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.volantini import (
@@ -50,14 +51,41 @@ def risultato_respinta(motivo: str) -> dict[str, Any]:
     return {CHIAVE_ESITO: EsitoPreparazione.RESPINTA.value, "motivo": motivo, CHIAVE_PAGINE: []}
 
 
-def risultato_preparazione(pagine: list[str]) -> dict[str, Any]:
-    """La preparazione riuscita: pagine pronte, testata da confermare."""
-    return {
+def risultato_preparazione(pagine: list[str], proposta: EsitoTestata | None) -> dict[str, Any]:
+    """La preparazione riuscita: pagine pronte, testata da confermare. Con la proposta del
+    modello anche modello, versione del prompt e costo; senza (chiamata fallita) `testata`
+    vuota e i campi si compilano a mano."""
+    risultato: dict[str, Any] = {
         CHIAVE_ESITO: EsitoPreparazione.DA_CONFERMARE.value,
         CHIAVE_PAGINE: pagine,
         "numero_pagine": len(pagine),
         "testata": None,
     }
+    if proposta is not None:
+        risultato |= {
+            "testata": (
+                None if proposta.testata is None else proposta.testata.model_dump(mode="json")
+            ),
+            "modello": proposta.modello,
+            "versione_prompt": proposta.versione_prompt,
+            "costo_usd": str(proposta.costo_usd),
+            "tempo_s": round(proposta.tempo_s, 3),
+        }
+    return risultato
+
+
+async def _proponi(
+    job: JobPreso, provider: Provider, storage: Storage, prima: str
+) -> EsitoTestata | None:
+    """La testata proposta dal modello sulla prima pagina; `None` se la chiamata non riesce
+    (modello, rete, immagine): la preparazione non fallisce per questo."""
+    try:
+        return await proponi_testata(provider, await storage.scarica(prima))
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Job %s: testata non proposta (%s)", job.id, type(errore).__name__)
+        return None
 
 
 async def esegui_preparazione(
@@ -96,7 +124,8 @@ async def esegui_preparazione(
         stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
         log.warning("Job %s: preparazione non riuscita (%s), ora %s", job.id, tipo, stato)
         return
-    if await completa(session_factory, job.id, risultato_preparazione(pagine)):
+    proposta = await _proponi(job, provider, storage, pagine[0]) if pagine else None
+    if await completa(session_factory, job.id, risultato_preparazione(pagine, proposta)):
         log.info("Job %s: testata da confermare (%d pagine)", job.id, len(pagine))
         if pdf is not None:
             await elimina_file(storage, [pdf], job_id=job.id)
