@@ -605,3 +605,53 @@ def test_dimensione_base_non_positiva_respinta_ma_puo_mancare(migrated: Config, 
             sql(ins, uuid.uuid4(), uid, dimensione)
     sql(ins, uuid.uuid4(), uid, None)
     sql(ins, uuid.uuid4(), uid, "6")
+
+
+def _offerta_con_gruppo(sql: Sql) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    """Utente, gruppo e offerta abbinata al gruppo (0004)."""
+    uid, gid, fid, oid = uuid.uuid4(), uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    sql("INSERT INTO app_user (id) VALUES ($1)", uid)
+    sql(
+        "INSERT INTO product_group (id, user_id, nome, unita_base, tipo_durata)"
+        " VALUES ($1, $2, 'latte', 'L', 'durata_stimata')",
+        gid,
+        uid,
+    )
+    sql(
+        "INSERT INTO flyer (id, user_id, catena, validita_da, validita_a, tipo, sha256)"
+        " VALUES ($1, $2, 'lidl', '2026-12-01', '2026-12-07', 'settimanale', 'x')",
+        fid,
+        uid,
+    )
+    sql(
+        "INSERT INTO offer (id, user_id, flyer_id, testo_grezzo, group_id, gruppo_rifiutato_id,"
+        " marca, confezione_quantita, confezione_unita, fonte)"
+        " VALUES ($1, $2, $3, 'latte', $4, $4, 'Milbona', 1.5, 'L', 'volantino')",
+        oid,
+        uid,
+        fid,
+        gid,
+    )
+    return uid, gid, oid
+
+
+def test_gruppo_eliminato_lascia_l_offerta_senza_gruppo(migrated: Config, sql: Sql) -> None:
+    _, gid, oid = _offerta_con_gruppo(sql)
+    sql("DELETE FROM product_group WHERE id = $1", gid)
+    [riga] = sql("SELECT group_id, gruppo_rifiutato_id, marca FROM offer WHERE id = $1", oid)
+    assert (riga["group_id"], riga["gruppo_rifiutato_id"], riga["marca"]) == (None, None, "Milbona")
+
+
+def test_offerta_non_puo_puntare_al_gruppo_di_un_altro_utente(migrated: Config, sql: Sql) -> None:
+    _, _, oid = _offerta_con_gruppo(sql)
+    _, altro_gruppo, _ = _offerta_con_gruppo(sql)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        sql("UPDATE offer SET group_id = $1 WHERE id = $2", altro_gruppo, oid)
+
+
+def test_confezione_dell_offerta_fuori_dall_insieme_respinta(migrated: Config, sql: Sql) -> None:
+    _, _, oid = _offerta_con_gruppo(sql)
+    with pytest.raises(asyncpg.CheckViolationError):
+        sql("UPDATE offer SET confezione_unita = 'g' WHERE id = $1", oid)
+    with pytest.raises(asyncpg.CheckViolationError):
+        sql("UPDATE offer SET confezione_quantita = 0 WHERE id = $1", oid)
