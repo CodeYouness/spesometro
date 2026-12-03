@@ -12,3 +12,9 @@ __pycache__/
 .ruff_cache/
 .nicegui/
 node_modules/
+
+# Config MCP personale di Claude Code (contiene il project ref di Supabase)
+.mcp.json
+
+# Registro personale delle ore
+WORK_LOG.md
