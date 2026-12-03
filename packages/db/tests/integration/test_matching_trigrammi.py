@@ -393,3 +393,29 @@ async def test_il_rifiuto_vale_solo_per_quella_catena(
     )
 
     assert (riga.passo, riga.product_id) == (Passo.TRIGRAMMI, biscotti)
+
+
+async def test_il_rifiuto_vale_per_il_testo_grezzo_anche_se_la_normalizzazione_e_cambiata(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    # L'alias rifiutato porta il testo normalizzato di una versione precedente della
+    # normalizzazione: il testo grezzo basta a escludere il prodotto.
+    rifiutato = await _prodotto(fabbrica, utente, "biscotti frollini 350g", formato=BISCOTTI_350G)
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            insert(ProductAlias).values(
+                user_id=utente,
+                catena="lidl",
+                testo_grezzo="BISCOTTI FROLLINI 350G",
+                testo_normalizzato="biscotti frollini 350 gr",
+                product_id=rifiutato,
+                fonte=Fonte.UMANO.value,
+                stato="rifiutato",
+            )
+        )
+    provider = ProviderFinto([_risposta(_nuovo(1, "Frollini", unita_base="kg"))])
+
+    riga = await _unica(fabbrica, provider, utente, "BISCOTTI FROLLINI 350G")
+
+    assert rifiutato not in [c.product_id for c in riga.candidati]
+    assert riga.passo is Passo.MODELLO_NUOVO

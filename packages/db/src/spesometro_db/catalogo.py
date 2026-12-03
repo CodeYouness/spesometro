@@ -266,7 +266,12 @@ def _somiglianza(colonna: Any, testo: str) -> Any:
 
 
 async def candidati_simili(
-    session: AsyncSession, *, user_id: uuid.UUID, catena: Catena, testo_normalizzato: str
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    catena: Catena,
+    testo_grezzo: str,
+    testo_normalizzato: str,
 ) -> tuple[Candidato, ...]:
     """I primi 10 prodotti dell'utente simili al testo normalizzato di una riga (spec, passo 3).
 
@@ -276,9 +281,9 @@ async def candidati_simili(
 
     Un prodotto rifiutato dall'utente per questo testo in questa catena (alias `rifiutato`,
     ticket 17) non è mai candidato: così non torna né per somiglianza né come scelta del
-    modello, che sceglie solo tra i candidati. Il testo si riconosce dal `testo_normalizzato`
-    dell'alias rifiutato, l'unico che arriva fin qui: vale per il testo grezzo rifiutato e per
-    quelli che si normalizzano nello stesso modo.
+    modello, che sceglie solo tra i candidati. Il testo si riconosce dal testo grezzo dell'alias
+    rifiutato (vale anche se nel frattempo la normalizzazione è cambiata) o dal suo
+    `testo_normalizzato` (vale per i testi grezzi che si normalizzano nello stesso modo).
     """
     da_alias = _somiglianza(ProductAlias.testo_normalizzato, testo_normalizzato)
     da_nome = _somiglianza(Product.nome, testo_normalizzato)
@@ -296,7 +301,8 @@ async def candidati_simili(
     rifiutati = select(ProductAlias.product_id).where(
         ProductAlias.user_id == user_id,
         ProductAlias.catena == catena.value,
-        ProductAlias.testo_normalizzato == testo_normalizzato,
+        (ProductAlias.testo_grezzo == testo_grezzo)
+        | (ProductAlias.testo_normalizzato == testo_normalizzato),
         ProductAlias.stato == StatoProvenienza.RIFIUTATO.value,
     )
     righe = await session.execute(

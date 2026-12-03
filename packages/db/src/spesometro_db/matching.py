@@ -352,7 +352,11 @@ async def _con_alias_e_candidati(
             completi.append(replace(testo, alias=alias[testo.testo_grezzo]))
             continue
         candidati = await candidati_simili(
-            session, user_id=user_id, catena=catena, testo_normalizzato=testo.normalizzata.testo
+            session,
+            user_id=user_id,
+            catena=catena,
+            testo_grezzo=testo.testo_grezzo,
+            testo_normalizzato=testo.normalizzata.testo,
         )
         completi.append(replace(testo, candidati=candidati))
     return completi
