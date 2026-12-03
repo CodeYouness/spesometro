@@ -93,6 +93,7 @@ from spesometro_db.catalogo import (
     valori_gruppo,
     valori_prodotto,
 )
+from spesometro_db.volantini import accoda_riprova_offerte
 
 
 @dataclass(frozen=True, slots=True)
@@ -338,6 +339,9 @@ async def abbina_scontrino(
                 righe, await scrittura.applica(testo, righe, decisa), strict=True
             ):
                 esiti[riga] = replace(esito, candidati=testo.candidati)
+        if scrittura.gruppi_creati:
+            # Gruppi nuovi: le offerte ancora valide possono ora abbinarsi (ADR 0023).
+            await accoda_riprova_offerte(session, user_id=user_id)
     return EsitoMatching(
         receipt_id=receipt_id,
         righe=tuple(esiti[r.id] for r in scontrino.righe if r.id in esiti),
@@ -635,3 +639,7 @@ class _Scrittura:
         )
         self._gruppi_nuovi[chiave] = (group_id, prodotto.unita_base)
         return group_id
+
+    @property
+    def gruppi_creati(self) -> int:
+        return len(self._gruppi_nuovi)

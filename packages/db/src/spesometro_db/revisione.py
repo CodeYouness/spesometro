@@ -64,6 +64,7 @@ from spesometro_db.catalogo import (
     valori_gruppo,
 )
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.volantini import accoda_riprova_offerte
 
 
 @dataclass(frozen=True, slots=True)
@@ -529,6 +530,7 @@ async def cambia_gruppo(
         .where(Product.id == product_id, Product.user_id == user_id)
         .values(**valori_cambio_gruppo(group_id))
     )
+    await accoda_riprova_offerte(session, user_id=user_id)
     return True
 
 
@@ -554,6 +556,7 @@ async def sposta_in_gruppo_nuovo(
         .where(Product.id == product_id, Product.user_id == user_id)
         .values(**valori_cambio_gruppo(group_id))
     )
+    await accoda_riprova_offerte(session, user_id=user_id)
     return group_id
 
 

@@ -4,10 +4,12 @@ from decimal import Decimal
 
 from nicegui.testing import User
 from spesometro_core.provider.finto import risposta_finta
+from spesometro_db.volantini import accoda_riprova_offerte
 from spesometro_web.storage import StorageFinto
 
 from apps.web.tests.integration.aiuti_volantini import (
     ATTESA,
+    UID,
     Fabbrica,
     crea_gruppo,
     entra,
@@ -84,3 +86,37 @@ async def test_errore_passeggero_del_modello_rimette_il_matching_in_coda(
     assert (matching["stato"], matching["tentativi"]) == ("pending", 1)
     [o] = await righe(fabbrica, "SELECT group_id FROM offer")
     assert o["group_id"] is None
+
+
+async def test_riprova_delle_offerte_valide_quando_nasce_un_gruppo(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    await volantino_in_estrazione(fabbrica, storage_volantini, pagine=1)
+    w, _ = worker(
+        fabbrica,
+        storage_volantini,
+        [
+            risposta_pagina(
+                offerta("Latte parzialmente scremato"),
+                # Scaduta ieri (oggi è il 25/11 in nicegui_main).
+                offerta("Latte parzialmente scremato", validita_a="2026-11-24"),
+            )
+        ],
+    )
+    assert await esegui_tutto(w) == 2
+    assert all(o["group_id"] is None for o in await righe(fabbrica, "SELECT * FROM offer"))
+
+    gruppo = await crea_gruppo(fabbrica, "Latte parzialmente scremato")
+    async with fabbrica() as session, session.begin():
+        await accoda_riprova_offerte(session, user_id=UID)
+    w, provider = worker(fabbrica, storage_volantini, risposte_testo=[])
+    assert await esegui_tutto(w) == 1
+
+    offerte = await righe(fabbrica, "SELECT validita_a, group_id FROM offer ORDER BY validita_a")
+    assert [o["group_id"] for o in offerte] == [None, gruppo]
+    [riprova] = await righe(
+        fabbrica, "SELECT stato, risultato FROM job WHERE tipo = 'matching_offerte_valide'"
+    )
+    assert riprova["stato"] == "done"
+    assert (riprova["risultato"]["offerte"], riprova["risultato"]["abbinate"]) == (1, 1)
+    assert provider.chiamate == []

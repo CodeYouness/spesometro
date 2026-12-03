@@ -24,7 +24,7 @@ from spesometro_core import Fonte, StatoJob, StatoProvenienza
 from spesometro_core.offerte_volantino import offerta_da_salvare
 from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
-from sqlalchemy import ColumnElement, and_, delete, func, insert, select, update
+from sqlalchemy import ColumnElement, and_, delete, func, insert, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.coda import accoda_in_sessione
@@ -63,6 +63,35 @@ def del_volantino(flyer_id: uuid.UUID, tipo: str = TIPO_PAGINA) -> ColumnElement
     """I `Job` di un tipo (di default le pagine) di quel volantino; l'utente lo filtra chi
     chiama."""
     return and_(Job.tipo == tipo, Job.payload[CHIAVE_FLYER_ID].astext == str(flyer_id))
+
+
+async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -> bool:
+    """Accoda un `matching_offerte_valide` per l'utente, nella transazione di chi chiama (il
+    matching di uno scontrino che ha creato gruppi, la revisione che crea o cambia un gruppo),
+    se non ce n'è già uno `pending`: al più uno in attesa per utente. Uno `running` non conta:
+    è partito prima del gruppo nuovo e non lo vede. `True` se l'ha accodato.
+
+    Un lock consultivo per utente, fino al commit, serializza due transazioni che lo accodano
+    insieme."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))"),
+        {"chiave": f"{TIPO_MATCHING_OFFERTE_VALIDE}:{user_id}"},
+    )
+    gia = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.user_id == user_id,
+            Job.tipo == TIPO_MATCHING_OFFERTE_VALIDE,
+            Job.stato == StatoJob.PENDING.value,
+        )
+        .limit(1)
+    )
+    if gia is not None:
+        return False
+    await accoda_in_sessione(
+        session, user_id=user_id, tipo=TIPO_MATCHING_OFFERTE_VALIDE, payload={}
+    )
+    return True
 
 
 def preparazione_aperta() -> ColumnElement[bool]:
