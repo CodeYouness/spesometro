@@ -197,6 +197,36 @@ async def test_la_dimensione_letta_dalla_regex_vince_e_non_e_stimata() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    ("categoria", "tipo_atteso"),
+    [
+        ("carne fresca", TipoDurata.SCADENZA_REALE),
+        ("pasta, riso e cereali", TipoDurata.NON_DEPERIBILE),
+    ],
+)
+async def test_una_durata_stimata_in_una_categoria_senza_durata_prende_il_tipo_della_categoria(
+    categoria: str, tipo_atteso: TipoDurata
+) -> None:
+    # Un gruppo `durata_stimata` senza durata tipica non si può usare: come nel dialogo della
+    # revisione (`leggi_gruppo_nuovo`), senza durata il tipo è quello della categoria.
+    nuovo = _prodotto_nuovo(
+        categoria=categoria,
+        attributi=[],
+        gruppo_nuovo={"nome": "macinato", "tipo_durata": "durata_stimata"},
+    )
+    provider = ProviderFinto([risposta_finta({"righe": [_riga_risposta(1, prodotto_nuovo=nuovo)]})])
+
+    esito = await decidi_righe(provider, [_riga("MACINATO")], [])
+
+    [decisione] = esito.decisioni
+    assert isinstance(decisione, ProdottoNuovo)
+    assert isinstance(decisione.gruppo, GruppoNuovo)
+    assert (decisione.gruppo.tipo_durata, decisione.gruppo.durata_tipica_giorni) == (
+        tipo_atteso,
+        None,
+    )
+
+
 def _scelte(n: int) -> dict[str, Any]:
     """Una risposta in cui le prime `n` righe del blocco scelgono il loro unico candidato."""
     return {"righe": [_riga_risposta(i, prodotto_id=f"p{i}") for i in range(1, n + 1)]}

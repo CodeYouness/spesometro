@@ -455,10 +455,18 @@ def _motivo_di(violazioni: tuple[Violazione, ...]) -> MotivoRigaNonValida:
 
 
 def _gruppo_nuovo(risposta: RispostaGruppoNuovo, categoria: Categoria) -> GruppoNuovo:
-    durata = CATEGORIE[categoria].durata_tipica_giorni
-    if risposta.tipo_durata is not TipoDurata.DURATA_STIMATA:
-        durata = None
-    return GruppoNuovo(risposta.nome, categoria, risposta.tipo_durata, durata)
+    """Il gruppo nuovo col `tipo_durata` del modello e la durata tipica della categoria.
+
+    Solo `durata_stimata` ha una durata. Se il modello propone `durata_stimata` in una categoria
+    senza durata tipica, il tipo è quello della categoria: un gruppo `durata_stimata` senza
+    durata non si può usare (come in `revisione.leggi_gruppo_nuovo`, dove senza durata vale la
+    categoria)."""
+    di_default = CATEGORIE[categoria]
+    tipo = risposta.tipo_durata
+    if tipo is TipoDurata.DURATA_STIMATA and di_default.durata_tipica_giorni is None:
+        tipo = di_default.tipo_durata
+    durata = di_default.durata_tipica_giorni if tipo is TipoDurata.DURATA_STIMATA else None
+    return GruppoNuovo(risposta.nome, categoria, tipo, durata)
 
 
 def _costo(risposta: RispostaProvider) -> Decimal:
