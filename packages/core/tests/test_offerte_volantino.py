@@ -6,9 +6,11 @@ from decimal import Decimal
 
 from spesometro_core import CondizioneOfferta, UnitaBase
 from spesometro_core.offerte_volantino import (
+    StatoVolantino,
     impronta_immagini,
     impronta_pdf,
     offerta_da_salvare,
+    stato_volantino,
 )
 from spesometro_core.volantino import OffertaVolantino
 
@@ -144,3 +146,16 @@ def test_prezzo_unitario_derivato_fuori_dalla_colonna_resta_nullo() -> None:
     for campi in (minuscola, enorme):
         salvata = offerta_da_salvare(_offerta(**campi), validita_volantino=(DA, A))
         assert salvata.prezzo_unitario is None
+
+
+def test_stato_del_volantino_dai_conteggi_delle_pagine() -> None:
+    def stato(incluso: bool = True, *, totale: int, fatte: int, fallite: int) -> StatoVolantino:
+        return stato_volantino(incluso=incluso, totale=totale, fatte=fatte, fallite=fallite)
+
+    assert stato(False, totale=0, fatte=0, fallite=0) is StatoVolantino.NON_INCLUSO
+    assert stato(totale=3, fatte=0, fallite=0) is StatoVolantino.IN_LAVORAZIONE
+    assert stato(totale=3, fatte=2, fallite=0) is StatoVolantino.IN_LAVORAZIONE
+    assert stato(totale=3, fatte=1, fallite=1) is StatoVolantino.IN_LAVORAZIONE
+    assert stato(totale=3, fatte=3, fallite=0) is StatoVolantino.COMPLETATO
+    assert stato(totale=3, fatte=2, fallite=1) is StatoVolantino.COMPLETATO_CON_FALLITE
+    assert stato(totale=3, fatte=0, fallite=3) is StatoVolantino.COMPLETATO_CON_FALLITE
