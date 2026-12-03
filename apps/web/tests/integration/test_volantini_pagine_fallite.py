@@ -1,11 +1,15 @@
 """Pagine fallite, stato del volantino e «riprova le pagine fallite» (ticket 07)."""
 
+from datetime import timedelta
+
 from nicegui.testing import User
 from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.finto import risposta_finta
 from spesometro_web.storage import StorageFinto
+from sqlalchemy import text
 
 from apps.web.tests.integration.aiuti_volantini import (
+    ADESSO,
     ATTESA,
     Fabbrica,
     entra,
@@ -69,3 +73,29 @@ async def test_errore_passeggero_rimette_la_pagina_in_coda(
     [pagina] = await righe(fabbrica, PAGINE)
     assert (pagina["stato"], pagina["tentativi"]) == ("pending", 1)
     assert await righe(fabbrica, "SELECT id FROM job WHERE tipo = 'matching_volantino'") == []
+
+
+async def test_ultima_pagina_fallita_per_lease_scaduto_accoda_il_matching(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    await volantino_in_estrazione(fabbrica, storage_volantini, pagine=2)
+    w, _ = worker(fabbrica, storage_volantini, [risposta_pagina(offerta("Latte"))])
+    assert await w.passo()  # una pagina estratta; l'altra resta aperta
+    # L'altra pagina era al terzo tentativo e il lease è scaduto (il processo si era fermato).
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE job SET stato = 'running', tentativi = 3, "
+                "lease_scade_il = :prima WHERE tipo = 'estrazione_pagina_volantino' "
+                "AND stato = 'pending'"
+            ),
+            {"prima": ADESSO - timedelta(minutes=1)},
+        )
+
+    assert await esegui_tutto(w) == 1  # il matching di fine volantino
+
+    fatta, fallita = await righe(fabbrica, PAGINE)
+    assert (fatta["stato"], fallita["stato"]) == ("done", "failed")
+    assert "lease" in fallita["errore"]
+    matching = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino'")
+    assert [m["stato"] for m in matching] == ["done"]

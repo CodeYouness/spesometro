@@ -16,7 +16,7 @@ from spesometro_db.volantini import (
 )
 
 from spesometro_web.orologio import Orologio
-from spesometro_web.salvataggio.worker import Esecutore
+from spesometro_web.salvataggio.worker import Chiusura, Esecutore
 from spesometro_web.storage import Storage
 from spesometro_web.volantini import (
     pagina_caricamento,
@@ -25,14 +25,18 @@ from spesometro_web.volantini import (
     pagina_volantini,
     pagina_volantino,
 )
-from spesometro_web.volantini.esecuzione import esegui_pagina, esegui_preparazione
+from spesometro_web.volantini.esecuzione import (
+    esegui_pagina,
+    esegui_preparazione,
+    pagina_chiusa_dal_lease,
+)
 from spesometro_web.volantini.matching import (
     esegui_matching_offerte_valide,
     esegui_matching_volantino,
 )
 from spesometro_web.volantini.pagina_caricamento import PERCORSO_CARICAMENTO_VOLANTINI
 
-__all__ = ["PERCORSO_CARICAMENTO_VOLANTINI", "esecutori", "registra_pagine"]
+__all__ = ["PERCORSO_CARICAMENTO_VOLANTINI", "chiusure", "esecutori", "registra_pagine"]
 
 
 def registra_pagine(
@@ -87,3 +91,9 @@ def esecutori(
             orologio=orologio,
         ),
     }
+
+
+def chiusure(*, session_factory: FabbricaSessioni) -> dict[str, Chiusura]:
+    """Le reazioni ai `Job` dei volantini chiusi `failed` dal lease scaduto: una pagina può
+    essere l'ultima aperta del volantino, e allora serve il matching di fine volantino."""
+    return {TIPO_PAGINA: partial(pagina_chiusa_dal_lease, session_factory=session_factory)}

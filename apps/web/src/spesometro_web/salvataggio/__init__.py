@@ -91,10 +91,14 @@ def crea_worker(
             provider_testo=provider_testo,
             orologio=orologio,
         )
+        chiusure = volantini.chiusure(session_factory=session_factory)
+    else:
+        chiusure = {}
     return Worker(
         session_factory=session_factory,
         esecutori=esecutori,
         orologio=orologio,
+        chiusure=chiusure,
         pulizie=partial(
             _pulizie,
             session_factory=session_factory,

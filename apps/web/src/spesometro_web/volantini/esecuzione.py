@@ -25,7 +25,7 @@ from spesometro_core.estrazione_pagina_volantino import EsitoPagina, estrai_pagi
 from spesometro_core.provider.base import Provider
 from spesometro_core.rasterizzazione import ErrorePdf, TroppePagine, rasterizza_pdf
 from spesometro_core.testata_volantino import EsitoTestata, proponi_testata
-from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
+from spesometro_db import JobInterrotto, JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.volantini import (
     CHIAVE_ESITO,
@@ -226,3 +226,15 @@ async def _registra_fallimento(
     if stato is StatoJob.FAILED:
         # La pagina tiene il suo file per la riprova; il volantino può essere finito.
         await accoda_matching_se_finito(session_factory, user_id=job.user_id, flyer_id=flyer_id)
+
+
+async def pagina_chiusa_dal_lease(job: JobInterrotto, *, session_factory: FabbricaSessioni) -> None:
+    """Una pagina chiusa `failed` dal lease scaduto (fuori da `esegui_pagina`): come per ogni
+    pagina fallita, se era l'ultima aperta si accoda il matching di fine volantino (una volta
+    sola: `accoda_matching_se_finito` blocca il `Flyer`). Tiene il suo file per la riprova."""
+    flyer_id = (job.payload or {}).get(CHIAVE_FLYER_ID)
+    if flyer_id is None:
+        return
+    await accoda_matching_se_finito(
+        session_factory, user_id=job.user_id, flyer_id=uuid.UUID(flyer_id)
+    )
