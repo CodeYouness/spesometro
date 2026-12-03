@@ -5,7 +5,9 @@ solo il `Job`. `abbina_scontrino` restituisce l'esito riga per riga, che il `Job
 conteggi.
 
 Passi per riga (spec, «Passi del matching»): (1) «non prodotto» per regola → `non_prodotto`
-vero; (2) alias esatto (stesso utente, catena e testo grezzo, non rifiutato) → il suo prodotto,
+vero, salvo che l'utente abbia detto «è un prodotto» di una riga con quel testo
+(`prodotto_forzato`) o che il testo abbia un alias esatto (`messi_da_parte`); (2) alias
+esatto (stesso utente, catena e testo grezzo, non rifiutato) → il suo prodotto,
 senza modello; (3) i primi 10 candidati per somiglianza a trigrammi; (4) somiglianza ≥ soglia
 alta → il primo candidato, senza modello; tra soglia bassa e alta il modello sceglie uno dei
 candidati o propone un prodotto nuovo; (5) sotto la bassa il modello propone prodotto e gruppo,
@@ -34,7 +36,7 @@ se non resta nulla da decidere, il modello non si chiama. Gli errori del servizi
 """
 
 import uuid
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -263,9 +265,16 @@ async def abbina_scontrino(
             r.id: normalizza_riga(r.testo_grezzo, scontrino.catena, r.quantita)
             for r in scontrino.righe
         }
-        non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
-        testi = _per_testo(scontrino, normalizzate)
-        testi = await _con_alias_e_candidati(session, user_id, scontrino.catena, testi)
+        alias = await alias_esatti(
+            session,
+            user_id=user_id,
+            catena=scontrino.catena,
+            testi={r.testo_grezzo for r in scontrino.righe},
+        )
+        da_parte = messi_da_parte(scontrino.righe, normalizzate, con_alias=alias.keys())
+        non_prodotti = [r.id for r in scontrino.righe if r.testo_grezzo in da_parte]
+        testi = _per_testo(scontrino, normalizzate, da_parte=da_parte)
+        testi = await _con_alias_e_candidati(session, user_id, scontrino.catena, testi, alias)
         formati = await formati_dei_prodotti(
             session, user_id=user_id, prodotti={c.product_id for t in testi for c in t.candidati}
         )
@@ -339,13 +348,41 @@ async def abbina_scontrino(
     )
 
 
-async def _con_alias_e_candidati(
-    session: AsyncSession, user_id: uuid.UUID, catena: Catena, testi: list[_TestoDaDecidere]
-) -> list[_TestoDaDecidere]:
-    """I testi con l'alias esatto (passo 2) o, se non c'è, i candidati a trigrammi (passo 3)."""
-    alias = await alias_esatti(
-        session, user_id=user_id, catena=catena, testi=[t.testo_grezzo for t in testi]
+def messi_da_parte(
+    righe: Iterable[RigaDaAbbinare],
+    normalizzate: Mapping[uuid.UUID, RigaNormalizzata],
+    *,
+    con_alias: Collection[str],
+) -> frozenset[str]:
+    """I testi grezzi delle `righe` che la regola mette da parte come «non prodotto» (passo 1).
+
+    Un testo che la regola riconosce resta tra quelli da abbinare se ha un alias esatto non
+    rifiutato (`con_alias`): l'alias vince sulla regola, così un «non prodotto» abbinato una
+    volta non torna da parte negli scontrini dopo, nella stessa catena; i trigrammi non bastano.
+    Resta anche se una delle sue righe è `prodotto_forzato`: le righe si decidono per testo e
+    basta una riga forzata perché tutto il testo, nello scontrino, sia un prodotto (decisione
+    semplice: due righe uguali dello stesso scontrino sono lo stesso articolo).
+    """
+    righe = list(righe)
+    forzati = {r.testo_grezzo for r in righe if r.prodotto_forzato}
+    return frozenset(
+        r.testo_grezzo
+        for r in righe
+        if normalizzate[r.id].non_prodotto
+        and r.testo_grezzo not in forzati
+        and r.testo_grezzo not in con_alias
     )
+
+
+async def _con_alias_e_candidati(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    catena: Catena,
+    testi: list[_TestoDaDecidere],
+    alias: Mapping[str, AliasEsatto],
+) -> list[_TestoDaDecidere]:
+    """I testi con l'alias esatto (passo 2, `alias` dei testi dello scontrino) o, se non c'è, i
+    candidati a trigrammi (passo 3)."""
     completi = []
     for testo in testi:
         if testo.testo_grezzo in alias:
@@ -368,16 +405,20 @@ def _per_somiglianza(testo: _TestoDaDecidere) -> bool:
 
 
 def _per_testo(
-    scontrino: ScontrinoDaAbbinare, normalizzate: dict[uuid.UUID, RigaNormalizzata]
+    scontrino: ScontrinoDaAbbinare,
+    normalizzate: dict[uuid.UUID, RigaNormalizzata],
+    *,
+    da_parte: Collection[str],
 ) -> list[_TestoDaDecidere]:
-    """Le righe prodotto raggruppate per testo grezzo, nell'ordine della prima occorrenza.
+    """Le righe prodotto (testo non in `da_parte`) raggruppate per testo grezzo, nell'ordine
+    della prima occorrenza.
 
     La normalizzazione del gruppo è quella di una riga a peso, se ce n'è una: una quantità con
     decimali dice che l'articolo è venduto al kg anche per le righe uguali a quantità intera.
     """
     gruppi: dict[str, list[RigaDaAbbinare]] = {}
     for riga in scontrino.righe:
-        if not normalizzate[riga.id].non_prodotto:
+        if riga.testo_grezzo not in da_parte:
             gruppi.setdefault(riga.testo_grezzo, []).append(riga)
     testi = []
     for testo, righe in gruppi.items():

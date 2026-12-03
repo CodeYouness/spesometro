@@ -324,6 +324,11 @@ class ReceiptLine(Provenienza, Base):
     non_prodotto: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+    # L'utente ha detto «è un prodotto» di una riga messa da parte: la regola del «non prodotto»
+    # non vale più per lei, il matching la abbina come le altre.
+    prodotto_forzato: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
 
 class InventoryItem(Base):

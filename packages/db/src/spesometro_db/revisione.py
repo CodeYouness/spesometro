@@ -22,7 +22,9 @@ Azioni: `conferma_*` (ticket 13; `conferma_formato` per i prodotti da completare
 `cambia_prodotto` con la ricerca `cerca_prodotti` (14); `cambia_gruppo` e
 `sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo` (15);
 `correggi_prodotto`, con `leggi_correzione` e `valori_correzione` (16), che vale anche per i
-prodotti `rivisto` da completare; `rifiuta_abbinamento` (17). Le funzioni
+prodotti `rivisto` da completare; `rifiuta_abbinamento` (17). Fuori dalla coda,
+`righe_messe_da_parte` elenca le righe che la regola ha messo da parte come «non prodotto» e
+`segna_come_prodotto` («È un prodotto») le rimette tra quelle da abbinare. Le funzioni
 `leggi_*`, `valori_*` e `gruppi_proponibili` sono pure: un campo non valido è un
 `CampoNonValido` con il messaggio per la pagina.
 """
@@ -31,6 +33,7 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -785,3 +788,80 @@ async def rifiuta_abbinamento(
         .values(product_id=None, non_prodotto=False)
     )
     return True
+
+
+# Righe messe da parte ed «È un prodotto».
+
+
+@dataclass(frozen=True, slots=True)
+class RigaMessaDaParte:
+    """Una riga che la regola del «non prodotto» ha messo da parte (`non_prodotto` vero), con ciò
+    che serve all'utente per riconoscerla: testo come stampato, catena e data dello scontrino,
+    quantità e prezzo."""
+
+    id: uuid.UUID
+    receipt_id: uuid.UUID
+    testo_grezzo: str
+    catena: str
+    # Come stampata (senza fuso).
+    data_ora: datetime
+    quantita: Decimal
+    prezzo: Decimal
+
+
+LIMITE_MESSE_DA_PARTE = 100
+
+
+async def righe_messe_da_parte(
+    session: AsyncSession, *, user_id: uuid.UUID, limite: int = LIMITE_MESSE_DA_PARTE
+) -> Sequence[RigaMessaDaParte]:
+    """Le righe messe da parte dell'utente, dalle più recenti (data e ora dello scontrino), al più
+    `limite`. Una query sola, con lo scontrino in join. Non sono elementi in revisione né righe
+    da abbinare: nessun contatore della home le conta."""
+    righe = await session.execute(
+        select(
+            ReceiptLine.id,
+            ReceiptLine.receipt_id,
+            ReceiptLine.testo_grezzo,
+            Receipt.catena,
+            Receipt.data_ora,
+            ReceiptLine.quantita,
+            ReceiptLine.prezzo,
+        )
+        .join(Receipt, (Receipt.id == ReceiptLine.receipt_id) & (Receipt.user_id == user_id))
+        .where(ReceiptLine.user_id == user_id, ReceiptLine.non_prodotto.is_(True))
+        .order_by(Receipt.data_ora.desc(), Receipt.id, ReceiptLine.id)
+        .limit(limite)
+    )
+    return [RigaMessaDaParte(*riga) for riga in righe]
+
+
+async def segna_come_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_line_id: uuid.UUID
+) -> uuid.UUID | None:
+    """«È un prodotto»: la riga messa da parte dell'utente torna da abbinare (`non_prodotto`
+    falso) con `prodotto_forzato` vero, così il matching non la rimette da parte e la abbina coi
+    passi normali. La sua provenienza non cambia.
+
+    Restituisce l'id del suo scontrino, bloccato (`FOR UPDATE`) fino al commit prima di
+    scrivere la riga, nello stesso ordine del matching (`catalogo.blocca_righe_da_abbinare`):
+    chi chiama ci accoda il matching nella stessa transazione. `None` (nulla scritto) se la riga
+    non è dell'utente o non è messa da parte.
+    """
+    messa_da_parte = (ReceiptLine.user_id == user_id) & ReceiptLine.non_prodotto.is_(True)
+    receipt_id = await session.scalar(
+        select(ReceiptLine.receipt_id).where(ReceiptLine.id == receipt_line_id, messa_da_parte)
+    )
+    if receipt_id is None:
+        return None
+    await session.execute(
+        select(Receipt.id)
+        .where(Receipt.id == receipt_id, Receipt.user_id == user_id)
+        .with_for_update()
+    )
+    return await session.scalar(
+        update(ReceiptLine)
+        .where(ReceiptLine.id == receipt_line_id, messa_da_parte)
+        .values(non_prodotto=False, prodotto_forzato=True)
+        .returning(ReceiptLine.receipt_id)
+    )

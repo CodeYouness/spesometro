@@ -1,6 +1,6 @@
 """Coda di revisione: elenco di ciò che è `auto`, conteggio e conferma (ticket 13); cambia
 prodotto (ticket 14); cambia gruppo e gruppo nuovo (ticket 15); correggi (ticket 16); rifiuta
-(ticket 17).
+(ticket 17); righe messe da parte ed «È un prodotto».
 
 Postgres usa e getta; il catalogo si prepara inserendo direttamente prodotti, gruppi e alias
 come li scrive il matching (`stato` `auto`). Dati sintetici.
@@ -20,7 +20,7 @@ from spesometro_core.decisione_matching import Passo
 from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
-from spesometro_db.catalogo import candidati_simili
+from spesometro_db.catalogo import candidati_simili, scontrino_da_abbinare
 from spesometro_db.matching import abbina_scontrino
 from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
@@ -29,6 +29,7 @@ from spesometro_db.revisione import (
     CampoNonValido,
     Correzione,
     ProdottoInRevisione,
+    RigaMessaDaParte,
     cambia_gruppo,
     cambia_prodotto,
     cerca_prodotti,
@@ -41,6 +42,8 @@ from spesometro_db.revisione import (
     leggi_correzione,
     prodotti_da_completare,
     rifiuta_abbinamento,
+    righe_messe_da_parte,
+    segna_come_prodotto,
     sposta_in_gruppo_nuovo,
 )
 from sqlalchemy import func, insert, select, text
@@ -899,3 +902,136 @@ async def test_cambiando_il_prodotto_dell_unico_testo_il_vecchio_esce_dalla_coda
         assert await cambia_prodotto(session, user_id=io, alias_id=alias, product_id=giusto)
 
     assert sbagliato not in {e.id for e in await _elenco(fabbrica, io)}
+
+
+# Righe messe da parte ed «È un prodotto».
+
+
+async def _messa_da_parte(
+    fabbrica: Fabbrica,
+    user_id: uuid.UUID,
+    *,
+    testo: str = "SACCHETTI GELO",
+    catena: str = "lidl",
+    data_ora: datetime | None = None,
+    non_prodotto: bool = True,
+) -> uuid.UUID:
+    """Una riga che il matching ha messo da parte, in uno scontrino suo."""
+    receipt_id = uuid.uuid4()
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            insert(Receipt).values(
+                id=receipt_id,
+                user_id=user_id,
+                catena=catena,
+                data_ora=data_ora or datetime(2026, 11, 2, 9) + timedelta(minutes=next(_MINUTI)),
+                totale=Decimal("1.50"),
+            )
+        )
+        return await session.scalar(
+            insert(ReceiptLine)
+            .values(
+                user_id=user_id,
+                receipt_id=receipt_id,
+                testo_grezzo=testo,
+                quantita=Decimal("2"),
+                prezzo=Decimal("0.30"),
+                non_prodotto=non_prodotto,
+                fonte="scontrino",
+                fonte_id=receipt_id,
+            )
+            .returning(ReceiptLine.id)
+        )
+
+
+async def _messe_da_parte(fabbrica: Fabbrica, user_id: uuid.UUID, **opzioni: Any) -> list[Any]:
+    async with fabbrica() as session:
+        return list(await righe_messe_da_parte(session, user_id=user_id, **opzioni))
+
+
+async def test_le_righe_messe_da_parte_sono_quelle_non_prodotto_dell_utente_dalle_piu_recenti(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    vecchia = await _messa_da_parte(fabbrica, io, data_ora=datetime(2026, 10, 1, 8, 30))
+    recente = await _messa_da_parte(
+        fabbrica, io, testo="SHOPPER", catena="coop", data_ora=datetime(2026, 11, 20, 18, 5)
+    )
+    # Non sono messe da parte: una da abbinare, una abbinata, una dell'altro utente.
+    await _messa_da_parte(fabbrica, io, testo="LATTE", non_prodotto=False)
+    latte = await _prodotto(fabbrica, io, await _gruppo(fabbrica, io))
+    await _riga_di(fabbrica, io, product_id=latte)
+    await _messa_da_parte(fabbrica, altro)
+
+    righe = await _messe_da_parte(fabbrica, io)
+
+    assert [r.id for r in righe] == [recente, vecchia]
+    assert righe[0] == RigaMessaDaParte(
+        id=recente,
+        receipt_id=righe[0].receipt_id,
+        testo_grezzo="SHOPPER",
+        catena="coop",
+        data_ora=datetime(2026, 11, 20, 18, 5),
+        quantita=Decimal("2"),
+        prezzo=Decimal("0.30"),
+    )
+
+
+async def test_le_righe_messe_da_parte_si_fermano_al_limite(fabbrica: Fabbrica) -> None:
+    io = await _utente(fabbrica)
+    righe = [await _messa_da_parte(fabbrica, io) for _ in range(3)]
+
+    # Le più recenti: l'orario cresce con l'ordine di inserimento.
+    assert [r.id for r in await _messe_da_parte(fabbrica, io, limite=2)] == righe[:0:-1]
+
+
+async def _riga_letta(fabbrica: Fabbrica, riga: uuid.UUID) -> Any:
+    async with fabbrica() as session:
+        return (
+            await session.execute(
+                select(
+                    ReceiptLine.receipt_id,
+                    ReceiptLine.product_id,
+                    ReceiptLine.non_prodotto,
+                    ReceiptLine.prodotto_forzato,
+                ).where(ReceiptLine.id == riga)
+            )
+        ).one()
+
+
+async def test_e_un_prodotto_rimette_la_riga_tra_quelle_da_abbinare_e_la_forza(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    riga = await _messa_da_parte(fabbrica, io)
+    receipt_id = (await _riga_letta(fabbrica, riga)).receipt_id
+
+    async with fabbrica() as session, session.begin():
+        assert await segna_come_prodotto(session, user_id=io, receipt_line_id=riga) == receipt_id
+
+    letta = await _riga_letta(fabbrica, riga)
+    assert (letta.product_id, letta.non_prodotto, letta.prodotto_forzato) == (None, False, True)
+    assert await _messe_da_parte(fabbrica, io) == []
+    # Da abbinare, forzata: il matching la legge e non la rimette da parte.
+    async with fabbrica() as session:
+        scontrino = await scontrino_da_abbinare(session, user_id=io, receipt_id=receipt_id)
+    assert scontrino is not None
+    assert [(r.id, r.prodotto_forzato) for r in scontrino.righe] == [(riga, True)]
+    # Non è un elemento in revisione: il conteggio della home non cambia.
+    assert await _conta(fabbrica, io) == 0
+
+
+async def test_e_un_prodotto_su_una_riga_altrui_o_non_messa_da_parte_non_scrive_nulla(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await _utente(fabbrica), await _utente(fabbrica)
+    sua = await _messa_da_parte(fabbrica, altro)
+    da_abbinare = await _messa_da_parte(fabbrica, io, testo="LATTE", non_prodotto=False)
+
+    async with fabbrica() as session, session.begin():
+        assert await segna_come_prodotto(session, user_id=io, receipt_line_id=sua) is None
+        assert await segna_come_prodotto(session, user_id=io, receipt_line_id=da_abbinare) is None
+        assert await segna_come_prodotto(session, user_id=io, receipt_line_id=uuid.uuid4()) is None
+
+    assert (await _riga_letta(fabbrica, sua))[2:] == (True, False)
+    assert (await _riga_letta(fabbrica, da_abbinare))[2:] == (False, False)
