@@ -93,7 +93,7 @@ Con `--single-transaction` e `ON_ERROR_STOP` un errore annulla tutto: il databas
    uv run alembic -c packages/db/alembic.ini heads
    ```
 
-Se tutti e tre tornano, il ripristino è riuscito. Annota data, istante del backup e conteggi in `WORK_LOG.md`.
+Se tutti e tre tornano, il ripristino è riuscito. Annota data, istante del backup e conteggi in `WORK_LOG.md` (registro locale, fuori da git).
 
 ## 5. Pulizia
 

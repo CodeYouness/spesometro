@@ -15,3 +15,9 @@ node_modules/
 
 # Worktree dei sub agent
 .claude/worktrees/
+
+# Config MCP personale di Claude Code (contiene il project ref di Supabase)
+.mcp.json
+
+# Registro personale delle ore
+WORK_LOG.md
