@@ -99,7 +99,7 @@ def test_incluso_proposto_falso_solo_per_un_altra_insegna_coop(
 
 
 def test_costo_stimato_e_pagine_per_costo_medio() -> None:
-    assert costo_stimato(25) == Decimal("0.300")
+    assert costo_stimato(22) == Decimal("0.066")  # misura del 3/12: 0,0613 USD per 22 pagine
     assert costo_stimato(0) == 0
 
 

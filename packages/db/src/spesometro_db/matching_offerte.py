@@ -36,8 +36,8 @@ from spesometro_core.matching_offerte import (
     decidi_offerte,
     riduci_candidati_gruppi,
     testo_offerta,
-    unita_compatibile,
     unita_dell_offerta,
+    unita_diversa,
 )
 from spesometro_core.provider.base import Provider
 from sqlalchemy import ColumnElement, select, union_all, update
@@ -73,7 +73,8 @@ class _Abbinamento:
 @dataclass(slots=True)
 class EsitoMatchingOfferte:
     """Conteggi del giro: offerte considerate, abbinate per passo, non mappate (di cui per
-    unità incompatibile o risposta non valida del modello), costo e modello."""
+    risposta non valida del modello), abbinate con un'unità diversa da quella del gruppo (solo
+    un'informazione: l'unità non blocca l'abbinamento), costo e modello."""
 
     offerte: int = 0
     per_passo: Counter[PassoOfferta] = field(default_factory=Counter)
@@ -223,6 +224,7 @@ async def _candidati_simili(
 
 @dataclass(slots=True)
 class _Lettura:
+    gruppi: dict[uuid.UUID, GruppoCandidato] = field(default_factory=dict)
     abbinamenti: list[_Abbinamento] = field(default_factory=list)
     zona_grigia: list[tuple[OffertaDaAbbinare, OffertaDaDecidere]] = field(default_factory=list)
 
@@ -237,13 +239,13 @@ async def _leggi(
     gruppi = {g.id: g for g in await gruppi_dell_utente(session, user_id=user_id)}
     testi = {o.id: testo_offerta(o.testo_grezzo, o.marca, o.catena) for o in offerte}
     alias = await _alias_esatti(session, user_id=user_id, testi=set(testi.values()))
-    lettura = _Lettura()
+    lettura = _Lettura(gruppi=gruppi)
     for offerta in offerte:
         testo = testi[offerta.id]
         trovato = _alias_migliore(alias.get(testo, []), offerta)
         if trovato is not None:
             gruppo = gruppi.get(trovato.group_id)
-            if gruppo is not None and unita_compatibile(offerta.unita, gruppo.unita_base):
+            if gruppo is not None:
                 lettura.abbinamenti.append(
                     _Abbinamento(
                         offerta.id,
@@ -255,12 +257,7 @@ async def _leggi(
                 )
                 continue
         simili = await _candidati_simili(session, user_id=user_id, testo=testo)
-        ammessi = [
-            g.id
-            for g in gruppi.values()
-            if g.id != offerta.gruppo_rifiutato_id
-            and unita_compatibile(offerta.unita, g.unita_base)
-        ]
+        ammessi = [g.id for g in gruppi.values() if g.id != offerta.gruppo_rifiutato_id]
         candidati = riduci_candidati_gruppi(simili, ammessi=ammessi)
         decisione = decidi_offerta(candidati)
         match decisione.esito:
@@ -289,26 +286,7 @@ async def _leggi(
                 )
             case EsitoPassoOfferta.NON_MAPPATA:
                 esito.non_mappate += 1
-                if _solo_per_unita(simili, offerta, gruppi, trovato_alias=trovato is not None):
-                    esito.unita_incompatibili += 1
     return lettura
-
-
-def _solo_per_unita(
-    simili: list[CandidatoGruppo],
-    offerta: OffertaDaAbbinare,
-    gruppi: dict[uuid.UUID, GruppoCandidato],
-    *,
-    trovato_alias: bool,
-) -> bool:
-    """L'offerta sarebbe stata abbinabile (alias esatto o candidato sopra la soglia bassa) se
-    non fosse per l'unità: il caso che il `risultato` conta a parte (spec, «Unità diverse»)."""
-    if trovato_alias:
-        return True
-    senza_unita = riduci_candidati_gruppi(
-        simili, ammessi=[g for g in gruppi if g != offerta.gruppo_rifiutato_id]
-    )
-    return decidi_offerta(senza_unita).esito is not EsitoPassoOfferta.NON_MAPPATA
 
 
 async def abbina_offerte(
@@ -353,9 +331,13 @@ async def abbina_offerte(
         esito.non_mappate += len(lettura.zona_grigia)
 
     scritti = await _scrivi(session_factory, abbinamenti, user_id=user_id)
+    unita = {o.id: o.unita for o in offerte}
     for abbinamento in abbinamenti:
         if abbinamento.offer_id in scritti:
             esito.per_passo[abbinamento.passo] += 1
+            gruppo = lettura.gruppi.get(abbinamento.group_id)
+            if gruppo is not None and unita_diversa(unita[abbinamento.offer_id], gruppo.unita_base):
+                esito.unita_incompatibili += 1
         else:
             esito.non_mappate += 1
     return esito

@@ -20,8 +20,8 @@ from spesometro_core.matching_offerte import (
     decidi_offerta,
     decidi_offerte,
     riduci_candidati_gruppi,
-    unita_compatibile,
     unita_dell_offerta,
+    unita_diversa,
 )
 from spesometro_core.matching_offerte import testo_offerta as normalizza_offerta
 from spesometro_core.provider.base import MotivoArresto
@@ -39,13 +39,13 @@ def test_testo_dell_offerta_e_marca_piu_testo_normalizzati() -> None:
     assert "milbona" in normalizza_offerta("Latte", "Milbona", Catena.LIDL)
 
 
-def test_unita_dell_offerta_e_compatibilita_col_gruppo() -> None:
+def test_unita_dell_offerta_e_unita_diversa_dal_gruppo() -> None:
     assert unita_dell_offerta(UnitaBase.KG, UnitaBase.PEZZO) is UnitaBase.KG
     assert unita_dell_offerta(None, UnitaBase.L) is UnitaBase.L
     assert unita_dell_offerta(None, None) is None
-    assert unita_compatibile(UnitaBase.L, UnitaBase.L)
-    assert not unita_compatibile(UnitaBase.PEZZO, UnitaBase.KG)
-    assert unita_compatibile(None, UnitaBase.KG)  # l'offerta non dice l'unità
+    assert not unita_diversa(UnitaBase.L, UnitaBase.L)
+    assert unita_diversa(UnitaBase.KG, UnitaBase.PEZZO)
+    assert not unita_diversa(None, UnitaBase.KG)  # l'offerta non dice l'unità
 
 
 def test_un_candidato_per_gruppo_il_migliore_solo_tra_gli_ammessi() -> None:

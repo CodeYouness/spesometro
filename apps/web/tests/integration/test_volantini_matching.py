@@ -120,3 +120,40 @@ async def test_riprova_delle_offerte_valide_quando_nasce_un_gruppo(
     assert riprova["stato"] == "done"
     assert (riprova["risultato"]["offerte"], riprova["risultato"]["abbinate"]) == (1, 1)
     assert provider.chiamate == []
+
+
+async def test_riabbina_le_offerte_di_un_volantino_finito(
+    user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    flyer_id = await volantino_in_estrazione(fabbrica, storage_volantini, pagine=2)
+    w, _ = worker(
+        fabbrica, storage_volantini, [risposta_pagina(offerta("Latte parzialmente scremato"))]
+    )
+    await entra(user)
+    assert await w.passo()  # una pagina su due: il volantino è in lavorazione
+    await user.open(f"/volantini/{flyer_id}")
+    await user.should_see("In lavorazione", retries=ATTESA)
+    await user.should_not_see(marker="riabbina-offerte")
+
+    w, _ = worker(fabbrica, storage_volantini, [risposta_pagina(offerta("Burro"))])
+    assert await esegui_tutto(w) == 2  # l'altra pagina e il matching: nessun gruppo ancora
+    gruppo = await crea_gruppo(fabbrica, "Latte parzialmente scremato")
+    await user.open(f"/volantini/{flyer_id}")
+    await user.should_see("Offerte abbinate ai tuoi gruppi: 0", retries=ATTESA)
+
+    user.find(marker="riabbina-offerte").click()
+    await user.should_see("Riabbinamento delle offerte in coda", retries=ATTESA)
+    user.find(marker="riabbina-offerte").click()
+    await user.should_see("Riabbinamento già in coda", retries=ATTESA)
+    assert [m["stato"] for m in await righe(fabbrica, MATCHING + " ORDER BY stato")] == [
+        "done",
+        "pending",
+    ]
+
+    assert await esegui_tutto(w) == 1
+    [latte] = await righe(
+        fabbrica, "SELECT group_id FROM offer WHERE testo_grezzo = 'Latte parzialmente scremato'"
+    )
+    assert latte["group_id"] == gruppo
+    await user.open(f"/volantini/{flyer_id}")
+    await user.should_see("Offerte abbinate ai tuoi gruppi: 1", retries=ATTESA)

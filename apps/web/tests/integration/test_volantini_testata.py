@@ -56,7 +56,7 @@ async def test_testata_proposta_compila_i_campi_e_ipercoop_e_proposto_non_inclus
     assert _valore(user, "campo-validita-da") == "2026-11-23"
     assert _valore(user, "campo-incluso") is False
     await user.should_see("Pagine: 3")
-    await user.should_see("Costo stimato dell'estrazione: 0,04 USD")
+    await user.should_see("Costo stimato dell'estrazione: meno di 0,01 USD")
     [job] = await righe(fabbrica, "SELECT risultato FROM job WHERE id = :id", id=job_id)
     assert job["risultato"]["versione_prompt"] == "testata-volantino-v1"
     assert float(job["risultato"]["costo_usd"]) > 0

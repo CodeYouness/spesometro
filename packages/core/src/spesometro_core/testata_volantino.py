@@ -23,8 +23,10 @@ from spesometro_core.riduzione_immagine import riduci_immagine
 CATENE_AMMESSE = (Catena.LIDL, Catena.EUROSPIN, Catena.COOP)
 # Insegna Coop di riferimento (SPEC appendice B punto 5, ADR 0023).
 INSEGNA_COOP_RIFERIMENTO = "Coop Alleanza 3.0"
-# Costo medio di una pagina con `volantino-v2` su Haiku 5.5 (report dell'eval del 2/12).
-COSTO_MEDIO_PAGINA_USD = Decimal("0.012")
+# Costo medio di una pagina con `volantino-v2` su Haiku 5.5: misura sul deploy del 3/12, un
+# volantino Coop di 22 pagine a 0,0613 USD (0,0028 a pagina). La spec diceva 0,012, preso dal
+# totale di una corsa dell'eval invece che da una pagina.
+COSTO_MEDIO_PAGINA_USD = Decimal("0.003")
 # Tetto di pagine per volantino: oltre, il volantino è respinto (nessun troncamento).
 PAGINE_MASSIME = 60
 

@@ -236,23 +236,24 @@ async def test_sotto_la_soglia_bassa_non_mappata_senza_modello(
     assert provider.chiamate == []
 
 
-async def test_unita_diversa_dal_gruppo_resta_non_mappata_e_si_conta(
+async def test_unita_diversa_dal_gruppo_si_abbina_e_si_conta(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
-    await _gruppo(fabbrica, utente, "Latte parzialmente scremato", unita_base="L")
+    # I gruppi nati dagli scontrini sono al pezzo; le offerte dei volantini in kg o L.
+    gruppo = await _gruppo(fabbrica, utente, "Latte parzialmente scremato", unita_base="pezzo")
     flyer = await _volantino(fabbrica, utente)
-    al_pezzo = await _offerta(
-        fabbrica, utente, flyer, "Latte parzialmente scremato", confezione_unita="pezzo"
-    )
     al_litro = await _offerta(
         fabbrica, utente, flyer, "Latte parzialmente scremato", unita="L", prezzo_unitario=1
+    )
+    al_pezzo = await _offerta(
+        fabbrica, utente, flyer, "Latte parzialmente scremato", confezione_unita="pezzo"
     )
 
     esito = await abbina_offerte(fabbrica, ProviderFinto([]), user_id=utente, flyer_id=flyer)
 
-    assert (await _offerta_letta(fabbrica, al_pezzo))["group_id"] is None
-    assert (await _offerta_letta(fabbrica, al_litro))["group_id"] is not None
-    assert (esito.non_mappate, esito.unita_incompatibili) == (1, 1)
+    assert (await _offerta_letta(fabbrica, al_litro))["group_id"] == gruppo
+    assert (await _offerta_letta(fabbrica, al_pezzo))["group_id"] == gruppo
+    assert (esito.abbinate, esito.non_mappate, esito.unita_incompatibili) == (2, 0, 1)
 
 
 async def test_il_gruppo_rifiutato_non_si_ripropone_ma_un_altro_si(
