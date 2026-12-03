@@ -7,8 +7,9 @@ query e nessun orologio: le righe le legge il pacchetto del database.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
+from datetime import date, timedelta
+from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from enum import StrEnum
 
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.enumerazioni import (
@@ -21,6 +22,19 @@ from spesometro_core.enumerazioni import (
 # `scadenza_reale` senza data inserita a mano (in S2 non si inserisce): ADR 0022, punto 2.
 DURATA_SCADENZA_REALE_GIORNI = 3
 # Durata di ripiego: quella di `CATEGORIE[Categoria.ALTRO]` (30), non un numero ripetuto qui.
+
+# Lista (SPEC §2.3): entra ciò che finisce entro l'orizzonte, con la quantità per il fabbisogno.
+ORIZZONTE_LISTA_GIORNI = 7
+FABBISOGNO_GIORNI = 14
+# Nei giorni 0, 1, 2 dall'ultimo acquisto un gruppo entra in lista solo se già «probabilmente
+# finito» (decisione del 3/12, ADR 0022 punto 4): niente latte o pane in lista appena comprati.
+GIORNI_DI_ATTESA_DOPO_L_ACQUISTO = 3
+# `soglie_dati` (SPEC §2.3, decisione del 3/12): sotto questo numero di acquisti del gruppo la
+# stima del consumo è «stima provvisoria» (livello 0, e livello 1 con 2 acquisti).
+ACQUISTI_PER_STIMA_DEL_CONSUMO = 3
+# Quantità mostrate (decisione 5 del 3/12): kg e L a un decimale, `pezzo` all'intero.
+_UN_DECIMALE = Decimal("0.1")
+_UN_PEZZO = Decimal(1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,3 +153,105 @@ def stima_del_gruppo(gruppo: GruppoDaStimare, acquisti: Sequence[Acquisto]) -> S
         tasso_consumo=consumato / (ultimo.giorno - primo.giorno).days,
         durata_stimata_giorni=None,
     )
+
+
+class StatoScorta(StrEnum):
+    """Stato di un gruppo alla lettura (ADR 0022, punto 6: non si salva in S2)."""
+
+    IN_CASA = "in_casa"
+    PROBABILMENTE_FINITO = "probabilmente_finito"
+    NON_STIMABILE = "non_stimabile"  # «consumo non ancora stimabile»
+
+
+@dataclass(frozen=True, slots=True)
+class Scorta:
+    """Scorta stimata di un gruppo in un giorno (GLOSSARY, «Scorta stimata»)."""
+
+    stato: StatoScorta
+    residuo: Decimal | None  # solo al livello 1, in `unità_base`
+    fine_stimata: date | None  # primo giorno «probabilmente finito»; None se non stimabile
+
+
+def _giorni_dall_acquisto(stima: Stima, oggi: date) -> int:
+    """Giorni dall'ultimo acquisto a oggi; 0 se lo scontrino ha una data futura (letta male)."""
+    return max(0, (oggi - stima.data_ultimo_acquisto).days)
+
+
+def scorta(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Scorta:
+    """Stato, residuo e data di fine di un gruppo il giorno `oggi` (passato da chi chiama).
+
+    Livello 1, qualunque `tipo_durata`: residuo = max(0, ultimo acquisto − tasso × giorni
+    passati); finito dal primo giorno con residuo 0, cioè ultimo acquisto + ⌈quantità / tasso⌉.
+    Livello 0: «in casa» fino a ultimo acquisto + durata escluso, nessun residuo;
+    `non_deperibile` è «consumo non ancora stimabile» per sempre.
+    """
+    if stima.tasso_consumo is not None:
+        tasso = stima.tasso_consumo
+        giorni_alla_fine = (stima.quantita_ultimo_acquisto / tasso).to_integral_value(ROUND_CEILING)
+        fine = stima.data_ultimo_acquisto + timedelta(days=int(giorni_alla_fine))
+        if oggi >= fine:
+            # Stato e residuo dalla stessa data: niente residui di 1E-28 dopo la fine.
+            return Scorta(StatoScorta.PROBABILMENTE_FINITO, Decimal(0), fine)
+        giorni = _giorni_dall_acquisto(stima, oggi)
+        residuo = max(Decimal(0), stima.quantita_ultimo_acquisto - tasso * giorni)
+        return Scorta(StatoScorta.IN_CASA, residuo, fine)
+    durata = None if tipo_durata is TipoDurata.NON_DEPERIBILE else stima.durata_stimata_giorni
+    if durata is None:
+        return Scorta(StatoScorta.NON_STIMABILE, None, None)
+    fine = stima.data_ultimo_acquisto + timedelta(days=durata)
+    stato = StatoScorta.PROBABILMENTE_FINITO if oggi >= fine else StatoScorta.IN_CASA
+    return Scorta(stato, None, fine)
+
+
+def da_comprare(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Decimal | None:
+    """Quantità in lista in `unità_base`, non arrotondata; `None` se il gruppo non entra.
+
+    Livello 1, qualunque `tipo_durata`: entra se residuo − tasso × orizzonte ≤ 0; quantità =
+    tasso × fabbisogno − residuo. Livello 0 `durata_stimata`: entra se ultimo acquisto + durata
+    ≤ oggi + orizzonte; quantità = ultimo acquisto × fabbisogno / durata. `scadenza_reale`:
+    stessa condizione, quantità = ultimo acquisto (14/3 di carne fresca non ha senso).
+    `non_deperibile` al livello 0: mai. A tutti i livelli, nei primi giorni dall'ultimo acquisto
+    (`GIORNI_DI_ATTESA_DOPO_L_ACQUISTO`) entra solo ciò che è già «probabilmente finito».
+    """
+    adesso = scorta(stima, tipo_durata, oggi=oggi)
+    if (
+        _giorni_dall_acquisto(stima, oggi) < GIORNI_DI_ATTESA_DOPO_L_ACQUISTO
+        and adesso.stato is not StatoScorta.PROBABILMENTE_FINITO
+    ):
+        return None
+    if stima.tasso_consumo is not None and adesso.residuo is not None:
+        tasso, residuo = stima.tasso_consumo, adesso.residuo
+        if residuo - tasso * ORIZZONTE_LISTA_GIORNI > 0:
+            return None
+        return tasso * FABBISOGNO_GIORNI - residuo
+    durata = stima.durata_stimata_giorni
+    if adesso.fine_stimata is None or durata is None:
+        return None
+    if adesso.fine_stimata > oggi + timedelta(days=ORIZZONTE_LISTA_GIORNI):
+        return None
+    if tipo_durata is TipoDurata.SCADENZA_REALE:
+        return stima.quantita_ultimo_acquisto
+    return stima.quantita_ultimo_acquisto * FABBISOGNO_GIORNI / durata
+
+
+def arrotonda_quantita(quantita: Decimal, unita_base: UnitaBase) -> Decimal:
+    """Quantità da mostrare, in lista e nel magazzino (decisione 5 del 3/12).
+
+    kg e L al decimale più vicino, metà per eccesso; `pezzo` per eccesso all'intero. Una quantità
+    positiva non diventa mai 0 (minimo 0,1 o 1 pezzo): la quantità in lista è sempre positiva,
+    e un residuo «in casa» non si mostra come 0. Solo un residuo 0 resta 0: «probabilmente finito».
+    """
+    if unita_base is UnitaBase.PEZZO:
+        return quantita.quantize(_UN_PEZZO, ROUND_CEILING)
+    arrotondata = quantita.quantize(_UN_DECIMALE, ROUND_HALF_UP)
+    if quantita > 0 and arrotondata == 0:
+        return _UN_DECIMALE
+    return arrotondata
+
+
+def stima_provvisoria(numero_acquisti: int) -> bool:
+    """Vero se la stima va etichettata «stima provvisoria»: meno di 3 acquisti del gruppo.
+
+    Il numero di acquisti non è in `Stima` né in `InventoryItem`: lo dà la lettura del database.
+    """
+    return numero_acquisti < ACQUISTI_PER_STIMA_DEL_CONSUMO
