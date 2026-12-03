@@ -8,8 +8,9 @@ import pytest
 # Pydantic (schemi di dominio condivisi da app, worker ed eval), Pillow (riduzione dell'immagine,
 # ADR 0007) e gli SDK dei provider con le tracce (Anthropic, LangSmith; ADR 0012) sono le uniche
 # dipendenze ammesse (SPEC, Moduli); web e DB restano fuori da `core`.
-# `tzdata` sono solo dati (i fusi per `zoneinfo`): né web né DB.
-AMMESSE = {"pydantic", "pillow", "anthropic", "langsmith", "mistralai", "tzdata"}
+# `tzdata` sono solo dati (i fusi per `zoneinfo`): né web né DB. `pypdfium2` rasterizza i PDF
+# dei volantini (spec del salvataggio dei volantini): né web né DB.
+AMMESSE = {"pydantic", "pillow", "anthropic", "langsmith", "mistralai", "tzdata", "pypdfium2"}
 VIETATI = ("nicegui", "fastapi", "starlette", "sqlalchemy", "asyncpg", "psycopg", "httpx", "httpx2")
 # Moduli puri: non caricano nemmeno gli SDK (e quindi `httpx2`). Il pacchetto `provider`
 # si importa solo per percorso esplicito e non è riesportato da `spesometro_core/__init__.py`.
@@ -19,6 +20,9 @@ MODULI_PURI = [
     "estrazione_scontrino",
     "errori_estrazione",
     "provider.base",
+    "offerte_volantino",
+    "testata_volantino",
+    "rasterizzazione",
 ]
 
 
