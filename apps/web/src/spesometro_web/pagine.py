@@ -42,6 +42,7 @@ from spesometro_web.sessione import (
     sessione_presente,
     utente_corrente_id,
 )
+from spesometro_web.volantini.home import LetturaVolantiniHome, mostra_volantini_home
 
 log = logging.getLogger(__name__)
 
@@ -120,8 +121,10 @@ def registra_pagine(
     bozze_aperte: LetturaBozzeAperte,
     matching_home: LetturaMatchingHome,
     riprova_matching: FunzioneRiprova,
+    volantini_home: LetturaVolantiniHome,
 ) -> None:
-    """`bozze_aperte` legge le bozze aperte dell'utente della sessione per l'elenco della home;
+    """`volantini_home` legge preparazioni aperte e volantini in lavorazione dell'utente.
+    `bozze_aperte` legge le bozze aperte dell'utente della sessione per l'elenco della home;
     `matching_home` i contatori del matching e gli scontrini con righe da abbinare;
     `riprova_matching` accoda un `Job` di matching nuovo per uno scontrino dell'utente."""
 
@@ -168,6 +171,8 @@ def registra_pagine(
         # Fuori da ciò che legge il database: visibili anche col database giù.
         ui.link("Magazzino", PERCORSO_MAGAZZINO).mark("link-magazzino")
         ui.link("Lista", PERCORSO_LISTA).mark("link-lista")
+        ui.link("Volantini", "/volantini").mark("link-volantini")
+        ui.link("Offerte", "/offerte").mark("link-offerte")
         ui.button("Esci", on_click=esci).mark("esci")
         try:
             bozze = await bozze_aperte(user_id)
@@ -182,6 +187,13 @@ def registra_pagine(
                 ui.label("Bozze aperte").classes("text-lg")
                 for bozza in bozze:
                     ui.link(testo_bozza(bozza), percorso_job(bozza.id)).mark("bozza-aperta")
+        try:
+            mostra_volantini_home(await volantini_home(user_id))
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            # Database giù: la home resta usabile, senza volantini. Solo il tipo nel log.
+            log.warning("Volantini aperti non letti: %s", type(errore).__name__)
 
         @ui.refreshable
         async def matching() -> None:

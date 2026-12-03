@@ -247,9 +247,15 @@ class Offer(Provenienza, Base):
     __table_args__ = (
         fk_stesso_utente("flyer_id", "flyer"),
         fk_stesso_utente("product_id", "product", set_null=True),
+        fk_stesso_utente("group_id", "product_group", set_null=True),
+        fk_stesso_utente("gruppo_rifiutato_id", "product_group", set_null=True),
         check_in("condizione", CondizioneOfferta),
         check_in("unita", UnitaBase),
+        check_in("confezione_unita", UnitaBase),
+        CheckConstraint("confezione_quantita > 0", name="confezione_quantita_positiva"),
         *vincoli_provenienza(),
+        # Letture di `/offerte` e della riprova delle offerte valide.
+        Index("ix_offer_user_id_validita_a", "user_id", "validita_a"),
     )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
@@ -271,6 +277,14 @@ class Offer(Provenienza, Base):
     )
     quantita_minima: Mapped[int | None] = mapped_column()
     limite_pezzi: Mapped[int | None] = mapped_column()
+    # Il gruppo a cui l'offerta è abbinata (ADR 0023): `product_id` c'è solo per un alias esatto.
+    group_id: Mapped[uuid.UUID | None] = _uuid_ref(nullable=True)
+    # Il gruppo a cui l'utente ha detto «non è questo»: l'abbinamento non lo ripropone.
+    gruppo_rifiutato_id: Mapped[uuid.UUID | None] = _uuid_ref(nullable=True)
+    marca: Mapped[str | None] = mapped_column(Text)
+    # Dimensione della confezione come letta dal volantino, nell'unità `confezione_unita`.
+    confezione_quantita: Mapped[Decimal | None] = mapped_column(Numeric)
+    confezione_unita: Mapped[str | None] = mapped_column(Text)
 
 
 class Receipt(Base):

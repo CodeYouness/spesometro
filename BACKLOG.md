@@ -26,11 +26,19 @@ Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta ver
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | fatto (3/12): PR #8 unita, verificato sul deploy | 02, 03, 08     |
-| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | codice fatto (3/12), ramo locale; eval reale e Railway aperti | 10             |
-| 12 | Magazzino ai livelli 0–1, lista per catena, pagine minime   | 15,5 h | codice fatto (3/12), ramo locale; verifica sul deploy aperta | 11             |
+| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | fatto (3/12): PR #9 unita, verificato sul deploy; calibrazione delle soglie aperta (ticket 21, aspetta il golden set) | 10             |
+| 12 | Magazzino ai livelli 0–1, lista per catena, pagine minime   | 15,5 h | fatto (3/12): PR #11 unita, verificato sul deploy | 11             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
 Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
+
+## S3
+
+Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-volantini/spec.md`, ticket in `.scratch/salvataggio-volantini/issues/`, ADR 0023).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | codice fatto (3/12): ticket 01–12, PR #12; ticket 13 umano aperto (migrazione 0004 in produzione prima del merge, bucket `flyers`, verifica sul deploy) | S2-11, S2-12 |
 
 ## Facoltativi
 
@@ -49,7 +57,13 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **Ordine delle righe dello scontrino** (S2-11, 3/12). `receipt_line` non ha una colonna d'ordine: al modello le righe vanno ordinate per testo grezzo, non come sullo scontrino. Serve una colonna di posizione se il contesto delle righe vicine aiuta il matching o se la UI deve mostrare lo scontrino com'è.
 - **«Riprova» e «Rifiuta» in revisione** (S2-11, 3/12). Un errore del database durante il clic su «Riprova» in home non mostra alcun messaggio; «Rifiuta» non chiede conferma.
 - **Da verificare sui servizi reali** (S2-10 e S2-11, 3/12). `DELETE` su Supabase Storage di un oggetto assente e autenticazione col solo `apikey`; `extensions.similarity` su Supabase. Provati solo con finti e col Postgres dei test.
-- **Salvataggio di volantini e offerte** (grilling di S2-12, 3/12). L'app non salva `Flyer` né `Offer`: l'estrazione dei volantini vive solo nell'eval. È la prima feature di S3 (caricamento, `Job`, validatore, matching delle offerte ai gruppi); senza, niente verdetto né soglia di viaggio, e la lista resta divisa per negozio dell'ultimo acquisto.
+- **Zona grigia ripagata a ogni riprova delle offerte** (revisione di S3-1, 3/12). `matching_offerte_valide` rimanda al modello di testo le stesse offerte in zona grigia a ogni `Job`, senza memoria dei «nessuno» già decisi: il costo cresce con ogni revisione che crea o cambia un gruppo. Cura possibile: richiamare il modello solo per le offerte i cui candidati sono cambiati.
+- **`matching_volantino` lungo** (S3-1, 3/12). Una query a trigrammi per offerta e le offerte in zona grigia al modello a blocchi da 20, in sequenza: con 60 pagine e i 429 di Mistral può superare il lease di 5 minuti (la riesecuzione è sicura, ma ripaga il modello). Misurare sul deploy; se serve, lease più lungo per quel tipo.
+- **Gruppo dell'offerta fermo dopo una revisione** (revisione di S3-1, 3/12). `Offer.group_id` è una fotografia: se in revisione un prodotto passa a un altro gruppo (`cambia_gruppo`), le offerte abbinate per il suo alias restano sul gruppo vecchio, e la riprova delle offerte valide guarda solo quelle senza gruppo. Cura possibile: in `cambia_gruppo` togliere il gruppo alle offerte valide con quel `product_id`, così la riprova le rivaluta.
+- **Prop `batch` dell'upload dei volantini** (S3-1, 3/12). I test consegnano i file con `handle_uploads`: che Quasar mandi tutte le immagini scelte in una richiesta sola va verificato nel browser sul deploy (ticket 13).
+- **Doppio caricamento concorrente dello stesso volantino** (S3-1, 3/12). Come per gli scontrini: `cerca_doppione` e l'accodamento non sono atomici; due preparazioni dello stesso file possono nascere insieme; alla conferma vince la prima (`GiaSalvato`, o il vincolo unico su utente e `sha256` se le conferme sono simultanee: errore senza messaggio).
+- **Home ferma su «Abbinamento in corso»** (verifica di S2-11 sul deploy, 3/12). Dopo «Riprova» in home il testo resta «Abbinamento in corso» anche a `Job` finito, finché non si ricarica la pagina.
+- **`HEAD /health` risponde 404** (verifica di S2-11 sul deploy, 3/12). È servito solo `GET`: un monitor che usa `HEAD` vede l'app giù.
 - **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
 - **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
 

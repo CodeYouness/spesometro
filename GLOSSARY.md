@@ -61,7 +61,7 @@ _Avoid_: offerta (il volantino è la fonte, non l'offerta)
 Marchio o cooperativa sotto cui esce un `Flyer` (es. Coop Alleanza 3.0, Ipercoop): "Coop" da sola non identifica i prezzi validi per un negozio.
 
 **`Offer`**:
-Prezzo di un prodotto in un `Flyer`, con il testo grezzo del volantino, validità propria (`validità_da/a`), prezzo a confezione e unitario, prezzo barrato, sconto dichiarato e `condizione`; il `product` resta vuoto finché la riga non è mappata.
+Prezzo di un prodotto in un `Flyer`, con il testo grezzo del volantino, marca, confezione, validità propria (`validità_da/a`), prezzo a confezione e unitario, prezzo barrato, sconto dichiarato e `condizione`; si abbina a un `ProductGroup` (ADR 0023) e resta «non mappata» finché non ne ha uno. Un volantino non crea mai prodotti né gruppi.
 _Avoid_: promozione, volantino
 
 **`condizione`**:
@@ -211,6 +211,14 @@ _Avoid_: confusione con lo `stato` della provenienza (`auto` | `rivisto` | `rifi
 **Bozza**:
 Scontrino estratto che aspetta la conferma dell'utente; vive nel `Job` di estrazione, non nel database degli scontrini, e ha un esito: `da_confermare` | `confermata` | `scartata` | `duplicata` | `scaduta`. Il `Receipt` nasce solo alla conferma (ADR 0020).
 _Avoid_: scontrino provvisorio, `Receipt` non confermato
+
+**Testata** (del volantino):
+Catena, insegna, validità e tipo di un `Flyer`, proposti dal modello sulla prima pagina e confermati dall'utente con `incluso` e URL di origine; finché non è confermata vive nel `Job` di preparazione e il `Flyer` non esiste (ADR 0023).
+_Avoid_: intestazione, copertina
+
+**Offerta non mappata**:
+`Offer` senza gruppo: nessun gruppo dell'utente le corrisponde (o l'utente ha detto «non è questo»); resta visibile sotto «tutte» e si riprova quando nascono gruppi nuovi.
+_Avoid_: offerta orfana, offerta rifiutata
 
 ### Matching
 

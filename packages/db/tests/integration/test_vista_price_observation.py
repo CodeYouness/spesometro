@@ -96,7 +96,17 @@ def _riga_scontrino(
     )
 
 
-def _offerta(sql: Sql, uid: uuid.UUID, pid: uuid.UUID, tipo: str, *, stato: str = "auto") -> None:
+def _offerta(
+    sql: Sql,
+    uid: uuid.UUID,
+    gid: uuid.UUID | None,
+    tipo: str,
+    *,
+    stato: str = "auto",
+    pid: uuid.UUID | None = None,
+    prezzo_unitario: str | None = "1.2500",
+) -> None:
+    """Un'offerta abbinata al gruppo `gid` (ADR 0023); il prodotto solo se dato."""
     fid = uuid.uuid4()
     sql(
         "INSERT INTO flyer (id, user_id, catena, validita_da, validita_a, tipo, sha256)"
@@ -109,12 +119,15 @@ def _offerta(sql: Sql, uid: uuid.UUID, pid: uuid.UUID, tipo: str, *, stato: str 
         uuid.uuid4().hex,
     )
     sql(
-        "INSERT INTO offer (id, user_id, flyer_id, testo_grezzo, product_id, prezzo_unitario,"
-        " fonte, stato) VALUES ($1, $2, $3, 'offerta', $4, 1.2500, 'volantino', $5)",
+        "INSERT INTO offer (id, user_id, flyer_id, testo_grezzo, product_id, group_id,"
+        " prezzo_unitario, fonte, stato)"
+        " VALUES ($1, $2, $3, 'offerta', $4, $5, $6::numeric, 'volantino', $7)",
         uuid.uuid4(),
         uid,
         fid,
         pid,
+        gid,
+        prezzo_unitario,
         stato,
     )
 
@@ -166,7 +179,7 @@ def test_riga_rifiutata_non_compare(migrated: Config, sql: Sql) -> None:
     uid, gid = _utente_e_gruppo(sql, "L")
     pid = _prodotto(sql, uid, gid, dimensione_base="6")
     _riga_scontrino(sql, uid, pid, "1", "5.34", stato="rifiutato")
-    _offerta(sql, uid, pid, "settimanale", stato="rifiutato")
+    _offerta(sql, uid, gid, "settimanale", stato="rifiutato")
     assert _osservazioni(sql, uid) == []
 
 
@@ -176,7 +189,6 @@ def test_prodotto_senza_gruppo_o_rifiutato_non_compare(migrated: Config, sql: Sq
     rifiutato = _prodotto(sql, uid, gid, dimensione_base="6", stato="rifiutato")
     for minuto, pid in enumerate((senza_gruppo, rifiutato)):
         _riga_scontrino(sql, uid, pid, "1", "5.34", minuto=minuto)
-        _offerta(sql, uid, pid, "settimanale")
     assert _osservazioni(sql, uid) == []
 
 
@@ -196,7 +208,7 @@ def test_riga_di_un_prodotto_a_dimensione_stimata_entra_solo_dopo_la_conferma(
     pid = _prodotto(sql, uid, gid, dimensione_base="6")
     sql("UPDATE product SET dimensione_stimata = true WHERE id = $1", pid)
     _riga_scontrino(sql, uid, pid, "1", "5.34")
-    _offerta(sql, uid, pid, "settimanale")
+    _offerta(sql, uid, gid, "settimanale")
     assert [r["fonte"] for r in _osservazioni(sql, uid)] == ["volantino"]
 
     sql("UPDATE product SET dimensione_stimata = false WHERE id = $1", pid)
@@ -223,8 +235,7 @@ def test_downgrade_a_0002_riporta_le_righe_a_dimensione_stimata_nella_vista(
 
 def test_offerta_di_un_volantino_catalogo_ha_promo_falso(migrated: Config, sql: Sql) -> None:
     uid, gid = _utente_e_gruppo(sql, "L")
-    pid = _prodotto(sql, uid, gid)
-    _offerta(sql, uid, pid, "catalogo")
+    _offerta(sql, uid, gid, "catalogo")
     [riga] = _osservazioni(sql, uid)
     assert riga["promo"] is False
     assert (riga["fonte"], riga["catena"]) == ("volantino", "eurospin")
@@ -234,10 +245,75 @@ def test_offerta_di_un_volantino_catalogo_ha_promo_falso(migrated: Config, sql: 
 
 def test_offerta_di_un_volantino_settimanale_ha_promo_vero(migrated: Config, sql: Sql) -> None:
     uid, gid = _utente_e_gruppo(sql, "L")
-    pid = _prodotto(sql, uid, gid)
-    _offerta(sql, uid, pid, "settimanale")
+    _offerta(sql, uid, gid, "settimanale")
     [riga] = _osservazioni(sql, uid)
     assert riga["promo"] is True
+
+
+def test_offerta_abbinata_al_gruppo_senza_prodotto_compare_col_gruppo(
+    migrated: Config, sql: Sql
+) -> None:
+    # ADR 0023: un volantino non crea catalogo, il gruppo basta.
+    uid, gid = _utente_e_gruppo(sql, "L")
+    _offerta(sql, uid, gid, "settimanale")
+    [riga] = _osservazioni(sql, uid)
+    assert (riga["group_id"], riga["product_id"], riga["fonte"]) == (gid, None, "volantino")
+
+
+def test_offerta_con_prodotto_prende_il_gruppo_dall_offerta(migrated: Config, sql: Sql) -> None:
+    uid, gid = _utente_e_gruppo(sql, "L")
+    _, altro = _utente_e_gruppo_dello_stesso(sql, uid)
+    pid = _prodotto(sql, uid, altro)
+    _offerta(sql, uid, gid, "settimanale", pid=pid)
+    [riga] = _osservazioni(sql, uid)
+    assert (riga["group_id"], riga["product_id"]) == (gid, pid)
+
+
+def test_offerta_senza_gruppo_rifiutata_o_senza_prezzo_unitario_non_compare(
+    migrated: Config, sql: Sql
+) -> None:
+    uid, gid = _utente_e_gruppo(sql, "L")
+    _offerta(sql, uid, None, "settimanale")
+    _offerta(sql, uid, gid, "settimanale", stato="rifiutato")
+    _offerta(sql, uid, gid, "settimanale", prezzo_unitario=None)
+    assert _osservazioni(sql, uid) == []
+
+
+def _utente_e_gruppo_dello_stesso(sql: Sql, uid: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
+    gid = uuid.uuid4()
+    sql(
+        "INSERT INTO product_group (id, user_id, nome, unita_base, tipo_durata)"
+        " VALUES ($1, $2, 'altro', 'L', 'non_deperibile')",
+        gid,
+        uid,
+    )
+    return uid, gid
+
+
+def test_downgrade_a_0003_riporta_il_ramo_dei_volantini_al_prodotto(
+    migrated: Config, sql: Sql
+) -> None:
+    command.downgrade(migrated, "0003")
+    uid, gid = _utente_e_gruppo(sql, "L")
+    pid = _prodotto(sql, uid, gid)
+    fid = uuid.uuid4()
+    sql(
+        "INSERT INTO flyer (id, user_id, catena, validita_da, validita_a, tipo, sha256)"
+        " VALUES ($1, $2, 'lidl', '2026-11-16', '2026-11-22', 'settimanale', 'x')",
+        fid,
+        uid,
+    )
+    sql(
+        "INSERT INTO offer (id, user_id, flyer_id, testo_grezzo, product_id, prezzo_unitario,"
+        " fonte) VALUES ($1, $2, $3, 'o', $4, 1.5, 'volantino')",
+        uuid.uuid4(),
+        uid,
+        fid,
+        pid,
+    )
+    [riga] = _osservazioni(sql, uid)
+    assert riga["group_id"] == gid
+    command.upgrade(migrated, "head")
 
 
 def test_downgrade_rimuove_la_vista(migrated: Config, sql: Sql) -> None:

@@ -100,3 +100,22 @@ def test_nessuna_chiave_nel_repr() -> None:
 
     assert "chiave-finta" not in testo
     assert "chiave-finta-testo" not in testo
+
+
+def test_caricamento_volantini_assente_vale_acceso_ed_e_indipendente() -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": "spento"})
+    assert impostazioni.caricamento_volantini_acceso is True
+    assert impostazioni.caricamento_acceso is False
+
+
+@pytest.mark.parametrize(("valore", "acceso"), [("acceso", True), ("spento", False), ("", True)])
+def test_caricamento_volantini_accetta_acceso_e_spento(valore: str, acceso: bool) -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_VOLANTINI": valore})
+    assert impostazioni.caricamento_volantini_acceso is acceso
+    assert impostazioni.caricamento_acceso is True
+
+
+@pytest.mark.parametrize("valore", ["off", "Spento", "true"])
+def test_un_altro_valore_di_caricamento_volantini_ferma_l_avvio_nominandola(valore: str) -> None:
+    with pytest.raises(RuntimeError, match="CARICAMENTO_VOLANTINI"):
+        Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_VOLANTINI": valore})

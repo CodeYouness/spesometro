@@ -5,7 +5,7 @@ from nicegui import app as nicegui_app
 from nicegui import ui
 from spesometro_db.coda import FabbricaSessioni
 
-from spesometro_web import magazzino, revisione, salvataggio
+from spesometro_web import magazzino, revisione, salvataggio, volantini
 from spesometro_web.matching.riprova import (
     LetturaMatchingHome,
     funzione_riprova,
@@ -17,6 +17,7 @@ from spesometro_web.pagine import FunzioneAccesso, registra_pagine
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
 from spesometro_web.storage import Storage
+from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
 __all__ = ["crea_worker", "mount_ui"]
 
@@ -28,18 +29,23 @@ def mount_ui(
     accedi: FunzioneAccesso,
     session_factory: FabbricaSessioni,
     storage: Storage,
+    storage_volantini: Storage,
     orologio: Orologio = orologio_utc,
     caricamento_acceso: bool = True,
+    caricamento_volantini_acceso: bool = True,
     bozze_aperte: LetturaBozzeAperte | None = None,
     matching_home: LetturaMatchingHome | None = None,
+    volantini_home: LetturaVolantiniHome | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
-    `session_factory` è quella dell'unico engine dell'app; `storage` il client del bucket;
-    `caricamento_acceso` il kill switch dell'upload (`CARICAMENTO_SCONTRINI`).
+    `session_factory` è quella dell'unico engine dell'app; `storage` il client del bucket degli
+    scontrini e `storage_volantini` quello dei volantini; `caricamento_acceso` e
+    `caricamento_volantini_acceso` i kill switch dei due upload (`CARICAMENTO_SCONTRINI`,
+    `CARICAMENTO_VOLANTINI`).
     `bozze_aperte` è la lettura dell'elenco nella home: di default quella vera dal database con
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
-    i contatori del matching nella home.
+    i contatori del matching nella home, e per `volantini_home`, i volantini aperti.
     """
     registra_pagine(
         accedi=accedi,
@@ -47,12 +53,19 @@ def mount_ui(
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=funzione_riprova(session_factory),
+        volantini_home=volantini_home or lettura_volantini_home(session_factory),
     )
     salvataggio.registra_pagine(
         session_factory=session_factory,
         storage=storage,
         orologio=orologio,
         caricamento_acceso=caricamento_acceso,
+    )
+    volantini.registra_pagine(
+        session_factory=session_factory,
+        storage=storage_volantini,
+        orologio=orologio,
+        caricamento_acceso=caricamento_volantini_acceso,
     )
     revisione.registra_pagine(session_factory=session_factory)
     magazzino.registra_pagine(session_factory=session_factory, orologio=orologio)

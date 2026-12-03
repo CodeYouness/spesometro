@@ -22,6 +22,8 @@ async def test_carica_invia_i_byte_nel_bucket_receipts_con_la_chiave(httpx2_mock
     richiesta = httpx2_mock.get_request()
     assert richiesta.headers["apikey"] == CHIAVE
     assert richiesta.headers["content-type"] == "image/png"
+    # Un `Job` ripetuto riscrive lo stesso percorso.
+    assert richiesta.headers["x-upsert"] == "true"
     assert richiesta.content == b"\x89PNG-finto"
 
 
@@ -144,3 +146,22 @@ async def test_storage_finto_elimina_l_oggetto_e_tollera_l_assente() -> None:
 async def test_storage_finto_scaricare_un_assente_e_un_errore_dello_storage() -> None:
     with pytest.raises(ErroreStorage):
         await StorageFinto().scarica(PERCORSO)
+
+
+async def test_il_client_dei_volantini_lavora_sul_bucket_flyers(httpx2_mock) -> None:
+    from spesometro_web.storage import BUCKET_VOLANTINI
+
+    cliente = ClienteSupabaseStorage(BASE, CHIAVE, bucket=BUCKET_VOLANTINI)
+    httpx2_mock.add_response(method="POST", url=f"{BASE}/storage/v1/object/flyers/{PERCORSO}")
+    httpx2_mock.add_response(
+        method="GET",
+        url=f"{BASE}/storage/v1/object/authenticated/flyers/{PERCORSO}",
+        content=b"pagina",
+    )
+    httpx2_mock.add_response(method="DELETE", url=f"{BASE}/storage/v1/object/flyers", json=[])
+
+    await cliente.carica(PERCORSO, b"pagina", "image/jpeg")
+    assert await cliente.scarica(PERCORSO) == b"pagina"
+    await cliente.elimina(PERCORSO)
+    assert "flyers" in repr(cliente)
+    assert CHIAVE not in repr(cliente)

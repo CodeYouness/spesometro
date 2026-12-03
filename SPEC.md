@@ -345,7 +345,7 @@ Multi-provider scelto con l'eval · statsforecast/Chronos-2/Timestral (solo note
 2. **Default vision = Claude Haiku 5.5 con minimizzazione** e trasferimento US dichiarato. Alternativa: `VISION_PROVIDER=mistral` per EU-only, con accuratezza inferiore misurata nell'eval.
 3. Tagli adottati: pagina costi → LangSmith + README; bot Telegram in S4; eval a 3 colonne base.
 4. **Ordine di taglio (v1.4):** la chat minimale è l'ultima a saltare perché è l'unico punto con RAG e tool calling. Ribaltabile se la griglia d'esame non li valuta: in quel caso torna prima nell'ordine.
-5. **Insegna Coop di riferimento:** da indicare (quella dove si fa la spesa); finché manca, i volantini Coop non entrano nell'estrazione.
+5. **Insegna Coop di riferimento:** Coop Alleanza 3.0 (deciso il 3/12, ADR 0023); un volantino Coop di un'altra insegna è proposto come non incluso.
 6. **`Provider` proprio** invece di `init_chat_model` (ADR 0012): scelto perché il ticket 08 era già scritto così.
 7. **Soglia di viaggio:** default 5 € e 2 catene, impostabili dall'utente.
 

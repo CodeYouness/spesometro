@@ -198,27 +198,48 @@ async def rimetti_in_coda(
     return stato
 
 
+@dataclass(frozen=True, slots=True)
+class JobInterrotto:
+    """Un `Job` liberato dal lease scaduto: di nuovo `pending`, o `failed` a tentativi esauriti."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    tipo: str
+    payload: dict[str, Any] | None
+    stato: StatoJob
+
+
 async def libera_lease_scaduti(session_factory: FabbricaSessioni, *, adesso: datetime) -> int:
     """I `Job` `running` col lease scaduto tornano `pending`, o `failed` a tentativi esauriti.
 
     Restituisce quanti `Job` ha toccato.
     """
+    return len(await interrompi_lease_scaduti(session_factory, adesso=adesso))
+
+
+async def interrompi_lease_scaduti(
+    session_factory: FabbricaSessioni, *, adesso: datetime
+) -> list[JobInterrotto]:
+    """Come `libera_lease_scaduti`, ma dice quali `Job` ha toccato e come li ha lasciati: chi
+    esegue un tipo di `Job` può reagire a quelli chiusi `failed` qui, fuori dal suo esecutore."""
     async with session_factory() as session, session.begin():
         scaduti = (
             await session.execute(
-                select(Job.id, Job.tentativi)
+                select(Job.id, Job.user_id, Job.tipo, Job.payload, Job.tentativi)
                 .where(Job.stato == StatoJob.RUNNING.value, Job.lease_scade_il <= adesso)
                 .with_for_update(skip_locked=True)
             )
         ).all()
-        for job_id, tentativi in scaduti:
-            stato = stato_dopo_interruzione(tentativi)
+        interrotti = []
+        for riga in scaduti:
+            stato = stato_dopo_interruzione(riga.tentativi)
             await session.execute(
                 update(Job)
-                .where(Job.id == job_id)
+                .where(Job.id == riga.id)
                 .values(**_valori_interruzione(stato, ERRORE_LEASE_SCADUTO))
             )
-    return len(scaduti)
+            interrotti.append(JobInterrotto(riga.id, riga.user_id, riga.tipo, riga.payload, stato))
+    return interrotti
 
 
 def _valori_interruzione(stato: StatoJob, errore: str) -> dict[str, Any]:

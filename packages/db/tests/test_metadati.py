@@ -76,7 +76,7 @@ def test_ogni_chiave_esterna_tra_tabelle_utente_include_user_id() -> None:
                 for u in fk.referred_table.constraints
                 if isinstance(u, UniqueConstraint)
             ), fk.name
-    assert viste == 9
+    assert viste == 11
 
 
 def test_set_null_annulla_solo_la_colonna_del_riferimento() -> None:

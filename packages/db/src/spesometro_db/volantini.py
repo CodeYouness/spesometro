@@ -1,0 +1,705 @@
+"""Volantini nel database: conferma della testata, offerte delle pagine, letture, eliminazione.
+
+Spec del salvataggio dei volantini, ADR 0023. Ogni query filtra per `user_id`. I `Job` della
+feature sono quattro tipi della coda comune (`coda.py`):
+
+- `preparazione_volantino`: payload `impronta`, `formato` (`pdf` | `immagini`), `pdf` (percorso
+  del PDF o `None`) e `pagine` (percorsi delle immagini caricate); `risultato` con `esito`
+  (`EsitoPreparazione`), `pagine`, `numero_pagine`, la testata proposta e, confermata,
+  `flyer_id`. Il `Flyer` non esiste prima della conferma.
+- `estrazione_pagina_volantino`: payload `flyer_id`, `pagina` (da 1), `percorso`.
+- `matching_volantino`: payload `flyer_id`; `matching_offerte_valide`: payload vuoto.
+
+Lo stato del volantino è derivato dai suoi `Job` di pagina (nessuna colonna su `Flyer`).
+"""
+
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from typing import Any
+
+from spesometro_core import Fonte, StatoJob, StatoProvenienza
+from spesometro_core.offerte_volantino import offerta_da_salvare
+from spesometro_core.testata_volantino import TestataConfermata
+from spesometro_core.volantino import OffertaVolantino
+from sqlalchemy import ColumnElement, and_, delete, func, insert, select, text, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from spesometro_db.coda import accoda_in_sessione
+from spesometro_db.models import Flyer, Job, Offer, ProductGroup
+
+type FabbricaSessioni = async_sessionmaker[AsyncSession]
+
+TIPO_PREPARAZIONE = "preparazione_volantino"
+TIPO_PAGINA = "estrazione_pagina_volantino"
+TIPO_MATCHING_VOLANTINO = "matching_volantino"
+TIPO_MATCHING_OFFERTE_VALIDE = "matching_offerte_valide"
+
+CHIAVE_ESITO = "esito"
+CHIAVE_FLYER_ID = "flyer_id"
+CHIAVE_PAGINE = "pagine"
+CHIAVE_IMPRONTA = "impronta"
+
+IN_CORSO = (StatoJob.PENDING.value, StatoJob.RUNNING.value)
+
+
+class EsitoPreparazione(StrEnum):
+    """Esito della preparazione nel `risultato` di un `Job` `done` (come la bozza, ADR 0020)."""
+
+    DA_CONFERMARE = "da_confermare"
+    CONFERMATA = "confermata"
+    SCARTATA = "scartata"
+    SCADUTA = "scaduta"
+    RESPINTA = "respinta"  # oltre il tetto di pagine: niente troncamento
+
+
+def payload_pagina(flyer_id: uuid.UUID, pagina: int, percorso: str) -> dict[str, Any]:
+    return {CHIAVE_FLYER_ID: str(flyer_id), "pagina": pagina, "percorso": percorso}
+
+
+def del_volantino(flyer_id: uuid.UUID, tipo: str = TIPO_PAGINA) -> ColumnElement[bool]:
+    """I `Job` di un tipo (di default le pagine) di quel volantino; l'utente lo filtra chi
+    chiama."""
+    return and_(Job.tipo == tipo, Job.payload[CHIAVE_FLYER_ID].astext == str(flyer_id))
+
+
+async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -> bool:
+    """Accoda un `matching_offerte_valide` per l'utente, nella transazione di chi chiama (il
+    matching di uno scontrino che ha creato gruppi, la revisione che crea o cambia un gruppo),
+    se non ce n'è già uno `pending`: al più uno in attesa per utente. Uno `running` non conta:
+    è partito prima del gruppo nuovo e non lo vede. `True` se l'ha accodato.
+
+    Un lock consultivo per utente, fino al commit, serializza due transazioni che lo accodano
+    insieme."""
+    await session.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:chiave, 0))"),
+        {"chiave": f"{TIPO_MATCHING_OFFERTE_VALIDE}:{user_id}"},
+    )
+    gia = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.user_id == user_id,
+            Job.tipo == TIPO_MATCHING_OFFERTE_VALIDE,
+            Job.stato == StatoJob.PENDING.value,
+        )
+        .limit(1)
+    )
+    if gia is not None:
+        return False
+    await accoda_in_sessione(
+        session, user_id=user_id, tipo=TIPO_MATCHING_OFFERTE_VALIDE, payload={}
+    )
+    return True
+
+
+def preparazione_aperta() -> ColumnElement[bool]:
+    """Preparazione aperta: `pending`, `running`, o `done` con la testata da confermare."""
+    return and_(
+        Job.tipo == TIPO_PREPARAZIONE,
+        (Job.stato.in_(IN_CORSO))
+        | (
+            (Job.stato == StatoJob.DONE.value)
+            & (Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value)
+        ),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class VolantinoSalvato:
+    """Ciò che si dice di un volantino già salvato: catena e validità."""
+
+    id: uuid.UUID
+    catena: str
+    validita_da: date
+    validita_a: date
+
+
+@dataclass(frozen=True, slots=True)
+class Confermato:
+    """Il `Flyer` è nato. `pagine_da_eliminare`: con `incluso` falso, tutte le pagine (nessuna
+    estrazione); altrimenti nessuna (le elimina il `Job` di ogni pagina)."""
+
+    flyer_id: uuid.UUID
+    pagine_da_eliminare: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class GiaSalvato:
+    """Lo stesso volantino (impronta) è già tra i `Flyer` dell'utente."""
+
+    volantino: VolantinoSalvato
+
+
+@dataclass(frozen=True, slots=True)
+class NonConfermabile:
+    """La preparazione non è dell'utente, non esiste o non ha più la testata da confermare."""
+
+
+type EsitoConferma = Confermato | GiaSalvato | NonConfermabile
+
+
+async def volantino_con_impronta(
+    session: AsyncSession, *, user_id: uuid.UUID, impronta: str
+) -> VolantinoSalvato | None:
+    riga = (
+        await session.execute(
+            select(Flyer.id, Flyer.catena, Flyer.validita_da, Flyer.validita_a).where(
+                Flyer.user_id == user_id, Flyer.sha256 == impronta
+            )
+        )
+    ).one_or_none()
+    return None if riga is None else VolantinoSalvato(*riga)
+
+
+async def conferma_testata(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    testata: TestataConfermata,
+) -> EsitoConferma:
+    """Nella stessa transazione: il `Flyer` (con `numero_pagine`), un `Job` di pagina per ogni
+    pagina se `incluso`, e l'esito `confermata` con `flyer_id` nel `risultato` della preparazione.
+
+    Il `Job` di preparazione resta bloccato fino al commit: una seconda conferma o uno scarto
+    concorrenti trovano l'esito già cambiato. Un volantino con la stessa impronta già salvato
+    → `GiaSalvato`, nulla scritto.
+    """
+    async with session_factory() as session, session.begin():
+        riga = (
+            await session.execute(
+                select(Job.payload, Job.risultato)
+                .where(
+                    Job.id == job_id,
+                    Job.user_id == user_id,
+                    Job.tipo == TIPO_PREPARAZIONE,
+                    Job.stato == StatoJob.DONE.value,
+                    Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value,
+                )
+                .with_for_update()
+            )
+        ).one_or_none()
+        if riga is None:
+            return NonConfermabile()
+        impronta = (riga.payload or {})[CHIAVE_IMPRONTA]
+        pagine: list[str] = list((riga.risultato or {}).get(CHIAVE_PAGINE, []))
+        gia = await volantino_con_impronta(session, user_id=user_id, impronta=impronta)
+        if gia is not None:
+            return GiaSalvato(gia)
+        flyer_id = await session.scalar(
+            insert(Flyer)
+            .values(
+                user_id=user_id,
+                catena=testata.catena.value,
+                insegna=testata.insegna,
+                validita_da=testata.validita_da,
+                validita_a=testata.validita_a,
+                tipo=testata.tipo.value,
+                numero_pagine=len(pagine),
+                url_origine=testata.url_origine,
+                sha256=impronta,
+                incluso=testata.incluso,
+            )
+            .returning(Flyer.id)
+        )
+        if testata.incluso:
+            for numero, percorso in enumerate(pagine, start=1):
+                await accoda_in_sessione(
+                    session,
+                    user_id=user_id,
+                    tipo=TIPO_PAGINA,
+                    payload=payload_pagina(flyer_id, numero, percorso),
+                )
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                risultato=Job.risultato.op("||")(
+                    func.jsonb_build_object(
+                        CHIAVE_ESITO,
+                        EsitoPreparazione.CONFERMATA.value,
+                        CHIAVE_FLYER_ID,
+                        str(flyer_id),
+                    )
+                )
+            )
+        )
+    return Confermato(flyer_id, () if testata.incluso else tuple(pagine))
+
+
+def valori_offerta(
+    offerta: OffertaVolantino,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+    pagina: int,
+    validita_volantino: tuple[date, date],
+) -> dict[str, Any]:
+    """I valori della riga `offer` di un'offerta valida: stato `auto`, fonte `volantino` col
+    riferimento al `Flyer`, nessun gruppo né confidenza finché non c'è un abbinamento."""
+    salvata = offerta_da_salvare(offerta, validita_volantino=validita_volantino)
+    return {
+        "user_id": user_id,
+        "flyer_id": flyer_id,
+        "pagina": pagina,
+        "testo_grezzo": salvata.testo_grezzo,
+        "marca": salvata.marca,
+        "prezzo_confezione": salvata.prezzo_confezione,
+        "prezzo_unitario": salvata.prezzo_unitario,
+        "unita": salvata.unita.value if salvata.unita else None,
+        "confezione_quantita": salvata.confezione_quantita,
+        "confezione_unita": salvata.confezione_unita.value if salvata.confezione_unita else None,
+        "prezzo_barrato": salvata.prezzo_barrato,
+        "sconto_dichiarato": salvata.sconto_dichiarato,
+        "validita_da": salvata.validita_da,
+        "validita_a": salvata.validita_a,
+        "condizione": salvata.condizione.value,
+        "quantita_minima": salvata.quantita_minima,
+        "limite_pezzi": salvata.limite_pezzi,
+        "fonte": Fonte.VOLANTINO.value,
+        "fonte_id": flyer_id,
+        "stato": StatoProvenienza.AUTO.value,
+        "confidenza": None,
+    }
+
+
+async def salva_offerte_pagina(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+    pagina: int,
+    offerte: Sequence[OffertaVolantino],
+) -> int | None:
+    """Le offerte valide della pagina come `Offer`; restituisce quante, o `None` se il `Flyer`
+    non c'è più (eliminato mentre la pagina era in estrazione): allora nulla è scritto.
+
+    Idempotente: prima cancella le `Offer` di quel `Flyer` e di quella pagina. Il `Flyer` resta
+    bloccato fino al commit, così un'eliminazione concorrente aspetta o è già avvenuta.
+    """
+    async with session_factory() as session, session.begin():
+        validita = (
+            await session.execute(
+                select(Flyer.validita_da, Flyer.validita_a)
+                .where(Flyer.id == flyer_id, Flyer.user_id == user_id)
+                .with_for_update()
+            )
+        ).one_or_none()
+        if validita is None:
+            return None
+        await session.execute(
+            delete(Offer).where(
+                Offer.user_id == user_id, Offer.flyer_id == flyer_id, Offer.pagina == pagina
+            )
+        )
+        if offerte:
+            await session.execute(
+                insert(Offer),
+                [
+                    valori_offerta(
+                        o,
+                        user_id=user_id,
+                        flyer_id=flyer_id,
+                        pagina=pagina,
+                        validita_volantino=(validita.validita_da, validita.validita_a),
+                    )
+                    for o in offerte
+                ],
+            )
+    return len(offerte)
+
+
+async def accoda_matching_se_finito(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+) -> bool:
+    """Se nessun `Job` di pagina del volantino è ancora aperto, accoda un `matching_volantino`
+    (uno solo: non se ce n'è già uno in attesa; uno in corso ha già letto le offerte e non vede
+    quelle di una pagina riprovata). Restituisce `True` se l'ha accodato.
+
+    Il `Flyer` resta bloccato fino al commit: due pagine che si chiudono insieme non accodano
+    due matching. Un `Flyer` eliminato non accoda nulla.
+    """
+    async with session_factory() as session, session.begin():
+        esiste = await session.scalar(
+            select(Flyer.id)
+            .where(Flyer.id == flyer_id, Flyer.user_id == user_id, Flyer.incluso.is_(True))
+            .with_for_update()
+        )
+        if esiste is None:
+            return False
+        aperti = await session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(
+                Job.user_id == user_id,
+                (Job.stato.in_(IN_CORSO) & del_volantino(flyer_id, TIPO_PAGINA))
+                | (
+                    (Job.stato == StatoJob.PENDING.value)
+                    & del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO)
+                ),
+            )
+        )
+        if aperti:
+            return False
+        await accoda_in_sessione(
+            session,
+            user_id=user_id,
+            tipo=TIPO_MATCHING_VOLANTINO,
+            payload={CHIAVE_FLYER_ID: str(flyer_id)},
+        )
+    return True
+
+
+@dataclass(frozen=True, slots=True)
+class ConteggiPagine:
+    """I `Job` di pagina di un volantino per stato."""
+
+    totale: int = 0
+    fatte: int = 0
+    fallite: int = 0
+
+    @property
+    def in_corso(self) -> int:
+        return self.totale - self.fatte - self.fallite
+
+
+@dataclass(frozen=True, slots=True)
+class VolantinoLetto:
+    """Un volantino dell'utente come lo mostrano le pagine."""
+
+    id: uuid.UUID
+    catena: str
+    insegna: str | None
+    validita_da: date
+    validita_a: date
+    tipo: str
+    incluso: bool
+    numero_pagine: int | None
+    url_origine: str | None
+    pagine: ConteggiPagine
+    offerte: int
+    abbinate: int
+    scartate: dict[str, int]
+    """Offerte scartate dall'estrazione per motivo, dai `risultato` delle pagine fatte."""
+
+
+async def _conteggi_pagine(
+    session: AsyncSession, *, user_id: uuid.UUID, flyer_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int]]]:
+    righe = (
+        await session.execute(
+            select(Job.payload[CHIAVE_FLYER_ID].astext, Job.stato, Job.risultato).where(
+                Job.user_id == user_id,
+                Job.tipo == TIPO_PAGINA,
+                Job.payload[CHIAVE_FLYER_ID].astext.in_([str(f) for f in flyer_ids]),
+            )
+        )
+    ).all()
+    grezzi: dict[uuid.UUID, dict[str, Any]] = {
+        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}} for f in flyer_ids
+    }
+    for flyer, stato, risultato in righe:
+        conto = grezzi[uuid.UUID(flyer)]
+        conto["totale"] += 1
+        if stato == StatoJob.DONE.value:
+            conto["fatte"] += 1
+            for motivo, n in ((risultato or {}).get("scartate_per_motivo") or {}).items():
+                conto["scartate"][motivo] = conto["scartate"].get(motivo, 0) + int(n)
+        elif stato == StatoJob.FAILED.value:
+            conto["fallite"] += 1
+    return {
+        f: (ConteggiPagine(c["totale"], c["fatte"], c["fallite"]), c["scartate"])
+        for f, c in grezzi.items()
+    }
+
+
+async def volantini_dell_utente(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID | None = None,
+) -> list[VolantinoLetto]:
+    """I volantini dell'utente (o solo `flyer_id`, se suo), dal più recente per validità."""
+    async with session_factory() as session:
+        filtro = [Flyer.user_id == user_id]
+        if flyer_id is not None:
+            filtro.append(Flyer.id == flyer_id)
+        offerte = (
+            select(
+                Offer.flyer_id,
+                func.count().label("offerte"),
+                func.count(Offer.group_id).label("abbinate"),
+            )
+            .where(Offer.user_id == user_id)
+            .group_by(Offer.flyer_id)
+            .subquery()
+        )
+        righe = (
+            await session.execute(
+                select(
+                    Flyer,
+                    func.coalesce(offerte.c.offerte, 0),
+                    func.coalesce(offerte.c.abbinate, 0),
+                )
+                .outerjoin(offerte, offerte.c.flyer_id == Flyer.id)
+                .where(*filtro)
+                .order_by(Flyer.validita_a.desc(), Flyer.catena, Flyer.id)
+            )
+        ).all()
+        conteggi = await _conteggi_pagine(
+            session, user_id=user_id, flyer_ids=[r[0].id for r in righe]
+        )
+    return [
+        VolantinoLetto(
+            id=f.id,
+            catena=f.catena,
+            insegna=f.insegna,
+            validita_da=f.validita_da,
+            validita_a=f.validita_a,
+            tipo=f.tipo,
+            incluso=f.incluso,
+            numero_pagine=f.numero_pagine,
+            url_origine=f.url_origine,
+            pagine=conteggi[f.id][0],
+            offerte=n_offerte,
+            abbinate=n_abbinate,
+            scartate=conteggi[f.id][1],
+        )
+        for f, n_offerte, n_abbinate in righe
+    ]
+
+
+async def volantino_letto(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+) -> VolantinoLetto | None:
+    """Il volantino `flyer_id` se è dell'utente; altrimenti `None` (altrui e inesistente sono
+    indistinguibili)."""
+    trovati = await volantini_dell_utente(session_factory, user_id=user_id, flyer_id=flyer_id)
+    return trovati[0] if trovati else None
+
+
+@dataclass(frozen=True, slots=True)
+class PreparazioneLetta:
+    id: uuid.UUID
+    stato: str
+    risultato: dict[str, Any] | None
+    errore: str | None
+
+    @property
+    def esito(self) -> str | None:
+        return (self.risultato or {}).get(CHIAVE_ESITO)
+
+
+async def preparazione_letta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, job_id: uuid.UUID
+) -> PreparazioneLetta | None:
+    """Il `Job` di preparazione `job_id` se è dell'utente; altrimenti `None`."""
+    async with session_factory() as session:
+        riga = (
+            await session.execute(
+                select(Job.id, Job.stato, Job.risultato, Job.errore).where(
+                    Job.id == job_id, Job.user_id == user_id, Job.tipo == TIPO_PREPARAZIONE
+                )
+            )
+        ).one_or_none()
+    return None if riga is None else PreparazioneLetta(*riga)
+
+
+async def preparazioni_aperte(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID
+) -> list[PreparazioneLetta]:
+    """Le preparazioni aperte dell'utente (in corso o con la testata da confermare), dalla più
+    recente: la home le elenca accanto alle bozze degli scontrini."""
+    async with session_factory() as session:
+        righe = (
+            await session.execute(
+                select(Job.id, Job.stato, Job.risultato, Job.errore)
+                .where(preparazione_aperta(), Job.user_id == user_id)
+                .order_by(Job.creato_il.desc(), Job.id)
+            )
+        ).all()
+    return [PreparazioneLetta(*r) for r in righe]
+
+
+def file_della_preparazione(
+    payload: dict[str, Any] | None, risultato: dict[str, Any] | None
+) -> list[str]:
+    """Tutti i file di una preparazione: il PDF caricato e le pagine (caricate o rasterizzate)."""
+    file = [p for p in [(payload or {}).get("pdf")] if p]
+    for fonte in (payload, risultato):
+        for percorso in (fonte or {}).get(CHIAVE_PAGINE) or []:
+            if percorso not in file:
+                file.append(percorso)
+    return file
+
+
+async def chiudi_preparazione(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    esito: EsitoPreparazione = EsitoPreparazione.SCARTATA,
+) -> list[str] | None:
+    """La testata da confermare passa all'`esito` (di default `scartata`); restituisce i file
+    da eliminare, o `None` se la preparazione non è dell'utente o non è più da confermare."""
+    async with session_factory() as session, session.begin():
+        riga = (
+            await session.execute(
+                select(Job.payload, Job.risultato)
+                .where(
+                    Job.id == job_id,
+                    Job.user_id == user_id,
+                    Job.tipo == TIPO_PREPARAZIONE,
+                    Job.stato == StatoJob.DONE.value,
+                    Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value,
+                )
+                .with_for_update()
+            )
+        ).one_or_none()
+        if riga is None:
+            return None
+        await session.execute(
+            update(Job)
+            .where(Job.id == job_id)
+            .values(
+                risultato=Job.risultato.op("||")(func.jsonb_build_object(CHIAVE_ESITO, esito.value))
+            )
+        )
+    return file_della_preparazione(riga.payload, riga.risultato)
+
+
+async def riprova_pagine_fallite(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+) -> int:
+    """Rimette in coda solo i `Job` di pagina `failed` del volantino dell'utente, con i tentativi
+    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`."""
+    async with session_factory() as session, session.begin():
+        righe = await session.execute(
+            update(Job)
+            .where(
+                Job.user_id == user_id,
+                Job.stato == StatoJob.FAILED.value,
+                del_volantino(flyer_id),
+            )
+            .values(stato=StatoJob.PENDING.value, tentativi=0, errore=None, lease_scade_il=None)
+            .returning(Job.id)
+        )
+        return len(righe.all())
+
+
+async def elimina_volantino(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+) -> list[str] | None:
+    """Cancella il `Flyer` dell'utente con le sue `Offer` (a cascata) e i `Job` del volantino
+    ancora aperti; restituisce i file delle pagine da togliere dal bucket, o `None` se il
+    volantino non è suo. I `Job` chiusi restano (costi e conteggi); i loro file, se rimasti,
+    sono nell'elenco. Dopo, lo stesso file si può ricaricare."""
+    async with session_factory() as session, session.begin():
+        esiste = await session.scalar(
+            select(Flyer.id).where(Flyer.id == flyer_id, Flyer.user_id == user_id).with_for_update()
+        )
+        if esiste is None:
+            return None
+        percorsi = (
+            await session.scalars(
+                select(Job.payload["percorso"].astext).where(
+                    Job.user_id == user_id, del_volantino(flyer_id)
+                )
+            )
+        ).all()
+        await session.execute(
+            delete(Job).where(
+                Job.user_id == user_id,
+                Job.stato.in_(IN_CORSO),
+                del_volantino(flyer_id) | del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO),
+            )
+        )
+        await session.execute(delete(Flyer).where(Flyer.id == flyer_id, Flyer.user_id == user_id))
+    return [p for p in percorsi if p]
+
+
+# --- `/offerte` e «non è questo» (ticket 10) -------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class OffertaLetta:
+    """Un'offerta valida per `/offerte`, con la catena del `Flyer` e il nome del gruppo."""
+
+    id: uuid.UUID
+    catena: str
+    testo_grezzo: str
+    marca: str | None
+    prezzo_confezione: Decimal | None
+    prezzo_unitario: Decimal | None
+    unita: str | None
+    condizione: str
+    quantita_minima: int | None
+    limite_pezzi: int | None
+    validita_da: date | None
+    validita_a: date | None
+    group_id: uuid.UUID | None
+    nome_gruppo: str | None
+    confidenza: Decimal | None
+
+
+async def offerte_valide(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, oggi: date
+) -> list[OffertaLetta]:
+    """Le offerte dell'utente valide `oggi` (`validita_da` ≤ oggi ≤ `validita_a`), con o senza
+    gruppo; l'ordine lo decide la pagina."""
+    async with session_factory() as session:
+        righe = await session.execute(
+            select(
+                Offer.id,
+                Flyer.catena,
+                Offer.testo_grezzo,
+                Offer.marca,
+                Offer.prezzo_confezione,
+                Offer.prezzo_unitario,
+                Offer.unita,
+                Offer.condizione,
+                Offer.quantita_minima,
+                Offer.limite_pezzi,
+                Offer.validita_da,
+                Offer.validita_a,
+                Offer.group_id,
+                ProductGroup.nome.label("nome_gruppo"),
+                Offer.confidenza,
+            )
+            .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
+            .outerjoin(
+                ProductGroup,
+                (ProductGroup.user_id == Offer.user_id) & (ProductGroup.id == Offer.group_id),
+            )
+            .where(
+                Offer.user_id == user_id,
+                Offer.validita_da <= oggi,
+                Offer.validita_a >= oggi,
+            )
+        )
+        return [OffertaLetta(**r._mapping) for r in righe]
+
+
+async def stacca_offerta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, offer_id: uuid.UUID
+) -> bool:
+    """«Non è questo»: l'offerta dell'utente perde gruppo e prodotto, ricorda il gruppo tolto
+    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `False` se non è sua o
+    non ha un gruppo. Le offerte non toccano il magazzino: nessun ricalcolo."""
+    async with session_factory() as session, session.begin():
+        riga = await session.execute(
+            update(Offer)
+            .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+            .values(
+                gruppo_rifiutato_id=Offer.group_id,
+                group_id=None,
+                product_id=None,
+                confidenza=None,
+                stato=StatoProvenienza.RIFIUTATO.value,
+            )
+            .returning(Offer.id)
+        )
+        return riga.scalar_one_or_none() is not None
