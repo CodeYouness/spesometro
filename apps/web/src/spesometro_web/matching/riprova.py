@@ -7,7 +7,9 @@ revisione li conta `spesometro_db.revisione.conta_elementi_in_revisione`.
 «Riprova» (spec del matching, «Quando gira»): un `Job` `failed` non torna in coda; la riprova
 accoda un `Job` `matching_scontrino` nuovo per il `Receipt`, mai un secondo se uno è già
 `pending` o `running`. Rieseguire è sicuro: il matching lavora solo sulle righe ancora da
-abbinare. Ogni query filtra per l'utente della sessione.
+abbinare. Ogni query filtra per l'utente della sessione. `matching_in_corso` e
+`accoda_matching` sono lo stesso meccanismo per chi accoda il matching di uno scontrino dentro
+una sua transazione («È un prodotto», `revisione.messe_da_parte`).
 
 Logica pura, testata in CI: i testi dei contatori, `offri_riprova`, `esito_riprova`.
 """
@@ -24,6 +26,7 @@ from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from spesometro_db.revisione import conta_elementi_in_revisione
 from sqlalchemy import ColumnElement, Text, and_, cast, exists, func, literal, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_web.matching.esecuzione import CHIAVE_RECEIPT_ID, TIPO_MATCHING, payload_matching
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -175,6 +178,27 @@ async def stato_matching_home(
     )
 
 
+async def matching_in_corso(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> bool:
+    """C'è un `Job` di matching `pending` o `running` dell'utente per il `Receipt`. Chi chiama
+    tiene il `Receipt` bloccato (`FOR UPDATE`) fino al commit: due azioni concorrenti sullo
+    stesso scontrino non vedono entrambe «nessun matching» e non accodano due `Job`."""
+    return bool(
+        await session.scalar(select(_matching_in_corso(user_id, literal(str(receipt_id), Text))))
+    )
+
+
+async def accoda_matching(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> uuid.UUID:
+    """Un `Job` di matching per il `Receipt`, nella transazione di chi chiama: esiste solo se
+    quella va a buon fine."""
+    return await accoda_in_sessione(
+        session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+    )
+
+
 def lettura_matching_home(session_factory: FabbricaSessioni) -> LetturaMatchingHome:
     """La lettura vera dei contatori della home, legata alla session factory dell'app."""
 
@@ -198,10 +222,8 @@ async def riprova_matching(
                 .with_for_update()
             )
         ) is not None
-        in_corso = trovato and bool(
-            await session.scalar(
-                select(_matching_in_corso(user_id, literal(str(receipt_id), Text)))
-            )
+        in_corso = trovato and await matching_in_corso(
+            session, user_id=user_id, receipt_id=receipt_id
         )
         righe = (
             await session.scalar(
@@ -216,9 +238,7 @@ async def riprova_matching(
             trovato=trovato, matching_in_corso=in_corso, righe_da_abbinare=righe or 0
         )
         if esito is EsitoRiprova.ACCODATO:
-            await accoda_in_sessione(
-                session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
-            )
+            await accoda_matching(session, user_id=user_id, receipt_id=receipt_id)
     return esito
 
 
