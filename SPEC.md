@@ -68,7 +68,7 @@ Prezzi normalizzati a €/kg, €/L, €/pezzo. Per i prodotti a peso variabile 
 | Livello | Condizione | Stima | `livello_confidenza` | UI |
 |---|---|---|---|---|
 | 0 | 0–1 acquisti del gruppo | stato da durata tipica della categoria | bassa | "stima provvisoria" |
-| 1 | 2–3 acquisti | tasso di consumo = quantità acquistata / intervallo medio di riacquisto → stato + quantità residua stimata | media | quantità mostrata con "≈" |
+| 1 | 2–3 acquisti, con almeno 7 giorni tra il primo e l'ultimo (ADR 0022) | tasso di consumo = quantità acquistata / intervallo medio di riacquisto → stato + quantità residua stimata | media | quantità mostrata con "≈" |
 | 2 | ≥ 4 acquisti **o** ≥ 2 feedback | media mobile esponenziale del tasso di consumo | alta | quantità mostrata |
 
 Al livello 0 solo i gruppi `durata_stimata` hanno una durata tipica: un gruppo `non_deperibile` è «in casa, consumo non ancora stimabile» e resta fuori dalla lista fino al livello 1; un gruppo `scadenza_reale` senza data inserita vale 3 giorni dall'acquisto (ADR 0022). Un acquisto è uno scontrino (o più scontrini dello stesso giorno) con almeno una riga del gruppo.

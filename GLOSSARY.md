@@ -117,7 +117,7 @@ Grado di affidabilità della stima di un `InventoryItem` (0, 1, 2), che sale da 
 Da 0 a 1 acquisti del gruppo: stato dedotto dalla durata tipica della categoria, `livello_confidenza` bassa, mostrato come "stima provvisoria".
 
 **Livello 1**:
-Da 2 a 3 acquisti: `tasso_consumo` = quantità acquistata / intervallo medio di riacquisto, `livello_confidenza` media, quantità mostrata con "≈".
+Da 2 a 3 acquisti, con almeno 7 giorni tra il primo e l'ultimo: `tasso_consumo` = quantità acquistata / intervallo medio di riacquisto, `livello_confidenza` media, quantità mostrata con "≈".
 
 **Livello 2**:
 Almeno 4 acquisti o almeno 2 feedback dalla lista: `tasso_consumo` come media mobile esponenziale, `livello_confidenza` alta, quantità mostrata.
