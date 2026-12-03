@@ -1,4 +1,6 @@
 import pytest
+from spesometro_core.provider.anthropic_provider import ProviderAnthropic
+from spesometro_core.provider.mistral_provider import ProviderMistral
 from spesometro_web.config import Impostazioni
 
 COMPLETE = {
@@ -6,6 +8,9 @@ COMPLETE = {
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_x",
     "DATABASE_URL": "postgresql://u:p@h:5432/db",
     "NICEGUI_STORAGE_SECRET": "s",
+    "SUPABASE_SECRET_KEY": "sb_secret_x",
+    # `VISION_PROVIDER` assente: vale `anthropic`, e la sua chiave è obbligatoria.
+    "ANTHROPIC_API_KEY": "chiave-finta",
 }
 
 
@@ -16,6 +21,8 @@ def test_legge_le_variabili() -> None:
     assert impostazioni.supabase_chiave_pubblicabile == "sb_publishable_x"
     assert impostazioni.database_url == "postgresql://u:p@h:5432/db"
     assert impostazioni.storage_secret == "s"
+    assert impostazioni.supabase_chiave_segreta == "sb_secret_x"
+    assert isinstance(impostazioni.provider, ProviderAnthropic)
 
 
 @pytest.mark.parametrize("mancante", list(COMPLETE))
@@ -27,3 +34,48 @@ def test_variabile_mancante_o_vuota_ferma_l_avvio_nominandola(mancante: str, vuo
 
     with pytest.raises(RuntimeError, match=mancante):
         Impostazioni.da_ambiente(ambiente)
+
+
+def test_il_provider_scelto_con_vision_provider_vuole_la_sua_chiave() -> None:
+    ambiente = {**COMPLETE, "VISION_PROVIDER": "mistral"}
+
+    with pytest.raises(RuntimeError, match="MISTRAL_API_KEY"):
+        Impostazioni.da_ambiente(ambiente)
+
+    impostazioni = Impostazioni.da_ambiente({**ambiente, "MISTRAL_API_KEY": "chiave-finta"})
+    assert isinstance(impostazioni.provider, ProviderMistral)
+
+
+def test_un_provider_sconosciuto_ferma_l_avvio_nominando_la_variabile() -> None:
+    with pytest.raises(RuntimeError, match="VISION_PROVIDER"):
+        Impostazioni.da_ambiente({**COMPLETE, "VISION_PROVIDER": "gpt"})
+
+
+def test_caricamento_scontrini_assente_vale_acceso() -> None:
+    assert Impostazioni.da_ambiente(COMPLETE).caricamento_acceso is True
+
+
+def test_caricamento_scontrini_vuota_vale_acceso_come_assente() -> None:
+    # Come per le altre variabili, vuota equivale a mancante.
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": ""})
+
+    assert impostazioni.caricamento_acceso is True
+
+
+@pytest.mark.parametrize(("valore", "acceso"), [("acceso", True), ("spento", False)])
+def test_caricamento_scontrini_accetta_acceso_e_spento(valore: str, acceso: bool) -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": valore})
+
+    assert impostazioni.caricamento_acceso is acceso
+
+
+@pytest.mark.parametrize("valore", ["off", "Spento", "ACCESO", " acceso", "true", "0"])
+def test_un_altro_valore_di_caricamento_scontrini_ferma_l_avvio_nominandola(valore: str) -> None:
+    with pytest.raises(RuntimeError, match="CARICAMENTO_SCONTRINI"):
+        Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_SCONTRINI": valore})
+
+
+def test_nessuna_chiave_nel_repr() -> None:
+    testo = repr(Impostazioni.da_ambiente(COMPLETE))
+
+    assert "chiave-finta" not in testo

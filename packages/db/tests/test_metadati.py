@@ -266,6 +266,25 @@ def test_lease_del_job_con_fuso_e_quantita_del_magazzino_numeric() -> None:
     assert InventoryItem.__table__.c.tasso_consumo.nullable
 
 
+def test_job_porta_risultato_ed_errore_e_sa_quando_e_stato_creato() -> None:
+    """La bozza dello scontrino vive nel Job (ADR 0020)."""
+    colonne = Job.__table__.c
+    assert type(colonne.risultato.type).__name__ == "JSONB"
+    assert colonne.risultato.nullable
+    assert type(colonne.errore.type).__name__ == "Text"
+    assert colonne.errore.nullable
+    assert colonne.creato_il.type.timezone is True
+    assert not colonne.creato_il.nullable
+    assert colonne.creato_il.server_default is not None
+
+
+def test_scontrino_porta_i_suoi_sconti_di_scontrino() -> None:
+    colonna = Receipt.__table__.c.sconti_scontrino
+    assert type(colonna.type).__name__ == "JSONB"
+    assert not colonna.nullable
+    assert colonna.server_default is not None
+
+
 def test_check_di_scrittura_su_quantita_e_dimensione() -> None:
     nomi = {c.name for c in ReceiptLine.__table__.constraints}
     assert "ck_receipt_line_quantita_positiva" in nomi

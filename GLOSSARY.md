@@ -68,7 +68,7 @@ _Avoid_: promozione, volantino
 Vincolo a cui vale il prezzo di una `Offer`: `nessuna`, `carta_fedelta` (anche i prezzi per soci) o `multi_acquisto` (con `quantità_minima`).
 
 **`Receipt`**:
-Scontrino d'acquisto di una catena, con data e ora, totale, `impronta` per la deduplica ed `estrazione_grezza`.
+Scontrino d'acquisto di una catena, confermato dall'utente, con data e ora, totale, sconti di scontrino, `impronta` per la deduplica ed `estrazione_grezza`.
 _Avoid_: ricevuta
 
 **`ReceiptLine`**:
@@ -193,5 +193,23 @@ _Avoid_: coupon come riga
 Unità di lavoro accodata ed eseguita in background, descritta da tipo, payload, stato, tentativi e lease.
 
 **`stato` (di `Job`)**:
-`pending` (in coda, nessun worker) | `running` (preso da un worker, lease attivo) | `done` (completato) | `failed` (tentativi esauriti). Insieme minimo per la coda con lease.
+`pending` (in coda, nessun worker) | `running` (preso da un worker, lease attivo) | `done` (lavoro eseguito: per un'estrazione non vuol dire «scontrino salvato», lo dice l'esito della bozza) | `failed` (tentativi esauriti o errore senza rimedio). Insieme minimo per la coda con lease.
 _Avoid_: confusione con lo `stato` della provenienza (`auto` | `rivisto` | `rifiutato`)
+
+**Bozza**:
+Scontrino estratto che aspetta la conferma dell'utente; vive nel `Job` di estrazione, non nel database degli scontrini, e ha un esito: `da_confermare` | `confermata` | `scartata` | `duplicata` | `scaduta`. Il `Receipt` nasce solo alla conferma (ADR 0020).
+_Avoid_: scontrino provvisorio, `Receipt` non confermato
+
+### Matching
+
+**Non prodotto**:
+Riga di scontrino che non è un articolo del catalogo (sacchetto, cauzione, vuoto a rendere); riconosciuta per regola, non viene abbinata e non passa dalla coda di revisione.
+_Avoid_: riga scartata, riga ignorata
+
+**Riga da abbinare**:
+`ReceiptLine` senza `Product` che non è un «non prodotto»: il matching non l'ha ancora risolta, oppure il suo abbinamento è stato rifiutato.
+_Avoid_: riga non mappata (è delle offerte), riga orfana
+
+**Coda di revisione**:
+Elenco di ciò che il matching ha deciso da solo (`stato` `auto`): abbinamenti, gruppo, formato e attributi dei prodotti. Non blocca magazzino e lista; l'utente conferma, corregge o rifiuta (ADR 0021).
+_Avoid_: coda (da sola è quella dei `Job`), approvazione (è quella della lista nel grafo)

@@ -282,6 +282,10 @@ class Receipt(Base):
     totale: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     impronta: Mapped[str | None] = mapped_column(Text)
     estrazione_grezza: Mapped[dict | None] = mapped_column(JSONB)
+    # Lista di oggetti `descrizione` e `importo` (ADR 0020): nessuna regola li interroga.
+    sconti_scontrino: Mapped[list[dict]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'[]'::jsonb")
+    )
 
 
 class ReceiptLine(Provenienza, Base):
@@ -353,3 +357,10 @@ class Job(Base):
     )
     tentativi: Mapped[int] = mapped_column(nullable=False, server_default=text("0"))
     lease_scade_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Per un Job di estrazione: la bozza dello scontrino e il suo esito (ADR 0020).
+    risultato: Mapped[dict | None] = mapped_column(JSONB)
+    errore: Mapped[str | None] = mapped_column(Text)
+    # Ordina la coda (il più vecchio per primo) e fa partire la scadenza delle bozze.
+    creato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

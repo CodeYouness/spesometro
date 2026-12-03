@@ -13,3 +13,10 @@ def test_pool_size_massimo_cinque() -> None:
     assert engine.pool.size() == 5
     with pytest.raises(ValueError):
         create_engine("postgresql://u:p@host:5432/db", pool_size=6)
+
+
+def test_i_parametri_delle_query_non_finiscono_nei_messaggi_di_errore() -> None:
+    # Un'eccezione di SQLAlchemy porterebbe righe, prezzi e date dello scontrino nei log.
+    engine = create_engine("postgresql://u:p@host:5432/db")
+
+    assert engine.sync_engine.hide_parameters is True

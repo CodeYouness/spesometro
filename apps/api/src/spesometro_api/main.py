@@ -1,28 +1,47 @@
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from functools import partial
 
 from fastapi import FastAPI
 from spesometro_db import create_engine, create_session_factory, utente_ammesso
-from spesometro_web import mount_ui
+from spesometro_web import crea_worker, mount_ui
 from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
 from spesometro_web.orologio import orologio_utc
+from spesometro_web.storage import ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 
-# Senza una variabile obbligatoria l'app non parte e l'errore la nomina.
+# Senza una variabile obbligatoria (compresa la chiave del provider scelto con
+# `VISION_PROVIDER`) l'app non parte e l'errore la nomina.
 impostazioni = Impostazioni.da_ambiente()
 
 # Un solo engine condiviso (pool entro il limite di `spesometro_db`).
 _engine = create_engine(impostazioni.database_url, pool_size=3)
 _session_factory = create_session_factory(_engine)
+_storage = ClienteSupabaseStorage(impostazioni.supabase_url, impostazioni.supabase_chiave_segreta)
 
 
 @asynccontextmanager
-async def _ciclo_di_vita(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    await _engine.dispose()
+async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
+    # Il worker: un solo task asyncio accanto all'engine (SPEC §7, ADR 0009).
+    worker = crea_worker(
+        session_factory=_session_factory,
+        storage=_storage,
+        provider=impostazioni.provider,
+        orologio=orologio_utc,
+    )
+    app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
+    try:
+        yield
+    finally:
+        # Prima si ferma il worker (cancellato e atteso), poi si chiude l'engine.
+        app.state.worker.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await app.state.worker
+        await _engine.dispose()
 
 
 app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita)
@@ -46,5 +65,9 @@ mount_ui(
         orologio=orologio_utc,
         limite=LimiteTentativi(),  # una sola istanza: stato del processo
     ),
+    session_factory=_session_factory,
+    storage=_storage,
     orologio=orologio_utc,
+    # Kill switch dell'upload: solo la pagina di caricamento; il worker non lo riceve.
+    caricamento_acceso=impostazioni.caricamento_acceso,
 )
