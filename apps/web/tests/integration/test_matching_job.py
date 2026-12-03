@@ -251,6 +251,19 @@ async def test_un_errore_di_rete_rimette_il_job_in_coda_senza_scrivere_nel_catal
     assert await _conteggi(fabbrica) == (0, 0, 0)
 
 
+async def test_un_errore_deterministico_fa_fallire_il_job_subito_col_solo_tipo(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    await _confermato(fabbrica, storage)
+    provider_testo = ProviderFinto([ValueError("LATTE PS UHT 1L: risposta inattesa")])
+
+    await _worker(fabbrica, storage, provider_testo).passo()
+
+    (job,) = await _jobs_di_matching(fabbrica)
+    assert (job["stato"], job["tentativi"], job["errore"]) == ("failed", 1, "ValueError")
+    assert await _conteggi(fabbrica) == (0, 0, 0)
+
+
 async def test_rieseguire_il_matching_dello_stesso_receipt_non_crea_nulla_ne_chiama_il_modello(
     fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:

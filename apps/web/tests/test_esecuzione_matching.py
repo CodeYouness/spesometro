@@ -1,13 +1,20 @@
-"""Logica pura del `Job` di matching, senza database: payload e `risultato` (ticket 08)."""
+"""Logica pura del `Job` di matching, senza database: payload e `risultato` (ticket 08); quali
+errori rimettono il `Job` in coda (revisione della feature)."""
 
 import uuid
 from decimal import Decimal
 
+import anthropic
+import httpx2
+import mistralai.client.errors as mistral_errors
+import pytest
+import sqlalchemy.exc as sqlalchemy_exc
 from spesometro_core.decisione_matching import Passo
 from spesometro_core.matching_modello import VERSIONE_PROMPT_MATCHING, MotivoRigaNonValida
 from spesometro_db.matching import EsitoMatching, EsitoRigaMatching
 from spesometro_web.matching.esecuzione import (
     TIPO_MATCHING,
+    errore_passeggero,
     payload_matching,
     receipt_id_del_payload,
     risultato_matching,
@@ -105,3 +112,52 @@ def test_senza_righe_da_abbinare_tutto_a_zero() -> None:
     assert risultato["righe_non_valide"] == 0
     assert risultato["motivi_non_valide"] == {}
     assert risultato["costo_usd"] == "0"
+
+
+# Errori passeggeri e deterministici (revisione della feature): solo i primi si ritentano.
+
+RICHIESTA = httpx2.Request("POST", "https://api.example.invalid/v1/chat")
+
+
+def _risposta_http(stato: int) -> httpx2.Response:
+    return httpx2.Response(stato, request=RICHIESTA)
+
+
+def _passeggeri() -> list[Exception]:
+    return [
+        ConnectionError("rete giù"),
+        TimeoutError(),
+        httpx2.ConnectTimeout("timeout", request=RICHIESTA),
+        anthropic.APIConnectionError(request=RICHIESTA),
+        anthropic.APITimeoutError(request=RICHIESTA),
+        anthropic.RateLimitError("429", response=_risposta_http(429), body=None),
+        anthropic.InternalServerError("500", response=_risposta_http(500), body=None),
+        anthropic.APIStatusError("529", response=_risposta_http(529), body=None),
+        mistral_errors.SDKError("429", _risposta_http(429)),
+        mistral_errors.SDKError("503", _risposta_http(503)),
+        mistral_errors.NoResponseError(),
+        sqlalchemy_exc.OperationalError("SELECT 1", None, ConnectionError()),
+        sqlalchemy_exc.InterfaceError("SELECT 1", None, ConnectionError()),
+    ]
+
+
+def _deterministici() -> list[Exception]:
+    return [
+        anthropic.BadRequestError("400", response=_risposta_http(400), body=None),
+        anthropic.AuthenticationError("401", response=_risposta_http(401), body=None),
+        mistral_errors.SDKError("422", _risposta_http(422)),
+        sqlalchemy_exc.IntegrityError("INSERT", None, ValueError()),
+        ValueError("passo senza abbinamento"),
+        NotImplementedError(),
+        KeyError("riga"),
+    ]
+
+
+@pytest.mark.parametrize("errore", _passeggeri(), ids=lambda e: type(e).__name__)
+def test_rete_timeout_429_e_5xx_sono_passeggeri(errore: Exception) -> None:
+    assert errore_passeggero(errore) is True
+
+
+@pytest.mark.parametrize("errore", _deterministici(), ids=lambda e: type(e).__name__)
+def test_gli_altri_errori_non_si_ritentano(errore: Exception) -> None:
+    assert errore_passeggero(errore) is False

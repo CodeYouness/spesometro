@@ -6,10 +6,16 @@ L'orchestrazione sta in `spesometro_db.matching.abbina_scontrino` (l'eval la rig
 NiceGUI); qui solo la politica degli errori e il `risultato`.
 
 Politica degli errori (spec del matching, «Chiamata al modello»): una riga o un blocco non validi
-non sono errori del `Job`, che finisce `done` con i conteggi; ogni eccezione (rete, 429 dopo il
-backoff dell'SDK, database) rimette il `Job` in coda finché restano tentativi: rieseguirlo è
-sicuro, lavora solo sulle righe ancora da abbinare. Un payload senza `Receipt` o un `Receipt`
-che non è dell'utente del `Job` → `failed` subito, nulla scritto nel catalogo.
+non sono errori del `Job`, che finisce `done` con i conteggi. Un errore passeggero
+(`errore_passeggero`: rete, timeout, 429 dopo il backoff dell'SDK, 5xx, connessione al database)
+rimette il `Job` in coda finché restano tentativi: rieseguirlo è sicuro, lavora solo sulle righe
+ancora da abbinare. Ogni altro errore (4xx del servizio diverso da 429, vincolo violato in
+scrittura, errore del codice) si ripeterebbe uguale pagando ogni volta la chiamata: `failed`
+subito, con il solo tipo dell'errore. Un payload senza `Receipt` o un `Receipt` che non è
+dell'utente del `Job` → `failed` subito, nulla scritto nel catalogo.
+
+La politica è l'opposto di quella dell'estrazione (`salvataggio.esecuzione.fallimento_di`, dove
+solo gli errori tipizzati falliscono subito e il resto si ritenta): per questo non la riusa.
 
 Forma del `risultato`, un oggetto JSON:
 
@@ -27,6 +33,10 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import Any
 
+import anthropic
+import httpx2
+import mistralai.client.errors as mistral_errors
+import sqlalchemy.exc as sqlalchemy_exc
 from spesometro_core.decisione_matching import Passo
 from spesometro_core.provider.base import Provider
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
@@ -59,6 +69,32 @@ def receipt_id_del_payload(payload: Mapping[str, Any] | None) -> uuid.UUID | Non
         return uuid.UUID(valore)
     except ValueError:
         return None
+
+
+# Errori senza risposta del servizio o della connessione: rete, timeout.
+_PASSEGGERI = (
+    ConnectionError,
+    TimeoutError,
+    httpx2.TransportError,
+    anthropic.APIConnectionError,  # anche `APITimeoutError`
+    mistral_errors.NoResponseError,
+    sqlalchemy_exc.OperationalError,
+    sqlalchemy_exc.InterfaceError,
+    sqlalchemy_exc.TimeoutError,  # attesa di una connessione del pool
+)
+
+
+def errore_passeggero(errore: Exception) -> bool:
+    """Vero per un errore che può non ripetersi (funzione pura): rete, timeout, connessione al
+    database, e le risposte HTTP 429 (limite di frequenza, dopo il backoff dell'SDK) e 5xx dei
+    servizi (`status_code` degli errori di Anthropic e Mistral). Falso per tutto il resto: 4xx
+    diversi da 429, vincoli violati, errori del codice."""
+    if isinstance(errore, _PASSEGGERI):
+        return True
+    if isinstance(errore, sqlalchemy_exc.DBAPIError) and errore.connection_invalidated:
+        return True
+    stato = getattr(errore, "status_code", None)
+    return isinstance(stato, int) and (stato == 429 or stato >= 500)
 
 
 def risultato_matching(esito: EsitoMatching) -> dict[str, Any]:
@@ -100,7 +136,11 @@ async def esegui_matching(
     except asyncio.CancelledError:
         raise
     except Exception as errore:
+        # Nel `Job` e nei log solo il tipo: il messaggio potrebbe portare righe dello scontrino.
         tipo = type(errore).__name__
+        if not errore_passeggero(errore):
+            await _fallisci(session_factory, job, tipo)
+            return
         stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
         if stato is None:
             log.warning(ESECUZIONE_TARDIVA, job.id)
