@@ -8,7 +8,7 @@ query e nessun orologio: le righe le legge il pacchetto del database.
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
-from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from spesometro_core.categorie import CATEGORIE, Categoria
@@ -32,9 +32,24 @@ GIORNI_DI_ATTESA_DOPO_L_ACQUISTO = 3
 # `soglie_dati` (SPEC §2.3, decisione del 3/12): sotto questo numero di acquisti del gruppo la
 # stima del consumo è «stima provvisoria» (livello 0, e livello 1 con 2 acquisti).
 ACQUISTI_PER_STIMA_DEL_CONSUMO = 3
+# Errore di rappresentazione del tasso: è una divisione spesso periodica (1/3, 1/7 L al giorno)
+# e `inventory_item` lo salva a 4 decimali, cioè con un errore fino a 0,00005 al giorno. Prima
+# di ogni arrotondamento per eccesso (giorno di fine, ingresso in lista, pezzi) la quantità si
+# porta al centesimo: per meno di 100 giorni l'errore resta sotto il mezzo centesimo e sparisce.
+# Così 1 − 3 × 0,3333 = 0,0001 L è finito, e 14 × 0,1429 = 2,0006 pezzi sono 2, non 3.
+TOLLERANZA_DEL_TASSO = Decimal("0.01")
 # Quantità mostrate (decisione 5 del 3/12): kg e L a un decimale, `pezzo` all'intero.
 _UN_DECIMALE = Decimal("0.1")
 _UN_PEZZO = Decimal(1)
+# kg e L passano prima per la scala di `quantita_ultimo_acquisto` (0,001): toglie il resto della
+# divisione (0,2499…9 è 0,25, quindi 0,3) senza spostare il decimale come farebbe il centesimo
+# (0,846 portato a 0,85 diventerebbe 0,9).
+_SCALA_DELLA_QUANTITA = Decimal("0.001")
+
+
+def _senza_errore(quantita: Decimal) -> Decimal:
+    """`quantita` al centesimo (`TOLLERANZA_DEL_TASSO`), metà per eccesso."""
+    return quantita.quantize(TOLLERANZA_DEL_TASSO, ROUND_HALF_UP)
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,24 +192,35 @@ def _giorni_dall_acquisto(stima: Stima, oggi: date) -> int:
     return max(0, (oggi - stima.data_ultimo_acquisto).days)
 
 
+def _giorni_alla_fine(quantita: Decimal, tasso: Decimal) -> int:
+    """Il primo giorno dall'acquisto in cui quantità − tasso × giorni, al centesimo
+    (`_senza_errore`), è ≤ 0. Si parte da un giorno che non lo supera (⌊(quantità − mezzo
+    centesimo) / tasso⌋) e si sale: al più due passi, e lo stesso confronto di `scorta`."""
+    meta = TOLLERANZA_DEL_TASSO / 2
+    giorni = max(0, int(((quantita - meta) / tasso).to_integral_value(ROUND_FLOOR)))
+    while _senza_errore(quantita - tasso * giorni) > 0:
+        giorni += 1
+    return giorni
+
+
 def scorta(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Scorta:
     """Stato, residuo e data di fine di un gruppo il giorno `oggi` (passato da chi chiama).
 
-    Livello 1, qualunque `tipo_durata`: residuo = max(0, ultimo acquisto − tasso × giorni
-    passati); finito dal primo giorno con residuo 0, cioè ultimo acquisto + ⌈quantità / tasso⌉.
+    Livello 1, qualunque `tipo_durata`: residuo = ultimo acquisto − tasso × giorni passati;
+    finito dal primo giorno col residuo al centesimo ≤ 0 (`TOLLERANZA_DEL_TASSO`), e allora il
+    residuo è 0. Un residuo «in casa» è almeno mezzo centesimo: mai un 1E-28 da mostrare.
     Livello 0: «in casa» fino a ultimo acquisto + durata escluso, nessun residuo;
     `non_deperibile` è «consumo non ancora stimabile» per sempre.
     """
     if stima.tasso_consumo is not None:
         tasso = stima.tasso_consumo
-        giorni_alla_fine = (stima.quantita_ultimo_acquisto / tasso).to_integral_value(ROUND_CEILING)
-        fine = stima.data_ultimo_acquisto + timedelta(days=int(giorni_alla_fine))
+        giorni_alla_fine = _giorni_alla_fine(stima.quantita_ultimo_acquisto, tasso)
+        fine = stima.data_ultimo_acquisto + timedelta(days=giorni_alla_fine)
         if oggi >= fine:
-            # Stato e residuo dalla stessa data: niente residui di 1E-28 dopo la fine.
+            # Stato e residuo dalla stessa data: dopo la fine il residuo è 0.
             return Scorta(StatoScorta.PROBABILMENTE_FINITO, Decimal(0), fine)
         giorni = _giorni_dall_acquisto(stima, oggi)
-        residuo = max(Decimal(0), stima.quantita_ultimo_acquisto - tasso * giorni)
-        return Scorta(StatoScorta.IN_CASA, residuo, fine)
+        return Scorta(StatoScorta.IN_CASA, stima.quantita_ultimo_acquisto - tasso * giorni, fine)
     durata = None if tipo_durata is TipoDurata.NON_DEPERIBILE else stima.durata_stimata_giorni
     if durata is None:
         return Scorta(StatoScorta.NON_STIMABILE, None, None)
@@ -206,7 +232,8 @@ def scorta(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Scorta:
 def da_comprare(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Decimal | None:
     """Quantità in lista in `unità_base`, non arrotondata; `None` se il gruppo non entra.
 
-    Livello 1, qualunque `tipo_durata`: entra se residuo − tasso × orizzonte ≤ 0; quantità =
+    Livello 1, qualunque `tipo_durata`: entra se residuo − tasso × orizzonte, al centesimo
+    (`TOLLERANZA_DEL_TASSO`), è ≤ 0; quantità =
     tasso × fabbisogno − residuo. Livello 0 `durata_stimata`: entra se ultimo acquisto + durata
     ≤ oggi + orizzonte; quantità = ultimo acquisto × fabbisogno / durata. `scadenza_reale`:
     stessa condizione, quantità = ultimo acquisto (14/3 di carne fresca non ha senso).
@@ -221,7 +248,7 @@ def da_comprare(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Decimal
         return None
     if stima.tasso_consumo is not None and adesso.residuo is not None:
         tasso, residuo = stima.tasso_consumo, adesso.residuo
-        if residuo - tasso * ORIZZONTE_LISTA_GIORNI > 0:
+        if _senza_errore(residuo - tasso * ORIZZONTE_LISTA_GIORNI) > 0:
             return None
         return tasso * FABBISOGNO_GIORNI - residuo
     durata = stima.durata_stimata_giorni
@@ -237,15 +264,21 @@ def da_comprare(stima: Stima, tipo_durata: TipoDurata, *, oggi: date) -> Decimal
 def arrotonda_quantita(quantita: Decimal, unita_base: UnitaBase) -> Decimal:
     """Quantità da mostrare, in lista e nel magazzino (decisione 5 del 3/12).
 
-    kg e L al decimale più vicino, metà per eccesso; `pezzo` per eccesso all'intero. Una quantità
-    positiva non diventa mai 0 (minimo 0,1 o 1 pezzo): la quantità in lista è sempre positiva,
-    e un residuo «in casa» non si mostra come 0. Solo un residuo 0 resta 0: «probabilmente finito».
+    kg e L al decimale più vicino, metà per eccesso; `pezzo` per eccesso all'intero. Prima si
+    toglie l'errore di rappresentazione: i pezzi al centesimo (`TOLLERANZA_DEL_TASSO`: 2,0006
+    pezzi sono 2), kg e L alla scala della quantità salvata (0,001). Una quantità positiva non
+    diventa mai 0 (minimo 0,1 o 1 pezzo): la quantità in lista è sempre positiva, e un residuo
+    «in casa» non si mostra come 0. Solo un residuo 0 resta 0: «probabilmente finito».
     """
     if unita_base is UnitaBase.PEZZO:
-        return quantita.quantize(_UN_PEZZO, ROUND_CEILING)
-    arrotondata = quantita.quantize(_UN_DECIMALE, ROUND_HALF_UP)
+        minimo, arrotondata = _UN_PEZZO, _senza_errore(quantita).quantize(_UN_PEZZO, ROUND_CEILING)
+    else:
+        minimo = _UN_DECIMALE
+        arrotondata = quantita.quantize(_SCALA_DELLA_QUANTITA, ROUND_HALF_UP).quantize(
+            _UN_DECIMALE, ROUND_HALF_UP
+        )
     if quantita > 0 and arrotondata == 0:
-        return _UN_DECIMALE
+        return minimo
     return arrotondata
 
 
