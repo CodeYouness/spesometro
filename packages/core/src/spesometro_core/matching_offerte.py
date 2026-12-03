@@ -60,10 +60,11 @@ def unita_dell_offerta(
     return unita or confezione_unita
 
 
-def unita_compatibile(unita_offerta: UnitaBase | None, unita_base_gruppo: UnitaBase) -> bool:
-    """Un'offerta senza unità va con ogni gruppo; con l'unità, solo col gruppo della stessa
-    `unita_base` (nessuna conversione: pezzo e kg restano diversi)."""
-    return unita_offerta is None or unita_offerta == unita_base_gruppo
+def unita_diversa(unita_offerta: UnitaBase | None, unita_base_gruppo: UnitaBase) -> bool:
+    """L'offerta dice un'unità e non è la `unita_base` del gruppo. Non blocca l'abbinamento
+    (decisione del 3/12, ADR 0023: il gruppo è il bisogno, qualunque sia l'unità): si conta
+    soltanto, e il confronto dei prezzi userà solo unità confrontabili."""
+    return unita_offerta is not None and unita_offerta != unita_base_gruppo
 
 
 @dataclass(frozen=True)

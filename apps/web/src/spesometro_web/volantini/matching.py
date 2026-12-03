@@ -11,8 +11,9 @@ connessione al database di nuovo in coda; il resto `failed` subito col solo tipo
 sicuro: si lavora solo sulle offerte ancora senza gruppo.
 
 `risultato`: `offerte`, `offerte_per_passo` (`alias`, `trigrammi`, `modello`), `abbinate`,
-`non_mappate`, `unita_incompatibili`, `non_valide`, `modello`, `versione_prompt`
-(`matching-offerte-v1`), `costo_usd` (stringa decimale), `tempo_s`.
+`non_mappate`, `unita_incompatibili` (abbinate con un'unità diversa da quella del gruppo: solo
+un'informazione), `non_valide`, `modello`, `versione_prompt` (`matching-offerte-v1`),
+`costo_usd` (stringa decimale), `tempo_s`.
 """
 
 import asyncio
