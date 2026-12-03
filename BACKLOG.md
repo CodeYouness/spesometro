@@ -25,7 +25,7 @@ Primi tre ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta vertica
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | codice fatto (2/12), da unire; verifica sul deploy aperta | 02, 03, 08     |
+| 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | fatto (3/12): PR #8 unita, verificato sul deploy | 02, 03, 08     |
 | 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | codice fatto (3/12), ramo locale; eval reale e Railway aperti | 10             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
@@ -40,6 +40,7 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 ## Seguiti
 
 - **Schema JSON degli importi mandato al provider** (revisione del ticket 06, 2/12). `model_json_schema(mode="validation")` in `volantino.py` (e probabilmente lo stesso negli scontrini) genera `anyOf [number, string]` per gli importi `Decimal`: il provider vede due tipi e può rispondere con una stringa come «4,90 €/kg». Oggi lo compensa il prompt (`prezzo_unitario`: solo il numero, con il punto). Correggerlo cambia la richiesta: serve una nuova versione del prompt, nuove cassette e nuove corse dell'eval.
+- **Ogni deploy fa uscire tutti gli utenti** (verifica di S2-10 sul deploy, 3/12). `app.storage.user` di NiceGUI sta su file nel container, che Railway ricrea a ogni deploy: la scadenza a 30 giorni di S1-03 non regge a un deploy né a un cambio di variabile. Cura da decidere: volume Railway per la cartella di storage di NiceGUI, oppure sessione su Postgres.
 - **Doppio caricamento concorrente dello stesso file** (revisione di S2-10, 2/12). `cerca_doppione` e `carica_scontrino` non sono atomici: due schede o un doppio invio nello stesso istante creano due bozze e due originali. Con due utenti è raro e senza danni (la seconda conferma è bloccata dalla chiave naturale). Cura: `pg_advisory_xact_lock` su utente e impronta attorno a controllo e accodamento.
 - **Esecuzione tardiva con due processi** (revisione di S2-10, 2/12). `completa`/`fallisci` scrivono solo se il `Job` è `running`, ma non distinguono due esecuzioni entrambe `running` (lease scaduto durante un deploy sovrapposto): servirebbe confrontare anche `tentativi`. Con 1 replica e 1 worker non succede.
 - **Due worker sullo stesso testo** (revisione di S2-11, 3/12). Due `Job` di matching in parallelo sullo stesso testo grezzo creano due prodotti: `ON CONFLICT DO NOTHING` sull'alias fa vincere il primo e lascia il secondo prodotto senza alias. Con 1 worker non succede; il prodotto orfano resta fuori da revisione e candidati. Da chiudere se si passa a più worker.
