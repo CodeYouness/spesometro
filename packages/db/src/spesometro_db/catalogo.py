@@ -128,11 +128,14 @@ def valori_alias(
 
 @dataclass(frozen=True, slots=True)
 class RigaDaAbbinare:
-    """Una `ReceiptLine` da abbinare: `product_id` vuoto e `non_prodotto` falso (GLOSSARY)."""
+    """Una `ReceiptLine` da abbinare: `product_id` vuoto e `non_prodotto` falso (GLOSSARY).
+    `prodotto_forzato`: l'utente ha detto «è un prodotto», la regola del «non prodotto» non
+    vale."""
 
     id: uuid.UUID
     testo_grezzo: str
     quantita: Decimal
+    prodotto_forzato: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -159,7 +162,12 @@ async def scontrino_da_abbinare(
         return None
     righe = (
         await session.execute(
-            select(ReceiptLine.id, ReceiptLine.testo_grezzo, ReceiptLine.quantita).where(
+            select(
+                ReceiptLine.id,
+                ReceiptLine.testo_grezzo,
+                ReceiptLine.quantita,
+                ReceiptLine.prodotto_forzato,
+            ).where(
                 ReceiptLine.user_id == user_id,
                 ReceiptLine.receipt_id == receipt_id,
                 _da_abbinare(),
@@ -168,7 +176,7 @@ async def scontrino_da_abbinare(
     ).all()
     # Ordinate in Python: l'ordine non dipende dalla collation del database.
     ordinate = sorted(
-        (RigaDaAbbinare(r.id, r.testo_grezzo, r.quantita) for r in righe),
+        (RigaDaAbbinare(r.id, r.testo_grezzo, r.quantita, r.prodotto_forzato) for r in righe),
         key=lambda r: (r.testo_grezzo, str(r.id)),
     )
     return ScontrinoDaAbbinare(receipt_id, Catena(catena), tuple(ordinate))

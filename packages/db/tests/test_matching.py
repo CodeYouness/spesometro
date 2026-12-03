@@ -29,6 +29,7 @@ from spesometro_core.matching_modello import (
 from spesometro_core.normalizzazione import normalizza_riga
 from spesometro_db.catalogo import (
     AliasEsatto,
+    RigaDaAbbinare,
     candidati_da_trigrammi,
     categoria_del_gruppo,
     valori_alias,
@@ -38,6 +39,7 @@ from spesometro_db.catalogo import (
 from spesometro_db.matching import (
     candidati_per_il_modello,
     decisione_ancora_valida,
+    messi_da_parte,
     prodotto_della_riga,
 )
 
@@ -366,3 +368,33 @@ def test_un_alias_nato_intanto_verso_un_altro_prodotto_supera_la_decisione() -> 
     assert decisione_ancora_valida(nuovo, alias_ora=None, rifiutati=()) == nuovo
     non_valida = RigaNonValida(MotivoRigaNonValida.SCHEMA_VIOLATO)
     assert decisione_ancora_valida(non_valida, alias_ora=_alias(ALTRO), rifiutati=()) == non_valida
+
+
+# Righe messe da parte dalla regola del «non prodotto».
+
+
+def _riga(testo: str, *, forzata: bool = False) -> RigaDaAbbinare:
+    return RigaDaAbbinare(uuid.uuid4(), testo, Decimal(1), prodotto_forzato=forzata)
+
+
+def _da_parte(*righe: RigaDaAbbinare, con_alias: tuple[str, ...] = ()) -> frozenset[str]:
+    normalizzate = {r.id: normalizza_riga(r.testo_grezzo, Catena.LIDL, r.quantita) for r in righe}
+    return messi_da_parte(righe, normalizzate, con_alias=con_alias)
+
+
+def test_la_regola_mette_da_parte_i_non_prodotti_e_non_i_prodotti() -> None:
+    assert _da_parte(_riga("SACCHETTI GELO"), _riga("LATTE PS UHT 1L")) == {"SACCHETTI GELO"}
+
+
+def test_una_riga_forzata_non_si_mette_da_parte() -> None:
+    assert _da_parte(_riga("SACCHETTI GELO", forzata=True)) == frozenset()
+
+
+def test_basta_una_riga_forzata_perche_tutto_il_testo_sia_prodotto() -> None:
+    righe = (_riga("SACCHETTI GELO"), _riga("SACCHETTI GELO", forzata=True), _riga("SHOPPER"))
+    assert _da_parte(*righe) == {"SHOPPER"}
+
+
+def test_l_alias_esatto_vince_sulla_regola() -> None:
+    righe = (_riga("SACCHETTI GELO"), _riga("SHOPPER"))
+    assert _da_parte(*righe, con_alias=("SACCHETTI GELO",)) == {"SHOPPER"}
