@@ -70,7 +70,7 @@ async def test_immagini_confermate_diventano_flyer_con_un_job_per_pagina_e_offer
             risposta_pagina(offerta("Pane")),
         ],
     )
-    assert await esegui_tutto(w) == 2
+    assert await esegui_tutto(w) == 3  # due pagine e il matching a fine giro
 
     await user.should_see("Pagine estratte: 2 su 2", retries=ATTESA)
     await user.should_see("Offerte salvate: 3")

@@ -45,7 +45,7 @@ async def test_offerte_salvate_con_prezzo_unitario_derivato_validita_e_scartate(
             )
         ],
     )
-    assert await esegui_tutto(w) == 1
+    assert await esegui_tutto(w) == 2  # la pagina e il matching a fine giro
 
     offerte = {o["testo_grezzo"]: o for o in await righe(fabbrica, "SELECT * FROM offer")}
     assert set(offerte) == {"Olio", "Mele", "Pasta 2x"}
@@ -80,7 +80,7 @@ async def test_rieseguire_la_stessa_pagina_non_raddoppia_le_offerte(
         # Stessa risposta per le due pagine: l'ordine in cui il worker le prende non conta.
         [risposta_pagina(offerta("Latte"), offerta("Burro"))] * 2,
     )
-    assert await esegui_tutto(w) == 2
+    assert await esegui_tutto(w) == 3  # due pagine e il matching
 
     # Un secondo tentativo della pagina 1 (es. lease scaduta dopo la scrittura).
     [prima] = await righe(
@@ -96,7 +96,7 @@ async def test_rieseguire_la_stessa_pagina_non_raddoppia_le_offerte(
         )
     di_nuovo = [risposta_pagina(offerta("Latte"), offerta("Burro"))]
     w, _ = worker(fabbrica, storage_volantini, di_nuovo)
-    assert await esegui_tutto(w) == 1
+    assert await esegui_tutto(w) == 2  # la pagina e un nuovo matching
 
     offerte = await righe(
         fabbrica,

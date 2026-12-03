@@ -185,3 +185,24 @@ async def volantino_in_estrazione(
     esito = await conferma_testata(fabbrica, user_id=UID, job_id=job_id, testata=testata)
     assert isinstance(esito, Confermato)
     return esito.flyer_id
+
+
+async def crea_gruppo(fabbrica: Fabbrica, nome: str, unita_base: str = "L") -> uuid.UUID:
+    """Un `ProductGroup` dell'utente di test, come lo lascerebbe il matching di uno scontrino."""
+    from spesometro_db import crea_profilo
+    from spesometro_db.models import ProductGroup
+    from sqlalchemy import insert
+
+    await crea_profilo(fabbrica, UID)
+    async with fabbrica() as session, session.begin():
+        return await session.scalar(
+            insert(ProductGroup)
+            .values(
+                user_id=UID,
+                nome=nome,
+                categoria="altro",
+                unita_base=unita_base,
+                tipo_durata="durata_stimata",
+            )
+            .returning(ProductGroup.id)
+        )

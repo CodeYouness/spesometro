@@ -26,16 +26,16 @@ async def test_una_pagina_rifiutata_fallisce_tiene_il_file_e_si_riprova(
 ) -> None:
     flyer_id = await volantino_in_estrazione(fabbrica, storage_volantini, pagine=2)
     w, _ = worker(fabbrica, storage_volantini, [RIFIUTO, risposta_pagina(offerta("Latte"))])
-    assert await esegui_tutto(w) == 2
+    assert await esegui_tutto(w) == 3  # due pagine e il matching
 
     fatta, fallita = await righe(fabbrica, PAGINE)
     assert (fatta["stato"], fallita["stato"]) == ("done", "failed")
     assert fallita["errore"].startswith("Rifiuto")
     # La pagina fallita tiene il suo file per la riprova; quella estratta non più.
     assert set(storage_volantini.oggetti) == {fallita["payload"]["percorso"]}
-    # Il volantino è finito: un matching a fine giro.
+    # Il volantino è finito: un solo matching a fine giro, anche con una pagina fallita.
     matching = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino'")
-    assert [m["stato"] for m in matching] == ["pending"]
+    assert [m["stato"] for m in matching] == ["done"]
 
     await entra(user)
     await user.open(f"/volantini/{flyer_id}")
@@ -51,7 +51,9 @@ async def test_una_pagina_rifiutata_fallisce_tiene_il_file_e_si_riprova(
     assert ancora_fatta["stato"] == "done"
 
     w, _ = worker(fabbrica, storage_volantini, [risposta_pagina(offerta("Burro"))])
-    assert await esegui_tutto(w) == 1
+    assert await esegui_tutto(w) == 2  # la pagina e un nuovo matching a fine giro
+    matching = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino'")
+    assert [m["stato"] for m in matching] == ["done", "done"]
     await user.should_see("Offerte salvate: 2", retries=ATTESA)
     await user.should_see("Completato")
     assert storage_volantini.oggetti == {}

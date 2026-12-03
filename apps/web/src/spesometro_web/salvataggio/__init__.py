@@ -83,6 +83,7 @@ def crea_worker(
             session_factory=session_factory,
             storage=storage_volantini,
             provider=provider,
+            provider_testo=provider_testo,
             orologio=orologio,
         )
     return Worker(
