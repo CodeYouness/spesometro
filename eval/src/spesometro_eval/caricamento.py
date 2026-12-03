@@ -9,17 +9,25 @@ from pathlib import Path, PurePosixPath
 from pydantic import BaseModel, ValidationError
 
 from spesometro_eval.modelli import (
+    AnnotazioneMatching,
     AnnotazionePagina,
     AnnotazioneScontrino,
+    Coppia,
+    CoppieMatching,
     PredizionePagina,
     PredizioneScontrino,
     Testata,
+    TestataMatching,
 )
 
 NOME_TESTATA = "testata.json"
 NOME_MANIFEST = "manifest.json"
+NOME_COPPIE = "coppie.json"
 CARTELLA_SCONTRINI = "scontrini"
 CARTELLA_VOLANTINI = "volantini"
+CARTELLA_MATCHING = "matching"
+COPPIE_ATTESE = 50
+"""Coppie «stesso gruppo sì/no» del golden set del matching (ADR 0021)."""
 
 
 class ErroreGolden(Exception):
@@ -100,6 +108,163 @@ def carica_golden(golden: Path, data: Path) -> GoldenSet:
     ]
     avvisi += [avviso for f, a in pagine for avviso in _controlla_sha256(f, a, data)]
     return GoldenSet(testata, scontrini, pagine, avvisi)
+
+
+@dataclass
+class GoldenMatching:
+    testata: TestataMatching
+    annotazioni: list[tuple[Path, AnnotazioneMatching]]
+    coppie: list[Coppia]
+
+    @property
+    def righe(self) -> int:
+        return sum(len(a.righe) for _, a in self.annotazioni)
+
+
+def carica_golden_matching(
+    golden: Path,
+    scontrini: Sequence[tuple[Path, AnnotazioneScontrino]],
+    coppie_attese: int = COPPIE_ATTESE,
+) -> GoldenMatching | None:
+    """Carica `golden/matching/` e lo confronta con gli scontrini del golden set.
+
+    `None` se la cartella non c'è. Ogni errore nomina file e campo; li elenca tutti.
+    """
+    cartella = golden / CARTELLA_MATCHING
+    if not cartella.is_dir():
+        return None
+    errori: list[str] = []
+    testata = _leggi_obbligatorio(cartella / NOME_TESTATA, TestataMatching, errori)
+    file_coppie = cartella / NOME_COPPIE
+    coppie = _leggi_obbligatorio(file_coppie, CoppieMatching, errori)
+    annotazioni = _leggi_tutti(
+        sorted((cartella / CARTELLA_SCONTRINI).glob("*.json")), AnnotazioneMatching, errori
+    )
+    _fallisci_se(errori)
+    assert testata is not None and coppie is not None
+    testi = {f.stem: [r.testo_grezzo for r in a.contenuto.righe] for f, a in scontrini}
+    for f, annotazione in annotazioni:
+        errori += _controlla_righe(f, annotazione, testi.get(f.stem))
+    annotati = {f.stem for f, _ in annotazioni}
+    errori += [
+        f"{f}: manca l'annotazione del matching ({cartella / CARTELLA_SCONTRINI / f.name})"
+        for f, _ in scontrini
+        if f.stem not in annotati
+    ]
+    errori += _controlla_gruppi_dei_prodotti(annotazioni)
+    errori += _controlla_coppie(file_coppie, coppie.coppie, testi, annotazioni, coppie_attese)
+    _fallisci_se(errori)
+    return GoldenMatching(testata, annotazioni, coppie.coppie)
+
+
+def _controlla_righe(
+    file: Path, annotazione: AnnotazioneMatching, testi: list[str] | None
+) -> list[str]:
+    """Una etichetta per riga dello scontrino, con lo stesso `testo_grezzo`."""
+    if testi is None:
+        return [f"{file}: nessuno scontrino '{file.stem}' nel golden set"]
+    errori: list[str] = []
+    viste: set[int] = set()
+    for e in annotazione.righe:
+        if e.riga in viste:
+            errori.append(f"{file}: campo 'righe': riga {e.riga} annotata più volte")
+        elif e.riga > len(testi):
+            errori.append(
+                f"{file}: campo 'righe': riga {e.riga} inesistente "
+                f"(lo scontrino ha {len(testi)} righe)"
+            )
+        elif e.testo_grezzo != testi[e.riga - 1]:
+            errori.append(
+                f"{file}: riga {e.riga}, campo 'testo_grezzo': '{e.testo_grezzo}' diverso "
+                f"dallo scontrino ('{testi[e.riga - 1]}')"
+            )
+        viste.add(e.riga)
+    errori += [
+        f"{file}: campo 'righe': manca la riga {n} ('{testi[n - 1]}')"
+        for n in range(1, len(testi) + 1)
+        if n not in viste
+    ]
+    return errori
+
+
+def _controlla_gruppi_dei_prodotti(
+    annotazioni: Sequence[tuple[Path, AnnotazioneMatching]],
+) -> list[str]:
+    """Un prodotto appartiene a un solo gruppo, in tutto il golden set."""
+    primo: dict[str, tuple[str, Path, int]] = {}
+    errori: list[str] = []
+    for f, annotazione in annotazioni:
+        for e in annotazione.righe:
+            if e.prodotto is None or e.gruppo is None:
+                continue
+            gruppo, file, riga = primo.setdefault(e.prodotto, (e.gruppo, f, e.riga))
+            if gruppo != e.gruppo:
+                errori.append(
+                    f"{f}: riga {e.riga}, campo 'gruppo': il prodotto '{e.prodotto}' ha gruppo "
+                    f"'{e.gruppo}', ma in {file} riga {riga} ha gruppo '{gruppo}'"
+                )
+    return errori
+
+
+def _controlla_coppie(
+    file: Path,
+    coppie: Sequence[Coppia],
+    testi: dict[str, list[str]],
+    annotazioni: Sequence[tuple[Path, AnnotazioneMatching]],
+    attese: int,
+) -> list[str]:
+    """Coppie di righe esistenti, di prodotto, distinte, non ripetute e coerenti coi gruppi."""
+    etichette = {(f.stem, e.riga): e for f, a in annotazioni for e in a.righe}
+    errori: list[str] = []
+    if len(coppie) != attese:
+        errori.append(f"{file}: campo 'coppie': {len(coppie)} coppie, ne servono {attese}")
+    viste: dict[frozenset[tuple[str, int]], int] = {}
+    for n, coppia in enumerate(coppie, start=1):
+        gruppi: list[str] = []
+        for campo, r in (("a", coppia.a), ("b", coppia.b)):
+            righe = testi.get(r.scontrino, [])
+            if not 1 <= r.riga <= len(righe):
+                errori.append(
+                    f"{file}: coppia {n}, campo '{campo}': riga {r.riga} dello scontrino "
+                    f"'{r.scontrino}' inesistente"
+                )
+                continue
+            if r.testo_grezzo != righe[r.riga - 1]:
+                errori.append(
+                    f"{file}: coppia {n}, campo '{campo}.testo_grezzo': '{r.testo_grezzo}' "
+                    f"diverso dallo scontrino ('{righe[r.riga - 1]}')"
+                )
+            e = etichette.get((r.scontrino, r.riga))
+            if e is not None and e.non_prodotto:
+                errori.append(
+                    f"{file}: coppia {n}, campo '{campo}': la riga è «non prodotto», non ha gruppo"
+                )
+            elif e is not None and e.gruppo is not None:
+                gruppi.append(e.gruppo)
+        chiave = frozenset(
+            {(coppia.a.scontrino, coppia.a.riga), (coppia.b.scontrino, coppia.b.riga)}
+        )
+        if len(chiave) == 1:
+            errori.append(f"{file}: coppia {n}: a e b sono la stessa riga")
+        elif chiave in viste:
+            errori.append(f"{file}: coppia {n} ripete la coppia {viste[chiave]}")
+        viste.setdefault(chiave, n)
+        if len(gruppi) == 2 and (gruppi[0] == gruppi[1]) != coppia.stesso_gruppo:
+            errori.append(
+                f"{file}: coppia {n}, campo 'stesso_gruppo': {str(coppia.stesso_gruppo).lower()}, "
+                f"ma le etichette danno i gruppi '{gruppi[0]}' e '{gruppi[1]}'"
+            )
+    return errori
+
+
+def _leggi_obbligatorio[M: BaseModel](
+    percorso: Path, modello: type[M], errori: list[str]
+) -> M | None:
+    if not percorso.is_file():
+        errori.append(f"{percorso}: file mancante")
+        return None
+    letti = _leggi_tutti([percorso], modello, errori)
+    return letti[0][1] if letti else None
 
 
 def _trova_manifest(data: Path, immagine: str) -> Path | None:

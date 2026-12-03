@@ -1235,12 +1235,14 @@ source = { editable = "eval" }
 dependencies = [
     { name = "pydantic" },
     { name = "spesometro-core" },
+    { name = "spesometro-db" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = "==2.14.3" },
     { name = "spesometro-core", editable = "packages/core" },
+    { name = "spesometro-db", editable = "packages/db" },
 ]
 
 [[package]]

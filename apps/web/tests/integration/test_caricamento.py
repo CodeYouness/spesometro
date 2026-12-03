@@ -24,6 +24,7 @@ from spesometro_db.models import Receipt
 from spesometro_web.salvataggio import Worker, crea_worker
 from spesometro_web.salvataggio.caricamento import carica_scontrino
 from spesometro_web.salvataggio.conferma import Confermata, conferma_bozza
+from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE
 from spesometro_web.salvataggio.letture import job_di_estrazione
 from spesometro_web.salvataggio.vista_bozza import scontrino_della_bozza
 from spesometro_web.storage import ErroreStorage, StorageFinto
@@ -354,7 +355,9 @@ async def test_il_file_di_uno_scontrino_confermato_e_respinto_con_data_e_totale_
     await _invia(user, "semplice.png", "image/png", contenuto)
 
     await user.should_see(MESSAGGIO_GIA_SALVATO, retries=ATTESA)
-    assert [r["id"] for r in await _job(fabbrica)] == [job_id]
+    # Nessun nuovo `Job` di estrazione (la conferma ha accodato solo il matching delle righe).
+    estrazioni = [r["id"] for r in await _job(fabbrica) if r["tipo"] == TIPO_ESTRAZIONE]
+    assert estrazioni == [job_id]
     assert storage.oggetti == {}
     assert await worker.passo() is False
     assert len(provider.chiamate) == 1

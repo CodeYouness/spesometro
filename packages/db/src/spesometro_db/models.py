@@ -164,6 +164,11 @@ class Product(Provenienza, Base):
         ARRAY(Text), nullable=False, server_default=text("'{}'::text[]")
     )
     attributi_verificati: Mapped[bool] = mapped_column(nullable=False, server_default=text("false"))
+    # Formato proposto dal modello, non letto dalla riga: il suo prezzo unitario resta fuori
+    # da `price_observation` finché una persona non lo conferma (ADR 0021, punto 2).
+    dimensione_stimata: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
 
 class ProductAlias(Provenienza, Base):
@@ -186,6 +191,9 @@ class ProductAlias(Provenienza, Base):
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = user_id_column()
     testo_grezzo: Mapped[str] = mapped_column(Text, nullable=False)
+    # Il testo grezzo dopo la normalizzazione del dominio, scritto alla creazione: i trigrammi
+    # lo confrontano in SQL, dove la normalizzazione Python non arriva (ADR 0021, punto 8).
+    testo_normalizzato: Mapped[str] = mapped_column(Text, nullable=False)
     catena: Mapped[str] = mapped_column(Text, nullable=False)
     product_id: Mapped[uuid.UUID] = _uuid_ref()
 
@@ -311,6 +319,16 @@ class ReceiptLine(Provenienza, Base):
         Numeric(10, 2), nullable=False, server_default=text("0")
     )
     product_id: Mapped[uuid.UUID | None] = _uuid_ref(nullable=True)
+    # Sacchetto, cauzione, vuoto a rendere: riconosciuta per regola, non si abbina (ADR 0021).
+    # Riga da abbinare = `product_id` vuoto e `non_prodotto` falso.
+    non_prodotto: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    # L'utente ha detto «è un prodotto» di una riga messa da parte: la regola del «non prodotto»
+    # non vale più per lei, il matching la abbina come le altre.
+    prodotto_forzato: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
 
 
 class InventoryItem(Base):

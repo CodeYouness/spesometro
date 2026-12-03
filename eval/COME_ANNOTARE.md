@@ -14,7 +14,8 @@ data/                   le immagini: fuori da git
 
 - Nel repo ci sono **solo le annotazioni**. Le immagini (scontrini veri e pagine di volantino) stanno in `data/`, ignorata da git, e non vanno mai committate (ADR 0007 e 0011). Nei file l'immagine è un percorso relativo dentro `data/`, per esempio `scontrini/a.jpg`.
 - `testata.json` contiene `{"versione": "1", "data": "2026-11-25"}`. Ogni report cita questi due valori, quindi si cambia la versione quando il golden set cambia.
-- Le due annotazioni qui sotto sono **sintetiche** (nessun dato reale) e vivono in `eval/esempi/`, separate dal golden set reale.
+- Le annotazioni d'esempio di questa pagina sono **sintetiche** (nessun dato reale) e vivono in `eval/esempi/`, separate dal golden set reale.
+- Il golden set del matching sta in `eval/golden/matching/`, con una testata propria (sezione «Golden set del matching»).
 
 ## Creare lo scheletro
 
@@ -121,6 +122,64 @@ Valgono in più delle regole 1 e 2 sopra, e sono le stesse che il prompt `volant
 - **3×2, «il secondo a metà prezzo» e simili** hanno condizione `multi_acquisto` con `quantita_minima`; il prezzo unitario effettivo a quella quantità si annota solo se è stampato.
 - **`sconto_dichiarato` è la percentuale stampata** (35 per «-35%»), non calcolata.
 
+## Golden set del matching
+
+Misura il matching: per ogni riga degli scontrini del golden set dice a quale prodotto e a quale gruppo appartiene, più 50 coppie di righe «stesso gruppo sì/no» (ADR 0021). Ha una testata propria con la sua versione: il golden set dell'estrazione non cambia versione quando cambia il matching.
+
+```text
+eval/golden/matching/
+  testata.json           versione, data, precompilato, limiti
+  scontrini/<nome>.json  le etichette di uno scontrino: stesso nome del file in eval/golden/scontrini/
+  coppie.json            le 50 coppie
+```
+
+- **Una etichetta per riga**, nell'ordine dello scontrino: `riga` è la posizione contando da 1 e `testo_grezzo` è ripetuto uguale allo scontrino, così un disallineamento viene segnalato.
+- **Etichetta di prodotto e di gruppo** (`prodotto`, `gruppo`): stringhe stabili scelte dall'annotatore, minuscole, cifre e trattini (`latte-ps-uht-1l`, `latte-ps-uht`). Contano solo uguaglianze e differenze: il nome non viene confrontato con quello che crea la pipeline.
+- **Il prodotto non dipende dalla catena**: lo stesso articolo comprato in due catene ha la stessa etichetta. Righe uguali nello stesso scontrino o in scontrini diversi hanno la stessa etichetta.
+- **Il gruppo è il bisogno**: marche, gusti e formati diversi dello stesso bisogno sono prodotti diversi nello stesso gruppo, se si misurano nella stessa unità (kg, L, pezzo). Un prodotto sta in un solo gruppo in tutto il golden set.
+- **«Non prodotto»** (`"non_prodotto": true`, senza prodotto né gruppo) solo per sacchetti, shopper, borse, cauzioni e vuoti a rendere. Un reso di un prodotto (prezzo negativo) è un prodotto come gli altri; un articolo non alimentare comprato al supermercato anche.
+- **`dubbio`**: facoltativo, dice perché l'etichetta è incerta. Chi verifica parte da lì.
+
+```json esempi/matching.json
+{
+  "righe": [
+    {"riga": 1, "testo_grezzo": "LATTE PS UHT 1L", "prodotto": "latte-ps-uht-1l", "gruppo": "latte-ps-uht"},
+    {"riga": 2, "testo_grezzo": "BANANE", "prodotto": "banane", "gruppo": "banane"},
+    {"riga": 3, "testo_grezzo": "PASTA SPAGHETTI 500G", "prodotto": "spaghetti-500g", "gruppo": "spaghetti"},
+    {"riga": 4, "testo_grezzo": "VUOTO A RENDERE", "non_prodotto": true},
+    {"riga": 5, "testo_grezzo": "YOGURT BIANCO 2X125G", "prodotto": "yogurt-bianco-2x125g", "gruppo": "yogurt-bianco", "dubbio": "Intero o magro? Il testo non lo dice."}
+  ]
+}
+```
+
+Le etichette dello scontrino d'esempio (`esempi/scontrino.json`, quindi il file si chiamerebbe `matching/scontrini/scontrino.json`).
+
+**Le coppie** puntano a due righe con nome dello scontrino (senza `.json`), posizione e `testo_grezzo`, e dicono se stanno nello stesso gruppo:
+
+```json esempi/coppie_matching.json
+{
+  "coppie": [
+    {
+      "a": {"scontrino": "scontrino", "riga": 1, "testo_grezzo": "LATTE PS UHT 1L"},
+      "b": {"scontrino": "scontrino", "riga": 5, "testo_grezzo": "YOGURT BIANCO 2X125G"},
+      "stesso_gruppo": false
+    },
+    {
+      "a": {"scontrino": "scontrino", "riga": 3, "testo_grezzo": "PASTA SPAGHETTI 500G"},
+      "b": {"scontrino": "scontrino", "riga": 2, "testo_grezzo": "BANANE"},
+      "stesso_gruppo": false
+    }
+  ]
+}
+```
+
+- Sono **esattamente 50**, circa metà «sì» e metà «no», tutte diverse (anche a parti invertite) e solo tra righe di prodotto.
+- Servono i **casi difficili**: lo stesso bisogno in due catene, marche o formati diversi dello stesso bisogno, righe simili di bisogni diversi («BOCC.GATTO IN GEL» e «BOCCONCINI MELANZANE»). Pochi casi facili (righe identiche) bastano.
+- `stesso_gruppo` deve concordare con le etichette di gruppo delle due righe: se cambi un gruppo, correggi anche le coppie che lo toccano.
+- Anche una coppia può avere un `dubbio`.
+
+**Testata.** `matching/testata.json` ha `versione`, `data`, `precompilato` e `limiti`. `precompilato` è vero finché le etichette proposte da un modello non sono state verificate a mano sugli scontrini; dopo la verifica diventa falso, la data è quella della verifica e i `dubbio` risolti si tolgono. I `limiti` finiscono nel report del matching. Si cambia la versione quando cambiano etichette o coppie dopo la verifica.
+
 ## Controllare le annotazioni
 
 ```sh
@@ -128,6 +187,8 @@ uv run spesometro-eval valida
 ```
 
 Controlla la testata e valida ogni file; se un file è sbagliato il messaggio nomina il file e il campo (`ERRORE`, uscita con codice 1). Su una macchina senza `data/` la validazione funziona lo stesso: gli avvisi (`AVVISO`, su stderr) non fermano nulla.
+
+Se c'è `eval/golden/matching/`, controlla anche il golden set del matching: ogni scontrino ha le sue etichette e ogni etichetta il suo scontrino, nessuna riga manca o è in più, `testo_grezzo` coincide, un prodotto ha un solo gruppo, le coppie sono 50, puntano a righe di prodotto esistenti e concordano con i gruppi.
 
 ## Produrre il report
 

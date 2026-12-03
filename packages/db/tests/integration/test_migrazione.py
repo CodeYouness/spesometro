@@ -147,9 +147,42 @@ def _nuovo_prodotto(sql: Sql, uid: uuid.UUID, gid: uuid.UUID | None = None) -> u
 
 
 _ALIAS = (
-    "INSERT INTO product_alias (id, user_id, testo_grezzo, catena, product_id, fonte, stato)"
-    " VALUES ($1, $2, 'LATTE PS', 'lidl', $3, 'scontrino', $4)"
+    "INSERT INTO product_alias (id, user_id, testo_grezzo, testo_normalizzato, catena,"
+    " product_id, fonte, stato) VALUES ($1, $2, 'LATTE PS', 'latte ps', 'lidl', $3,"
+    " 'scontrino', $4)"
 )
+
+
+def test_alias_senza_testo_normalizzato_respinto(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    pid = _nuovo_prodotto(sql, uid)
+    with pytest.raises(asyncpg.NotNullViolationError):
+        sql(
+            "INSERT INTO product_alias (id, user_id, testo_grezzo, catena, product_id, fonte)"
+            " VALUES ($1, $2, 'LATTE PS', 'lidl', $3, 'scontrino')",
+            uuid.uuid4(),
+            uid,
+            pid,
+        )
+
+
+def test_riga_e_prodotto_nuovi_non_sono_non_prodotto_ne_a_dimensione_stimata(
+    migrated: Config, sql: Sql
+) -> None:
+    uid = _nuovo_utente(sql)
+    pid = _nuovo_prodotto(sql, uid)
+    rid = _scontrino_di(sql, uid)
+    sql(
+        "INSERT INTO receipt_line (id, user_id, receipt_id, testo_grezzo, quantita, prezzo, fonte)"
+        " VALUES ($1, $2, $3, 'SHOPPER', 1, 0.10, 'scontrino')",
+        uuid.uuid4(),
+        uid,
+        rid,
+    )
+    letta = sql("SELECT non_prodotto, prodotto_forzato FROM receipt_line")[0]
+    assert (letta["non_prodotto"], letta["prodotto_forzato"]) == (False, False)
+    riga = sql("SELECT dimensione_stimata FROM product WHERE id = $1", pid)[0]
+    assert riga["dimensione_stimata"] is False
 
 
 def test_catalogo_con_prodotto_senza_gruppo_e_con_gruppo(migrated: Config, sql: Sql) -> None:

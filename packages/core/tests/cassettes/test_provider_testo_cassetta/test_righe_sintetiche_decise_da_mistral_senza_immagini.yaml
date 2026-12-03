@@ -1,0 +1,41 @@
+interactions:
+- request:
+    body: '<corpo omesso: contiene le immagini>'
+    headers:
+      accept:
+      - application/json
+      accept-encoding:
+      - gzip, deflate
+      connection:
+      - keep-alive
+      content-length:
+      - '5436'
+      content-type:
+      - application/json
+      host:
+      - api.mistral.ai
+      user-agent:
+      - mistral-client-python/3.10.0
+    method: POST
+    uri: https://api.mistral.ai/v1/chat/completions
+  response:
+    body:
+      string: '{"id":"51b05474a9574d7a83b7dac23165e089","created":1796242662,"model":"mistral-small-2603","usage":{"prompt_tokens":967,"total_tokens":1263,"completion_tokens":296,"prompt_tokens_details":{"cached_tokens":0},"completion_tokens_details":{"reasoning_tokens":0},"service_tier":"standard"},"object":"chat.completion","choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","tool_calls":null,"content":"{\"righe\":
+        [{\"riga\": 1, \"prodotto_id\": \"p1\", \"prodotto_nuovo\": null, \"confidenza\":
+        1}, {\"riga\": 2, \"prodotto_id\": null, \"prodotto_nuovo\": {\"nome\": \"banane\",
+        \"marca\": null, \"unita_di_vendita\": \"peso_variabile\", \"dimensione\":
+        null, \"unita_base\": \"kg\", \"categoria\": \"frutta\", \"attributi\": [],
+        \"gruppo_id\": null, \"gruppo_nuovo\": {\"nome\": \"banane\", \"tipo_durata\":
+        \"non_deperibile\"}}, \"confidenza\": 0.95}, {\"riga\": 3, \"prodotto_id\":
+        null, \"prodotto_nuovo\": {\"nome\": \"spaghetti\", \"marca\": null, \"unita_di_vendita\":
+        \"pezzo\", \"dimensione\": 0.5, \"unita_base\": \"kg\", \"categoria\": \"pasta,
+        riso e cereali\", \"attributi\": [\"glutine\"], \"gruppo_id\": null, \"gruppo_nuovo\":
+        {\"nome\": \"spaghetti\", \"tipo_durata\": \"non_deperibile\"}}, \"confidenza\":
+        0.98}]}"}}]}'
+    headers:
+      content-type:
+      - application/json
+    status:
+      code: 200
+      message: OK
+version: 1

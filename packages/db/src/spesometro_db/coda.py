@@ -64,13 +64,26 @@ async def accoda(
     `job_id` facoltativo: per chi deve conoscere l'id prima dell'inserimento (per esempio il
     percorso dell'originale nello Storage, caricato prima che il `Job` diventi prendibile).
     """
-    valori: dict[str, Any] = {"id": job_id} if job_id is not None else {}
     async with session_factory() as session, session.begin():
-        return await session.scalar(
-            insert(Job)
-            .values(user_id=user_id, tipo=tipo, payload=payload, **valori)
-            .returning(Job.id)
+        return await accoda_in_sessione(
+            session, user_id=user_id, tipo=tipo, payload=payload, job_id=job_id
         )
+
+
+async def accoda_in_sessione(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    tipo: str,
+    payload: dict[str, Any] | None,
+    job_id: uuid.UUID | None = None,
+) -> uuid.UUID:
+    """Come `accoda`, nella transazione già aperta di chi chiama: il `Job` esiste solo se
+    quella transazione va a buon fine (per esempio il matching accodato dalla conferma)."""
+    valori: dict[str, Any] = {"id": job_id} if job_id is not None else {}
+    return await session.scalar(
+        insert(Job).values(user_id=user_id, tipo=tipo, payload=payload, **valori).returning(Job.id)
+    )
 
 
 async def prendi_prossimo(
