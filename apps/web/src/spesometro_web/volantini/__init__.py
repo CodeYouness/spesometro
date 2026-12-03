@@ -22,6 +22,7 @@ from spesometro_web.volantini import (
     pagina_caricamento,
     pagina_offerte,
     pagina_preparazione,
+    pagina_volantini,
     pagina_volantino,
 )
 from spesometro_web.volantini.esecuzione import esegui_pagina, esegui_preparazione
@@ -43,7 +44,8 @@ def registra_pagine(
 ) -> None:
     """Caricamento, preparazione e volantino. `caricamento_acceso` è il kill switch
     `CARICAMENTO_VOLANTINI`: solo la pagina di caricamento lo legge."""
-    # Prima i percorsi fissi (`/volantini/carica`), poi quelli con l'id.
+    # Prima i percorsi fissi (`/volantini`, `/volantini/carica`), poi quelli con l'id.
+    pagina_volantini.registra(session_factory=session_factory)
     pagina_caricamento.registra(
         session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
     )

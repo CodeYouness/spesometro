@@ -17,6 +17,7 @@ from spesometro_web.pagine import FunzioneAccesso, registra_pagine
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
 from spesometro_web.storage import Storage
+from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
 __all__ = ["crea_worker", "mount_ui"]
 
@@ -34,6 +35,7 @@ def mount_ui(
     caricamento_volantini_acceso: bool = True,
     bozze_aperte: LetturaBozzeAperte | None = None,
     matching_home: LetturaMatchingHome | None = None,
+    volantini_home: LetturaVolantiniHome | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -43,7 +45,7 @@ def mount_ui(
     `CARICAMENTO_VOLANTINI`).
     `bozze_aperte` è la lettura dell'elenco nella home: di default quella vera dal database con
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
-    i contatori del matching nella home.
+    i contatori del matching nella home, e per `volantini_home`, i volantini aperti.
     """
     registra_pagine(
         accedi=accedi,
@@ -51,6 +53,7 @@ def mount_ui(
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=funzione_riprova(session_factory),
+        volantini_home=volantini_home or lettura_volantini_home(session_factory),
     )
     salvataggio.registra_pagine(
         session_factory=session_factory,

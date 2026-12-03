@@ -505,6 +505,22 @@ async def preparazione_letta(
     return None if riga is None else PreparazioneLetta(*riga)
 
 
+async def preparazioni_aperte(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID
+) -> list[PreparazioneLetta]:
+    """Le preparazioni aperte dell'utente (in corso o con la testata da confermare), dalla più
+    recente: la home le elenca accanto alle bozze degli scontrini."""
+    async with session_factory() as session:
+        righe = (
+            await session.execute(
+                select(Job.id, Job.stato, Job.risultato, Job.errore)
+                .where(preparazione_aperta(), Job.user_id == user_id)
+                .order_by(Job.creato_il.desc(), Job.id)
+            )
+        ).all()
+    return [PreparazioneLetta(*r) for r in righe]
+
+
 def file_della_preparazione(
     payload: dict[str, Any] | None, risultato: dict[str, Any] | None
 ) -> list[str]:

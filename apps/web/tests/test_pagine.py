@@ -41,9 +41,15 @@ async def test_login_porta_alla_home_con_email_e_user_id_in_sessione(user: User)
 
 
 @pytest.mark.parametrize(
-    ("marker", "percorso"), [("link-magazzino", "/magazzino"), ("link-lista", "/lista")]
+    ("marker", "percorso"),
+    [
+        ("link-magazzino", "/magazzino"),
+        ("link-lista", "/lista"),
+        ("link-volantini", "/volantini"),
+        ("link-offerte", "/offerte"),
+    ],
 )
-async def test_la_home_ha_i_link_a_magazzino_e_lista(
+async def test_la_home_ha_i_link_a_magazzino_lista_volantini_e_offerte(
     user: User, marker: str, percorso: str
 ) -> None:
     await user.open("/login")
@@ -213,6 +219,8 @@ async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
     await user.should_see(marker="link-caricamento")
     await user.should_see(marker="link-magazzino")
     await user.should_see(marker="link-lista")
+    await user.should_see(marker="link-volantini")
+    await user.should_see(marker="link-offerte")
     await user.should_not_see(marker="bozze-aperte")
     assert "ConnectionRefusedError" in caplog.text
     assert "LATTE" not in caplog.text

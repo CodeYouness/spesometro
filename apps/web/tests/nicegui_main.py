@@ -28,6 +28,7 @@ from spesometro_web.esiti import (
 from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.storage import StorageFinto
+from spesometro_web.volantini.home import LetturaVolantiniHome, nessun_volantino
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -73,10 +74,12 @@ if dipendenze is None:
     matching_home: LetturaMatchingHome | None = getattr(
         app.state, "matching_home_di_test", nessun_matching
     )
+    volantini_home: LetturaVolantiniHome | None = nessun_volantino
 else:
     session_factory, storage = dipendenze
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
     matching_home = None
+    volantini_home = None
 
 mount_ui(
     fastapi_app,
@@ -92,6 +95,7 @@ mount_ui(
     caricamento_volantini_acceso=getattr(app.state, "caricamento_volantini_acceso_di_test", True),
     bozze_aperte=bozze_aperte,
     matching_home=matching_home,
+    volantini_home=volantini_home,
 )
 
 
