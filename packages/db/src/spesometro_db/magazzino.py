@@ -317,7 +317,7 @@ class VoceMagazzino:
     unita_base: UnitaBase
     tipo_durata: TipoDurata
     stima: Stima  # ricostruita dalle colonne di `inventory_item`
-    # Acquisti del gruppo (giorni distinti): per `stima_provvisoria` (decisione 2 del 3/12).
+    # Acquisti del gruppo (giorni distinti): con il livello, per `stima_provvisoria`.
     numero_acquisti: int
     ultimo_acquisto: UltimoAcquisto
     non_rivisto: bool

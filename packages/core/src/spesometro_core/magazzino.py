@@ -29,6 +29,10 @@ FABBISOGNO_GIORNI = 14
 # Nei giorni 0, 1, 2 dall'ultimo acquisto un gruppo entra in lista solo se già «probabilmente
 # finito» (decisione del 3/12, ADR 0022 punto 4): niente latte o pane in lista appena comprati.
 GIORNI_DI_ATTESA_DOPO_L_ACQUISTO = 3
+# Il livello 1 vuole almeno 2 acquisti e almeno questi giorni tra il primo e l'ultimo (decisione
+# di Youness, revisione di magazzino-lista): 9 L sabato e 9 L domenica non sono 9 L al giorno.
+# Sotto, gli acquisti valgono come uno solo, al livello 0.
+GIORNI_MINIMI_PER_IL_TASSO = 7
 # `soglie_dati` (SPEC §2.3, decisione del 3/12): sotto questo numero di acquisti del gruppo la
 # stima del consumo è «stima provvisoria» (livello 0, e livello 1 con 2 acquisti).
 ACQUISTI_PER_STIMA_DEL_CONSUMO = 3
@@ -143,20 +147,23 @@ class Stima:
 def stima_del_gruppo(gruppo: GruppoDaStimare, acquisti: Sequence[Acquisto]) -> Stima | None:
     """Stima dagli acquisti di `acquisti_per_giorno` (giorni distinti, in ordine).
 
-    1 acquisto → livello 0, `bassa`, con la durata della regola del livello 0. 2 o più → livello
-    1, `media`, per qualunque `tipo_durata`: tasso = quantità di tutti gli acquisti tranne
-    l'ultimo / giorni tra il primo e l'ultimo. Il livello 2 non esiste in S2 (ADR 0022, punto 3).
-    Nessun acquisto → `None`: il gruppo non ha `InventoryItem`.
+    1 acquisto, o acquisti con meno di `GIORNI_MINIMI_PER_IL_TASSO` giorni tra il primo e
+    l'ultimo → livello 0, `bassa`, con la durata della regola del livello 0, il giorno
+    dell'ultimo acquisto e la somma delle quantità di tutti gli acquisti, come se fossero uno
+    solo. 2 o più acquisti in almeno 7 giorni → livello 1, `media`, per qualunque `tipo_durata`:
+    tasso = quantità di tutti gli acquisti tranne l'ultimo / giorni tra il primo e l'ultimo. Il
+    livello 2 non esiste in S2 (ADR 0022, punto 3). Nessun acquisto → `None`: il gruppo non ha
+    `InventoryItem`.
     """
     if not acquisti:
         return None
     primo, ultimo = acquisti[0], acquisti[-1]
-    if len(acquisti) == 1:
+    if (ultimo.giorno - primo.giorno).days < GIORNI_MINIMI_PER_IL_TASSO:
         return Stima(
             livello=0,
             livello_confidenza=LivelloConfidenza.BASSA,
             data_ultimo_acquisto=ultimo.giorno,
-            quantita_ultimo_acquisto=ultimo.quantita,
+            quantita_ultimo_acquisto=sum((a.quantita for a in acquisti), Decimal(0)),
             tasso_consumo=None,
             durata_stimata_giorni=durata_livello_0(gruppo),
         )
@@ -283,9 +290,10 @@ def arrotonda_quantita(quantita: Decimal, unita_base: UnitaBase) -> Decimal:
     return arrotondata
 
 
-def stima_provvisoria(numero_acquisti: int) -> bool:
-    """Vero se la stima va etichettata «stima provvisoria»: meno di 3 acquisti del gruppo.
+def stima_provvisoria(livello: int, numero_acquisti: int) -> bool:
+    """Vero se la stima va etichettata «stima provvisoria»: sempre al livello 0 (anche con 3
+    acquisti in una settimana, che restano al livello 0), e al livello 1 sotto i 3 acquisti.
 
     Il numero di acquisti non è in `Stima` né in `InventoryItem`: lo dà la lettura del database.
     """
-    return numero_acquisti < ACQUISTI_PER_STIMA_DEL_CONSUMO
+    return livello == 0 or numero_acquisti < ACQUISTI_PER_STIMA_DEL_CONSUMO

@@ -292,11 +292,12 @@ async def test_col_tasso_salvato_a_4_decimali_scorta_e_lista_non_arrotondano_l_e
     fabbrica: Fabbrica,
 ) -> None:
     # Revisione, difetto 1: il tasso 1/3 o 1/7 si salva 0,3333 o 0,1429 e le pagine ricalcolano
-    # da lì. Latte: 1 L il 1/11 e il 4/11; uova: 1 pezzo il 1/11 e l'8/11.
+    # da lì. Latte: 1 L ogni 3 giorni dal 1/11 al 10/11 (almeno 7 giorni per il livello 1,
+    # difetto 5); uova: 1 pezzo il 1/11 e l'8/11.
     io = await utente(fabbrica)
     latte = await gruppo(fabbrica, io)
     ps = await prodotto(fabbrica, io, latte)
-    for giorno in (1, 4):
+    for giorno in (1, 4, 7, 10):
         await acquisto(fabbrica, io, ps, data_ora=datetime(2026, 11, giorno, 9))
     uova = await gruppo(fabbrica, io, nome="uova", unita_base="pezzo", categoria="uova")
     uovo = await prodotto(fabbrica, io, uova, nome="Uovo", dimensione_base=None, unita_base=None)
@@ -310,8 +311,8 @@ async def test_col_tasso_salvato_a_4_decimali_scorta_e_lista_non_arrotondano_l_e
     del_latte, delle_uova = voci[latte], voci[uova]
 
     assert del_latte.stima.tasso_consumo == Decimal("0.3333")
-    assert scorta(del_latte.stima, del_latte.tipo_durata, oggi=date(2026, 11, 7)) == Scorta(
-        StatoScorta.PROBABILMENTE_FINITO, Decimal(0), date(2026, 11, 7)
+    assert scorta(del_latte.stima, del_latte.tipo_durata, oggi=date(2026, 11, 13)) == Scorta(
+        StatoScorta.PROBABILMENTE_FINITO, Decimal(0), date(2026, 11, 13)
     )
     assert delle_uova.stima.tasso_consumo == Decimal("0.1429")
     in_lista = da_comprare(delle_uova.stima, delle_uova.tipo_durata, oggi=date(2026, 11, 15))

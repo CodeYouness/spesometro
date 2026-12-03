@@ -18,6 +18,7 @@ from spesometro_core.enumerazioni import TipoDurata, UnitaBase
 from spesometro_core.magazzino import (
     FABBISOGNO_GIORNI,
     GIORNI_DI_ATTESA_DOPO_L_ACQUISTO,
+    GIORNI_MINIMI_PER_IL_TASSO,
     ORIZZONTE_LISTA_GIORNI,
     TOLLERANZA_DEL_TASSO,
     Acquisto,
@@ -56,8 +57,17 @@ def come_dal_database(stima: Stima) -> Stima:
     )
 
 
-def ogni(quantita: int, intervallo: int, *, acquisti: int = 2) -> Stima:
-    """`acquisti` acquisti uguali di `quantita`, uno ogni `intervallo` giorni dal 1/11."""
+def acquisti_minimi(intervallo: int) -> int:
+    """Quanti acquisti, uno ogni `intervallo` giorni, coprono `GIORNI_MINIMI_PER_IL_TASSO`: il
+    livello 1 (difetto 5). Il tasso è lo stesso con più acquisti uguali."""
+    return max(2, math.ceil(GIORNI_MINIMI_PER_IL_TASSO / intervallo) + 1)
+
+
+def ogni(quantita: int, intervallo: int, *, acquisti: int | None = None) -> Stima:
+    """`acquisti` acquisti uguali di `quantita`, uno ogni `intervallo` giorni dal 1/11; di
+    default quanti bastano per il livello 1."""
+    if acquisti is None:
+        acquisti = acquisti_minimi(intervallo)
     stima = stima_del_gruppo(
         GRUPPO,
         [
@@ -66,6 +76,7 @@ def ogni(quantita: int, intervallo: int, *, acquisti: int = 2) -> Stima:
         ],
     )
     assert stima is not None
+    assert stima.livello == 1
     return stima
 
 
@@ -79,16 +90,19 @@ def _forse_dal_database(stima: Stima, dal_database: bool) -> Stima:
 
 
 @ESATTA_O_SALVATA
-def test_un_litro_il_primo_e_il_quattro_e_finito_il_sette_con_residuo_zero(
+def test_un_litro_ogni_tre_giorni_e_finito_tre_giorni_dopo_con_residuo_zero(
     dal_database: bool,
 ) -> None:
-    # Tasso 1/3 L al giorno, salvato 0,3333: 1 − 3 × 0,3333 = 0,0001 non è «in casa ≈ 0,1 L».
+    # 1 L il 1/11, il 4/11, il 7/11 e il 10/11 (dal difetto 5 il livello 1 vuole 7 giorni; il
+    # caso della revisione era 1/11 e 4/11). Tasso 1/3 L al giorno, salvato 0,3333: il 13/11
+    # 1 − 3 × 0,3333 = 0,0001 non è «in casa ≈ 0,1 L».
     stima = _forse_dal_database(ogni(1, 3), dal_database)
+    assert stima.data_ultimo_acquisto == date(2026, 11, 10)
 
-    assert scorta(stima, STIMATA, oggi=date(2026, 11, 7)) == Scorta(
-        FINITO, Decimal(0), date(2026, 11, 7)
+    assert scorta(stima, STIMATA, oggi=date(2026, 11, 13)) == Scorta(
+        FINITO, Decimal(0), date(2026, 11, 13)
     )
-    vigilia = scorta(stima, STIMATA, oggi=date(2026, 11, 6))
+    vigilia = scorta(stima, STIMATA, oggi=date(2026, 11, 12))
     assert vigilia.stato is IN_CASA
     assert vigilia.residuo is not None
     assert arrotonda_quantita(vigilia.residuo, L) == Decimal("0.3")
@@ -163,7 +177,8 @@ def _mezzo_per_eccesso_esatto(valore: Fraction) -> Decimal:
 def test_a_tappeto_fine_ingresso_e_quantita_come_in_aritmetica_esatta(
     quantita: int, dal_database: bool
 ) -> None:
-    """Acquisti uguali, quantità 1–12, intervalli 1–60 giorni, ogni giorno fino a 20 dopo la
+    """Acquisti uguali (quanti bastano per il livello 1, e uno in più), quantità 1–12,
+    intervalli 1–60 giorni, ogni giorno fino a 20 dopo la
     fine: fine stimata = ultimo acquisto + intervallo; ingresso in lista e quantità come in
     aritmetica esatta (tasso × 14 − residuo); pezzi per eccesso esatti; residuo «in casa» mai
     sotto la mezza tolleranza (niente 1E-28).
@@ -174,7 +189,8 @@ def test_a_tappeto_fine_ingresso_e_quantita_come_in_aritmetica_esatta(
     """
     errori = []
     for intervallo in range(1, 61):
-        for acquisti in (2, 3):
+        minimi = acquisti_minimi(intervallo)
+        for acquisti in (minimi, minimi + 1):
             stima = _forse_dal_database(ogni(quantita, intervallo, acquisti=acquisti), dal_database)
             ultimo = stima.data_ultimo_acquisto
             caso = (quantita, intervallo, acquisti)

@@ -252,3 +252,24 @@ async def test_se_il_ricalcolo_all_apertura_fallisce_la_pagina_mostra_quello_che
 
     await user.should_see(marker=f"gruppo-{latte}")
     assert "Ricalcolo del magazzino non riuscito: OSError" in caplog.text
+
+
+async def test_tre_acquisti_in_cinque_giorni_sono_livello_0_con_stima_provvisoria(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    # Revisione, difetto 5: meno di 7 giorni tra primo e ultimo acquisto → livello 0 con la
+    # somma, e «stima provvisoria» anche con 3 acquisti. Yogurt da 10 giorni, ultimo il 22/11:
+    # in casa, senza residuo «≈».
+    yogurt = await _gruppo(fabbrica, "yogurt", unita_base="pezzo", durata_tipica_giorni=10)
+    vasetto = await _prodotto(
+        fabbrica, yogurt, nome="Yogurt", dimensione_base=None, unita_base=None
+    )
+    for giorno in ("2026-11-17", "2026-11-19", "2026-11-22"):
+        await _acquisto(fabbrica, vasetto, giorno, "4")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{yogurt}")
+    assert _nella_riga(user, yogurt, "stima-provvisoria")
+    assert not any("≈" in testo for testo in _testi_nella_riga(user, yogurt))

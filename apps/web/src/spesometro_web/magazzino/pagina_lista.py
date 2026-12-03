@@ -6,8 +6,8 @@ sessione, mai dall'URL. Entrano le voci per cui `da_comprare` non è `None`, con
 `oggi_in_italia(orologio())`. Divisa per catena dell'ultimo acquisto (Lidl, Eurospin, Coop,
 «Altro negozio»), con in cima il criterio: senza offerte non è un confronto di prezzi (ADR 0022
 punto 5). Ogni voce: nome del gruppo, quantità con «≈», promemoria dell'ultimo acquisto,
-«stima provvisoria» sotto i 3 acquisti e badge «non rivisto». Testi e sezioni in `testi.py`.
-Col database giù o con un errore sui dati un messaggio, non un errore.
+«stima provvisoria» al livello 0 o sotto i 3 acquisti e badge «non rivisto». Testi e sezioni
+in `testi.py`. Col database giù o con un errore sui dati un messaggio, non un errore.
 
 Selettori per i test: `lista` (contenitore), `lista-vuota`, `lista-non-disponibile`,
 `criterio`, `catena-<catena>` (valore di `Catena`), `voce-<group_id>`, `stima-provvisoria`,

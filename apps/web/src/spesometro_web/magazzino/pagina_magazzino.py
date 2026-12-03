@@ -3,10 +3,10 @@
 Utente dalla sessione e mai dall'URL. All'apertura il ricalcolo del magazzino
 (`ricalcola_magazzino_dopo`, idempotente), poi le voci da `voci_magazzino`; stato e
 residuo da `scorta` con oggi = `oggi_in_italia(orologio())`. Una riga per gruppo: nome, stato,
-residuo con «≈» (solo al livello 1, «in casa»), «stima provvisoria» sotto i 3 acquisti
-(`stima_provvisoria`, decisione 2 del 3/12), data dell'ultimo acquisto e badge «non rivisto».
-Ordine e testi in `testi.py`. Col database giù o con un errore sui dati un messaggio, non
-un errore.
+residuo con «≈» (solo al livello 1, «in casa»), «stima provvisoria» al livello 0 o sotto i 3
+acquisti (`stima_provvisoria`, decisione 2 del 3/12), data dell'ultimo acquisto e badge «non
+rivisto». Ordine e testi in `testi.py`. Col database giù o con un errore sui dati un
+messaggio, non un errore.
 
 Selettori per i test: `magazzino` (contenitore, figli in ordine), `magazzino-vuoto`,
 `magazzino-non-disponibile`, `gruppo-<id>` e `stato-<id>` (id del gruppo), `stima-provvisoria`,
@@ -66,8 +66,9 @@ async def calcola_dalle_voci[T](
 
 
 def badge_stima_provvisoria(voce: VoceMagazzino) -> None:
-    """Il badge «stima provvisoria», nel contenitore corrente, sotto i 3 acquisti del gruppo."""
-    if stima_provvisoria(voce.numero_acquisti):
+    """Il badge «stima provvisoria», nel contenitore corrente, al livello 0 o sotto i 3
+    acquisti del gruppo (`stima_provvisoria`)."""
+    if stima_provvisoria(voce.stima.livello, voce.numero_acquisti):
         ui.badge(testi.TESTO_STIMA_PROVVISORIA, color="grey").props("outline").mark(
             "stima-provvisoria"
         )

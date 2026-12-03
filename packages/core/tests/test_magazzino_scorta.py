@@ -117,11 +117,10 @@ def test_scorta_al_livello_1(
 
 
 def test_scorta_col_tasso_periodico_di_stima_del_gruppo_finisce_il_giorno_giusto() -> None:
-    # 1 L tre giorni prima, 1 L oggi: tasso 1/3 L/giorno (divisione esatta, periodica).
+    # 1 L ogni tre giorni per 9 giorni, l'ultimo oggi: tasso 3/9 L/giorno (divisione esatta,
+    # periodica). Almeno 7 giorni tra primo e ultimo acquisto per il livello 1 (difetto 5).
     gruppo = GruppoDaStimare(STIMATA, None, None)
-    stima = stima_del_gruppo(
-        gruppo, [Acquisto(giorno(-3), Decimal(1)), Acquisto(ACQUISTO, Decimal(1))]
-    )
+    stima = stima_del_gruppo(gruppo, [Acquisto(giorno(n), Decimal(1)) for n in (-9, -6, -3, 0)])
     assert stima is not None
     vigilia = scorta(stima, STIMATA, oggi=giorno(2))
     fine = scorta(stima, STIMATA, oggi=giorno(3))
@@ -224,14 +223,48 @@ def test_arrotonda_quantita(quantita: str, unita: UnitaBase, attesa: str) -> Non
 
 
 @pytest.mark.parametrize(
-    ("numero_acquisti", "attesa"),
+    ("livello", "numero_acquisti", "attesa"),
     [
         # Decisione del 3/12 (`soglie_dati`, SPEC §2.3): consumo affidabile da 3 acquisti.
-        pytest.param(1, True, id="livello 0"),
-        pytest.param(2, True, id="livello 1 con 2 acquisti: ≈ e stima provvisoria"),
-        pytest.param(3, False, id="livello 1 con 3 acquisti: solo ≈"),
-        pytest.param(5, False, id="livello 1 con 5 acquisti"),
+        pytest.param(0, 1, True, id="livello 0"),
+        pytest.param(1, 2, True, id="livello 1 con 2 acquisti: ≈ e stima provvisoria"),
+        pytest.param(1, 3, False, id="livello 1 con 3 acquisti: solo ≈"),
+        pytest.param(1, 5, False, id="livello 1 con 5 acquisti"),
+        # Revisione, difetto 5: acquisti ravvicinati restano al livello 0, sempre provvisorio.
+        pytest.param(0, 2, True, id="livello 0 con 2 acquisti ravvicinati"),
+        pytest.param(0, 3, True, id="livello 0 con 3 acquisti in una settimana"),
     ],
 )
-def test_stima_provvisoria_sotto_i_3_acquisti(numero_acquisti: int, attesa: bool) -> None:
-    assert stima_provvisoria(numero_acquisti) is attesa
+def test_stima_provvisoria_al_livello_0_o_sotto_i_3_acquisti(
+    livello: int, numero_acquisti: int, attesa: bool
+) -> None:
+    assert stima_provvisoria(livello, numero_acquisti) is attesa
+
+
+def test_yogurt_comprato_lunedi_e_mercoledi_va_in_lista_per_la_durata_non_per_il_tasso() -> None:
+    # 4 pezzi lunedì 16/11 e 4 mercoledì 18/11, durata 10 giorni: livello 0 con 8 pezzi. In
+    # lista 8 × 14 / 10 = 11,2 → 12 pezzi, non 2 al giorno × 14 = 28.
+    yogurt = GruppoDaStimare(STIMATA, 10, "yogurt e dessert")
+    stima = stima_del_gruppo(
+        yogurt, [Acquisto(date(2026, 11, 16), Decimal(4)), Acquisto(date(2026, 11, 18), Decimal(4))]
+    )
+    assert stima is not None
+
+    quantita = da_comprare(stima, STIMATA, oggi=date(2026, 11, 21))
+
+    assert stima.livello == 0
+    assert quantita is not None
+    assert arrotonda_quantita(quantita, PEZZO) == 12
+
+
+def test_acqua_9_litri_sabato_e_domenica_lunedi_non_e_finita_ne_in_lista() -> None:
+    acqua = GruppoDaStimare(NON_DEPERIBILE, None, "acqua e bibite")
+    stima = stima_del_gruppo(
+        acqua, [Acquisto(date(2026, 11, 21), Decimal(9)), Acquisto(date(2026, 11, 22), Decimal(9))]
+    )
+    assert stima is not None
+    lunedi = date(2026, 11, 23)
+
+    assert scorta(stima, NON_DEPERIBILE, oggi=lunedi) == Scorta(NON_STIMABILE, None, None)
+    assert da_comprare(stima, NON_DEPERIBILE, oggi=lunedi) is None
+    assert stima_provvisoria(stima.livello, 2) is True
