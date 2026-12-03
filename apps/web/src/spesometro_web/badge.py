@@ -1,7 +1,7 @@
 """Badge «non rivisto»: il segno di ogni dato deciso dal matching e non ancora rivisto.
 
 La coda di revisione non blocca (ADR 0021): i dati `auto` si usano subito e, dove compaiono, si
-riconoscono da questo badge. Lo usa la pagina di revisione; magazzino e lista lo riuseranno.
+riconoscono da questo badge. Lo usano la pagina di revisione e le pagine `/magazzino` e `/lista`.
 Selettore per i test: `non-rivisto`.
 """
 

@@ -98,6 +98,18 @@ Risparmio minimo (`risparmio_minimo_per_negozio`) e numero massimo di catene (`m
 Stima di quanto resta in casa di un `ProductGroup`, ricavata da ultimo acquisto e `tasso_consumo` (unità/giorno), con `probabilmente_finito`, `livello` e `livello_confidenza`.
 _Avoid_: dispensa
 
+**Acquisto (di un gruppo)**:
+Un giorno in cui l'utente ha comprato almeno un prodotto di un `ProductGroup`: le righe del gruppo negli scontrini di quel giorno, sommate in `unità_base`. È l'unità che i livelli contano; le righe da abbinare e i «non prodotto» non ne fanno parte.
+_Avoid_: riga, scontrino (uno scontrino contiene acquisti di più gruppi)
+
+**Scorta stimata**:
+Quanto resta in casa di un gruppo secondo la stima: al livello 0 solo uno stato («in casa» o «probabilmente finito»), dal livello 1 una quantità in `unità_base` mostrata con «≈».
+_Avoid_: giacenza, quantità reale
+
+**Lista**:
+Elenco dei gruppi la cui scorta stimata finisce entro 7 giorni, con la quantità per le 2 settimane successive, diviso per catena. Fino all'approvazione nel grafo è una proposta calcolata, non un documento salvato.
+_Avoid_: carrello, lista della spesa approvata (è quella uscita dal grafo)
+
 **`livello`**:
 Grado di affidabilità della stima di un `InventoryItem` (0, 1, 2), che sale da solo con l'accumularsi dei dati.
 
@@ -105,7 +117,7 @@ Grado di affidabilità della stima di un `InventoryItem` (0, 1, 2), che sale da 
 Da 0 a 1 acquisti del gruppo: stato dedotto dalla durata tipica della categoria, `livello_confidenza` bassa, mostrato come "stima provvisoria".
 
 **Livello 1**:
-Da 2 a 3 acquisti: `tasso_consumo` = quantità acquistata / intervallo medio di riacquisto, `livello_confidenza` media, quantità mostrata con "≈".
+Da 2 a 3 acquisti, con almeno 7 giorni tra il primo e l'ultimo: `tasso_consumo` = quantità acquistata / intervallo medio di riacquisto, `livello_confidenza` media, quantità mostrata con "≈".
 
 **Livello 2**:
 Almeno 4 acquisti o almeno 2 feedback dalla lista: `tasso_consumo` come media mobile esponenziale, `livello_confidenza` alta, quantità mostrata.

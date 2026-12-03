@@ -21,12 +21,13 @@ Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi
 
 ## S2
 
-Primi tre ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
+Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | fatto (3/12): PR #8 unita, verificato sul deploy | 02, 03, 08     |
 | 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | codice fatto (3/12), ramo locale; eval reale e Railway aperti | 10             |
+| 12 | Magazzino ai livelli 0–1, lista per catena, pagine minime   | 15,5 h | codice fatto (3/12), ramo locale; verifica sul deploy aperta | 11             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
 Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
@@ -48,3 +49,7 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **Ordine delle righe dello scontrino** (S2-11, 3/12). `receipt_line` non ha una colonna d'ordine: al modello le righe vanno ordinate per testo grezzo, non come sullo scontrino. Serve una colonna di posizione se il contesto delle righe vicine aiuta il matching o se la UI deve mostrare lo scontrino com'è.
 - **«Riprova» e «Rifiuta» in revisione** (S2-11, 3/12). Un errore del database durante il clic su «Riprova» in home non mostra alcun messaggio; «Rifiuta» non chiede conferma.
 - **Da verificare sui servizi reali** (S2-10 e S2-11, 3/12). `DELETE` su Supabase Storage di un oggetto assente e autenticazione col solo `apikey`; `extensions.similarity` su Supabase. Provati solo con finti e col Postgres dei test.
+- **Salvataggio di volantini e offerte** (grilling di S2-12, 3/12). L'app non salva `Flyer` né `Offer`: l'estrazione dei volantini vive solo nell'eval. È la prima feature di S3 (caricamento, `Job`, validatore, matching delle offerte ai gruppi); senza, niente verdetto né soglia di viaggio, e la lista resta divisa per negozio dell'ultimo acquisto.
+- **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
+- **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
+

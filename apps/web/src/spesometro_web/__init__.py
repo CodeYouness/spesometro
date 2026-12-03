@@ -5,7 +5,7 @@ from nicegui import app as nicegui_app
 from nicegui import ui
 from spesometro_db.coda import FabbricaSessioni
 
-from spesometro_web import revisione, salvataggio
+from spesometro_web import magazzino, revisione, salvataggio
 from spesometro_web.matching.riprova import (
     LetturaMatchingHome,
     funzione_riprova,
@@ -55,6 +55,7 @@ def mount_ui(
         caricamento_acceso=caricamento_acceso,
     )
     revisione.registra_pagine(session_factory=session_factory)
+    magazzino.registra_pagine(session_factory=session_factory, orologio=orologio)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)

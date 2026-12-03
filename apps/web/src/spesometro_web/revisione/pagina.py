@@ -22,6 +22,12 @@ la spunta «attributi verificati», e conferma del formato stimato), con `Contes
 scrivere e ridisegnare l'elenco.
 I dialoghi delle azioni stanno in `dialoghi.py`, con i loro selettori.
 
+Il magazzino si ricalcola (`ContestoRevisione.dopo_la_scrittura`, ADR 0022 punto 6) dopo il
+commit di ogni azione riuscita che può cambiare prodotto, gruppo o formato delle righe: cambia
+prodotto, cambia gruppo, sposta in gruppo nuovo, correggi (anche dai «Da completare»), rifiuta.
+Non dopo «Conferma» e «Conferma formato», che non cambiano gli acquisti, né dopo «È un
+prodotto», che accoda un matching: ricalcola quello, alla fine.
+
 Logica pura, testata in CI: `testo_formato` e `formato_in_evidenza` (il formato proposto dal
 modello si vede subito), `testo_attributi`, `da_verificare` e `testo_riga_messa_da_parte`.
 
@@ -36,6 +42,7 @@ in `dialoghi.py`.
 
 import logging
 from decimal import Decimal
+from functools import partial
 
 from nicegui import ui
 from spesometro_core import Catena, UnitaDiVendita
@@ -64,6 +71,7 @@ from spesometro_web.revisione.dialoghi import (
     pulsante_correggi,
 )
 from spesometro_web.revisione.messe_da_parte import rimetti_da_abbinare
+from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
 
@@ -147,8 +155,10 @@ def _pulsante_rifiuta(elemento: AbbinamentoInRevisione, contesto: ContestoRevisi
 
     async def rifiuta() -> None:
         async with contesto.session_factory() as session, session.begin():
-            await rifiuta_abbinamento(session, user_id=contesto.user_id, alias_id=elemento.id)
-        await contesto.aggiorna()
+            rifiutato = await rifiuta_abbinamento(
+                session, user_id=contesto.user_id, alias_id=elemento.id
+            )
+        await contesto.dopo_la_scrittura(cambia_gli_acquisti=rifiutato)
 
     ui.button("Rifiuta", on_click=rifiuta).props("flat color=negative").mark(
         f"rifiuta rifiuta-{elemento.id}"
@@ -306,7 +316,10 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
             await elenco.refresh()
 
         contesto = ContestoRevisione(
-            session_factory=session_factory, user_id=user_id, aggiorna=aggiorna
+            session_factory=session_factory,
+            user_id=user_id,
+            aggiorna=aggiorna,
+            ricalcola=partial(ricalcola_magazzino_dopo, session_factory, user_id),
         )
         ui.label("Coda di revisione").classes("text-2xl")
         ui.label(
