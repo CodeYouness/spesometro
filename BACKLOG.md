@@ -21,11 +21,12 @@ Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi
 
 ## S2
 
-Primi due ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
+Primi tre ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | codice fatto (2/12), da unire; verifica sul deploy aperta | 02, 03, 08     |
+| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | codice fatto (3/12), ramo locale; eval reale e Railway aperti | 10             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
 Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
@@ -41,3 +42,8 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **Schema JSON degli importi mandato al provider** (revisione del ticket 06, 2/12). `model_json_schema(mode="validation")` in `volantino.py` (e probabilmente lo stesso negli scontrini) genera `anyOf [number, string]` per gli importi `Decimal`: il provider vede due tipi e può rispondere con una stringa come «4,90 €/kg». Oggi lo compensa il prompt (`prezzo_unitario`: solo il numero, con il punto). Correggerlo cambia la richiesta: serve una nuova versione del prompt, nuove cassette e nuove corse dell'eval.
 - **Doppio caricamento concorrente dello stesso file** (revisione di S2-10, 2/12). `cerca_doppione` e `carica_scontrino` non sono atomici: due schede o un doppio invio nello stesso istante creano due bozze e due originali. Con due utenti è raro e senza danni (la seconda conferma è bloccata dalla chiave naturale). Cura: `pg_advisory_xact_lock` su utente e impronta attorno a controllo e accodamento.
 - **Esecuzione tardiva con due processi** (revisione di S2-10, 2/12). `completa`/`fallisci` scrivono solo se il `Job` è `running`, ma non distinguono due esecuzioni entrambe `running` (lease scaduto durante un deploy sovrapposto): servirebbe confrontare anche `tentativi`. Con 1 replica e 1 worker non succede.
+- **Due worker sullo stesso testo** (revisione di S2-11, 3/12). Due `Job` di matching in parallelo sullo stesso testo grezzo creano due prodotti: `ON CONFLICT DO NOTHING` sull'alias fa vincere il primo e lascia il secondo prodotto senza alias. Con 1 worker non succede; il prodotto orfano resta fuori da revisione e candidati. Da chiudere se si passa a più worker.
+- **Costo dei tentativi falliti del matching** (revisione di S2-11, 3/12). Un `Job` che fallisce dopo la risposta del modello ripaga la chiamata al tentativo successivo, e il costo del tentativo perso non resta scritto. Lo stesso vale se la chiamata supera il lease di 5 minuti (429 di Mistral con backoff): la riesecuzione è sicura ma paga due volte.
+- **Ordine delle righe dello scontrino** (S2-11, 3/12). `receipt_line` non ha una colonna d'ordine: al modello le righe vanno ordinate per testo grezzo, non come sullo scontrino. Serve una colonna di posizione se il contesto delle righe vicine aiuta il matching o se la UI deve mostrare lo scontrino com'è.
+- **«Riprova» e «Rifiuta» in revisione** (S2-11, 3/12). Un errore del database durante il clic su «Riprova» in home non mostra alcun messaggio; «Rifiuta» non chiede conferma.
+- **Da verificare sui servizi reali** (S2-10 e S2-11, 3/12). `DELETE` su Supabase Storage di un oggetto assente e autenticazione col solo `apikey`; `extensions.similarity` su Supabase. Provati solo con finti e col Postgres dei test.
