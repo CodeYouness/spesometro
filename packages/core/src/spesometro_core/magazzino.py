@@ -66,7 +66,8 @@ class RigaAcquistata:
 def quantita_in_unita_base(riga: RigaAcquistata) -> Decimal | None:
     """Quantità della riga in `unità_base` del gruppo; `None` se la riga non conta.
 
-    Righe senza prodotto, «non prodotto» e prodotti senza gruppo li esclude la query.
+    Righe senza prodotto, «non prodotto», resi (prezzo negativo) e prodotti senza gruppo li
+    esclude la query.
     """
     if riga.quantita <= 0 or riga.unita_base_prodotto not in (None, riga.unita_base_gruppo):
         return None

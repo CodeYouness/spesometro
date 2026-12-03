@@ -87,8 +87,13 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
     gruppi, in una sola query su righe, scontrini, prodotti e gruppi.
 
     Il join esclude le righe senza prodotto e i prodotti senza gruppo; il filtro, le righe «non
-    prodotto». Le righe che non si portano in `unità_base` (formato mancante o incompatibile) le
-    scarta `quantita_in_unita_base`. Il giorno di un acquisto è la data di `receipt.data_ora`.
+    prodotto» e i resi. Le righe che non si portano in `unità_base` (formato mancante o
+    incompatibile) le scarta `quantita_in_unita_base`. Il giorno di un acquisto è la data di
+    `receipt.data_ora`.
+
+    Un reso è una riga con `quantita` positiva e `prezzo` negativo, abbinata come un prodotto:
+    non è un acquisto e non può essere l'ultimo acquisto (revisione di magazzino-lista). Limite:
+    il reso non toglie nulla all'acquisto originale, che resta con la quantità comprata.
     """
     righe = await session.execute(
         select(
@@ -122,7 +127,11 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
             ProductGroup,
             (ProductGroup.user_id == Product.user_id) & (ProductGroup.id == Product.group_id),
         )
-        .where(ReceiptLine.user_id == user_id, ReceiptLine.non_prodotto.is_(False))
+        .where(
+            ReceiptLine.user_id == user_id,
+            ReceiptLine.non_prodotto.is_(False),
+            ReceiptLine.prezzo >= 0,
+        )
     )
     valide = []
     for r in righe:

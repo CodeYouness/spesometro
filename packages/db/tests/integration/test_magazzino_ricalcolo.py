@@ -311,3 +311,34 @@ async def test_gli_acquisti_e_il_magazzino_dell_altro_utente_restano_intatti(
     suo_dopo = await _inventario(fabbrica, altro)
     assert set(suo_dopo) == {suo_latte, suo_pane}
     assert {g: r.xmin for g, r in suo_dopo.items()} == {g: r.xmin for g, r in suo_prima.items()}
+
+
+async def test_un_reso_il_giorno_dopo_non_e_un_acquisto_ne_l_ultimo_acquisto(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 2: il reso è una riga con quantità positiva e prezzo negativo,
+    # abbinata come un prodotto. Non conta: un solo acquisto, livello 0, data dell'acquisto.
+    io = await utente(fabbrica)
+    latte = await gruppo(fabbrica, io)
+    uht = await prodotto(fabbrica, io, latte)
+    await acquisto(fabbrica, io, uht, data_ora=datetime(2026, 11, 1, 9))
+    reso = await scontrino(fabbrica, io, data_ora=datetime(2026, 11, 2, 9))
+    await riga(fabbrica, io, reso, uht, testo_grezzo="RESO LATTE UHT", prezzo=Decimal("-1.00"))
+
+    assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 1), Decimal(1)),)}
+    await _ricalcola(fabbrica, io)
+    voce = (await _inventario(fabbrica, io))[latte].InventoryItem
+    assert (voce.livello, voce.data_ultimo_acquisto) == (0, date(2026, 11, 1))
+
+
+async def test_un_reso_nello_stesso_scontrino_non_raddoppia_la_quantita(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await utente(fabbrica)
+    latte = await gruppo(fabbrica, io)
+    uht = await prodotto(fabbrica, io, latte)
+    receipt_id = await scontrino(fabbrica, io, data_ora=datetime(2026, 11, 1, 9))
+    await riga(fabbrica, io, receipt_id, uht, quantita=Decimal("2"))
+    await riga(fabbrica, io, receipt_id, uht, testo_grezzo="RESO", prezzo=Decimal("-1.00"))
+
+    assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 1), Decimal(2)),)}
