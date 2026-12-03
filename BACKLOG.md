@@ -32,6 +32,14 @@ Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta ver
 
 Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
 
+## S3
+
+Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-volantini/spec.md`, ticket in `.scratch/salvataggio-volantini/issues/`, ADR 0023).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | codice fatto (3/12): ticket 01–12, PR #12; ticket 13 umano aperto (migrazione 0004 in produzione prima del merge, bucket `flyers`, verifica sul deploy) | S2-11, S2-12 |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
@@ -49,7 +57,10 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **Ordine delle righe dello scontrino** (S2-11, 3/12). `receipt_line` non ha una colonna d'ordine: al modello le righe vanno ordinate per testo grezzo, non come sullo scontrino. Serve una colonna di posizione se il contesto delle righe vicine aiuta il matching o se la UI deve mostrare lo scontrino com'è.
 - **«Riprova» e «Rifiuta» in revisione** (S2-11, 3/12). Un errore del database durante il clic su «Riprova» in home non mostra alcun messaggio; «Rifiuta» non chiede conferma.
 - **Da verificare sui servizi reali** (S2-10 e S2-11, 3/12). `DELETE` su Supabase Storage di un oggetto assente e autenticazione col solo `apikey`; `extensions.similarity` su Supabase. Provati solo con finti e col Postgres dei test.
-- **Salvataggio di volantini e offerte** (grilling di S2-12, 3/12). L'app non salva `Flyer` né `Offer`: l'estrazione dei volantini vive solo nell'eval. È la prima feature di S3 (caricamento, `Job`, validatore, matching delle offerte ai gruppi); senza, niente verdetto né soglia di viaggio, e la lista resta divisa per negozio dell'ultimo acquisto.
+- **Pagina di volantino fallita per lease scaduto** (S3-1, 3/12). Se un `Job` di pagina finisce `failed` perché il lease scade tre volte (`libera_lease_scaduti`), nessuno accoda il `matching_volantino` di fine giro: le offerte delle altre pagine restano senza gruppo finché una riprova delle pagine fallite o una riprova delle offerte valide non lo rifà. Cura: accodarlo anche da `libera_lease_scaduti` o in una passata delle pulizie.
+- **`matching_volantino` lungo** (S3-1, 3/12). Una query a trigrammi per offerta e le offerte in zona grigia al modello a blocchi da 20, in sequenza: con 60 pagine e i 429 di Mistral può superare il lease di 5 minuti (la riesecuzione è sicura, ma ripaga il modello). Misurare sul deploy; se serve, lease più lungo per quel tipo.
+- **Prop `batch` dell'upload dei volantini** (S3-1, 3/12). I test consegnano i file con `handle_uploads`: che Quasar mandi tutte le immagini scelte in una richiesta sola va verificato nel browser sul deploy (ticket 13).
+- **Doppio caricamento concorrente dello stesso volantino** (S3-1, 3/12). Come per gli scontrini: `cerca_doppione` e l'accodamento non sono atomici; due preparazioni dello stesso file possono nascere insieme; alla conferma vince la prima (`GiaSalvato`, o il vincolo unico su utente e `sha256` se le conferme sono simultanee: errore senza messaggio).
 - **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
 - **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
 
