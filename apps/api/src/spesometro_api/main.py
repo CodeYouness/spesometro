@@ -76,4 +76,5 @@ mount_ui(
     orologio=orologio_utc,
     # Kill switch dell'upload: solo la pagina di caricamento; il worker non lo riceve.
     caricamento_acceso=impostazioni.caricamento_acceso,
+    caricamento_volantini_acceso=impostazioni.caricamento_volantini_acceso,
 )

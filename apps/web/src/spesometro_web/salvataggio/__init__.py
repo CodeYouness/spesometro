@@ -5,6 +5,9 @@ Storage e orologio. I ticket successivi aggiungono pagine qui, senza toccare il 
 Il worker lo crea il ciclo di vita dell'app con `crea_worker`.
 """
 
+import asyncio
+import logging
+from datetime import datetime
 from functools import partial
 
 from spesometro_core.provider.base import Provider
@@ -17,6 +20,8 @@ from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estraz
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.storage import Storage
+
+log = logging.getLogger(__name__)
 
 
 def registra_pagine(
@@ -90,5 +95,33 @@ def crea_worker(
         session_factory=session_factory,
         esecutori=esecutori,
         orologio=orologio,
-        pulizie=partial(esegui_pulizie, session_factory=session_factory, storage=storage),
+        pulizie=partial(
+            _pulizie,
+            session_factory=session_factory,
+            storage=storage,
+            storage_volantini=storage_volantini,
+        ),
     )
+
+
+async def _pulizie(
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    storage_volantini: Storage | None,
+    adesso: datetime,
+) -> None:
+    """La passata oraria: scontrini, poi volantini. Un errore negli scontrini non salta i
+    volantini (`CancelledError` sale)."""
+    try:
+        await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Pulizie degli scontrini non riuscite: %s", type(errore).__name__)
+    if storage_volantini is not None:
+        from spesometro_web.volantini.pulizie import esegui_pulizie_volantini
+
+        await esegui_pulizie_volantini(
+            session_factory=session_factory, storage=storage_volantini, adesso=adesso
+        )

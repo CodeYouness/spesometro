@@ -27,6 +27,9 @@ class Impostazioni:
     # Kill switch dell'upload (`CARICAMENTO_SCONTRINI`): lo legge solo la pagina di
     # caricamento, mai il worker, così i `Job` già in coda proseguono.
     caricamento_acceso: bool = True
+    # Kill switch del caricamento dei volantini (`CARICAMENTO_VOLANTINI`), indipendente da
+    # quello degli scontrini: solo la pagina di caricamento lo legge.
+    caricamento_volantini_acceso: bool = True
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -47,21 +50,27 @@ class Impostazioni:
             provider=_provider(crea_provider, ambiente),
             provider_testo=_provider(crea_provider_testo, ambiente),
             caricamento_acceso=_caricamento_acceso(ambiente),
+            caricamento_volantini_acceso=_caricamento_acceso(
+                ambiente, VARIABILE_CARICAMENTO_VOLANTINI
+            ),
         )
 
 
 VARIABILE_CARICAMENTO = "CARICAMENTO_SCONTRINI"
+VARIABILE_CARICAMENTO_VOLANTINI = "CARICAMENTO_VOLANTINI"
 _VALORI_CARICAMENTO = {"acceso": True, "spento": False}
 
 
-def _caricamento_acceso(ambiente: Mapping[str, str]) -> bool:
+def _caricamento_acceso(
+    ambiente: Mapping[str, str], variabile: str = VARIABILE_CARICAMENTO
+) -> bool:
     """`acceso` | `spento`; mancante o vuota vale `acceso`, ogni altro valore ferma l'avvio."""
-    valore = ambiente.get(VARIABILE_CARICAMENTO, "") or "acceso"
+    valore = ambiente.get(variabile, "") or "acceso"
     try:
         return _VALORI_CARICAMENTO[valore]
     except KeyError:
         raise RuntimeError(
-            f"Variabile d'ambiente {VARIABILE_CARICAMENTO} non valida: usa acceso oppure spento"
+            f"Variabile d'ambiente {variabile} non valida: usa acceso oppure spento"
         ) from None
 
 
