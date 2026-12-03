@@ -1,6 +1,7 @@
 """Pagina `/magazzino`: per ogni gruppo comprato, cosa c'è in casa e quanto è affidabile la stima.
 
-Sola lettura, utente dalla sessione e mai dall'URL. Le voci vengono da `voci_magazzino`; stato e
+Utente dalla sessione e mai dall'URL. All'apertura il ricalcolo del magazzino
+(`ricalcola_magazzino_dopo`, idempotente), poi le voci da `voci_magazzino`; stato e
 residuo da `scorta` con oggi = `oggi_in_italia(orologio())`. Una riga per gruppo: nome, stato,
 residuo con «≈» (solo al livello 1, «in casa»), «stima provvisoria» sotto i 3 acquisti
 (`stima_provvisoria`, decisione 2 del 3/12), data dell'ultimo acquisto e badge «non rivisto».
@@ -25,6 +26,7 @@ from starlette.responses import RedirectResponse
 from spesometro_web.badge import badge_non_rivisto
 from spesometro_web.magazzino import testi
 from spesometro_web.orologio import Orologio
+from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.sessione import utente_corrente_id
 
 log = logging.getLogger(__name__)
@@ -78,6 +80,9 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
 
         ui.label("Magazzino").classes("text-2xl")
         ui.link("Home", "/").mark("link-home")
+        # Prima di leggere, il ricalcolo (idempotente): rimedia a un ricalcolo fallito dopo il
+        # matching e alle righe abbinate prima del magazzino. Se fallisce, si legge quello che c'è.
+        await ricalcola_magazzino_dopo(session_factory, user_id)
         voci = await leggi_voci(session_factory, user_id)
         if voci is None:
             ui.label(testi.TESTO_MAGAZZINO_NON_DISPONIBILE).mark("magazzino-non-disponibile")

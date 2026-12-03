@@ -1,12 +1,17 @@
-"""Ricalcolo del magazzino dopo il matching e dopo la revisione (ADR 0022 punto 6).
+"""Ricalcolo del magazzino dopo il matching, dopo la revisione e all'apertura di `/magazzino` e
+`/lista` (ADR 0022 punto 6).
 
 L'unico punto del pacchetto web che compone `spesometro_db.magazzino.ricalcola_magazzino` con
-chi cambia gli acquisti: il `Job` di matching (`matching.esecuzione`) e le azioni della pagina
-di revisione (`revisione.dialoghi.ContestoRevisione`). `spesometro_db` non importa da qui.
+chi cambia gli acquisti, il `Job` di matching (`matching.esecuzione`) e le azioni della pagina
+di revisione (`revisione.dialoghi.ContestoRevisione`), e con chi li legge, le pagine del
+magazzino (`magazzino.pagina_magazzino`, `magazzino.pagina_lista`). `spesometro_db` non importa
+da qui.
 
 Il ricalcolo gira dopo il commit dell'azione, in una transazione sua: se fallisce l'azione (o il
 `Job`) resta riuscita, l'errore finisce nei log e il prossimo ricalcolo rimedia, perché
-`ricalcola_magazzino` riallinea tutto `inventory_item` dell'utente.
+`ricalcola_magazzino` riallinea tutto `inventory_item` dell'utente. Le pagine ricalcolano prima
+di leggere: rimediano a un ricalcolo fallito e alle righe abbinate prima del magazzino; è
+idempotente e non scrive se nulla è cambiato. Se fallisce, la pagina mostra quello che c'è.
 """
 
 import asyncio

@@ -8,11 +8,13 @@ importano: i test di `apps` si raccolgono prima e il modulo non sarebbe ancora n
 """
 
 import itertools
+import sys
 import uuid
 from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from nicegui import ElementFilter
 from nicegui.testing import User
 from spesometro_db import crea_profilo
@@ -209,3 +211,44 @@ async def test_senza_inventory_item_la_pagina_lo_dice_e_non_mostra_l_altro_utent
     await user.should_not_see(marker="magazzino")
     await user.should_not_see(marker=f"gruppo-{suo}")
     await user.should_not_see("latte dell'altro")
+
+
+async def test_aprendo_la_pagina_entrano_le_righe_abbinate_senza_inventory_item(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    # Revisione, difetto 4: righe abbinate prima di questo ramo, o un ricalcolo fallito dopo il
+    # matching. La pagina ricalcola all'apertura, prima di leggere.
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{latte}")
+    await user.should_not_see(marker="magazzino-vuoto")
+
+
+async def test_se_il_ricalcolo_all_apertura_fallisce_la_pagina_mostra_quello_che_c_e(
+    user: User,
+    fabbrica: Fabbrica,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _ricalcola(fabbrica)
+    await _entra(user)
+
+    async def ricalcolo_rotto(*args: Any, **kwargs: Any) -> None:
+        raise OSError("pooler giù")
+
+    # Il modulo che usa la pagina di questo test è quello in `sys.modules` dopo l'esecuzione del
+    # main file (NiceGUI toglie i moduli delle pagine dopo ogni test), non quello di un import.
+    monkeypatch.setattr(
+        sys.modules["spesometro_web.ricalcolo"], "ricalcola_magazzino", ricalcolo_rotto
+    )
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"gruppo-{latte}")
+    assert "Ricalcolo del magazzino non riuscito: OSError" in caplog.text
