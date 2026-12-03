@@ -20,6 +20,7 @@ from spesometro_web.salvataggio.worker import Esecutore
 from spesometro_web.storage import Storage
 from spesometro_web.volantini import (
     pagina_caricamento,
+    pagina_offerte,
     pagina_preparazione,
     pagina_volantino,
 )
@@ -48,6 +49,7 @@ def registra_pagine(
     )
     pagina_preparazione.registra(session_factory=session_factory, storage=storage)
     pagina_volantino.registra(session_factory=session_factory, storage=storage)
+    pagina_offerte.registra(session_factory=session_factory, orologio=orologio)
 
 
 def esecutori(

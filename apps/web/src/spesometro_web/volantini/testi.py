@@ -1,11 +1,12 @@
 """Testi delle pagine dei volantini: funzioni pure, testate in CI."""
 
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 
 from spesometro_core import Catena, TipoVolantino
 from spesometro_core.offerte_volantino import StatoVolantino
-from spesometro_db.volantini import ConteggiPagine
+from spesometro_db.volantini import ConteggiPagine, OffertaLetta
 
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 
@@ -75,3 +76,70 @@ NOMI_MOTIVO = {
     "prezzi_incoerenti": "prezzi che non tornano",
     "non_valida": "dati fuori dai limiti",
 }
+
+
+# --- `/offerte` ------------------------------------------------------------------------------
+
+ORDINE_CATENE = (Catena.LIDL, Catena.EUROSPIN, Catena.COOP)
+NOMI_CONDIZIONE = {"carta_fedelta": "con carta fedeltà", "multi_acquisto": "multi-acquisto"}
+SIMBOLO_UNITA = {"kg": "kg", "L": "l", "pezzo": "pezzo"}
+NESSUN_VALORE = "—"
+
+
+def euro(importo: Decimal) -> str:
+    return f"{importo:.2f}".replace(".", ",") + " €"
+
+
+def testo_con_marca(testo_grezzo: str, marca: str | None) -> str:
+    """Il testo con la marca davanti, se c'è e non è già nel testo."""
+    if marca and marca.casefold() not in testo_grezzo.casefold():
+        return f"{marca} — {testo_grezzo}"
+    return testo_grezzo
+
+
+def testo_prezzo_unitario(prezzo: Decimal | None, unita: str | None) -> str:
+    """«2,58 €/kg»; «—» senza prezzo unitario (l'offerta è fuori dai confronti)."""
+    if prezzo is None:
+        return NESSUN_VALORE
+    testo = euro(prezzo.quantize(Decimal("0.01")))
+    return f"{testo}/{SIMBOLO_UNITA.get(unita, unita)}" if unita else testo
+
+
+def testo_condizione(condizione: str, quantita_minima: int | None, limite_pezzi: int | None) -> str:
+    """«con carta fedeltà», «multi-acquisto da 2», «max 4 pezzi»; «—» se nessuna."""
+    parti = []
+    nome = NOMI_CONDIZIONE.get(condizione)
+    if nome:
+        parti.append(f"{nome} da {quantita_minima}" if quantita_minima else nome)
+    elif quantita_minima:
+        parti.append(f"da {quantita_minima} pezzi")
+    if limite_pezzi:
+        parti.append(f"max {limite_pezzi} {'pezzo' if limite_pezzi == 1 else 'pezzi'}")
+    return ", ".join(parti) or NESSUN_VALORE
+
+
+def testo_confidenza(confidenza: Decimal | None) -> str:
+    return NESSUN_VALORE if confidenza is None else f"{confidenza:.2f}".replace(".", ",")
+
+
+def offerte_per_catena[T: OffertaLetta](
+    offerte: Sequence[T], *, tutte: bool
+) -> list[tuple[str, list[T]]]:
+    """Le offerte divise per catena nell'ordine Lidl, Eurospin, Coop (le catene vuote fuori);
+    di default solo quelle con gruppo, con `tutte` anche le altre. Dentro una catena per nome
+    del gruppo, poi per testo; le non mappate in fondo."""
+    scelte = [o for o in offerte if tutte or o.group_id is not None]
+    divise: list[tuple[str, list[T]]] = []
+    for catena in ORDINE_CATENE:
+        della_catena = sorted(
+            (o for o in scelte if o.catena == catena.value),
+            key=lambda o: (
+                o.nome_gruppo is None,
+                (o.nome_gruppo or "").casefold(),
+                o.testo_grezzo.casefold(),
+                str(o.id),
+            ),
+        )
+        if della_catena:
+            divise.append((catena.value, della_catena))
+    return divise

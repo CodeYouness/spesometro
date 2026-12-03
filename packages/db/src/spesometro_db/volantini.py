@@ -17,6 +17,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
@@ -28,7 +29,7 @@ from sqlalchemy import ColumnElement, and_, delete, func, insert, select, text, 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.coda import accoda_in_sessione
-from spesometro_db.models import Flyer, Job, Offer
+from spesometro_db.models import Flyer, Job, Offer, ProductGroup
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
 
@@ -599,3 +600,86 @@ async def elimina_volantino(
         )
         await session.execute(delete(Flyer).where(Flyer.id == flyer_id, Flyer.user_id == user_id))
     return [p for p in percorsi if p]
+
+
+# --- `/offerte` e «non è questo» (ticket 10) -------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class OffertaLetta:
+    """Un'offerta valida per `/offerte`, con la catena del `Flyer` e il nome del gruppo."""
+
+    id: uuid.UUID
+    catena: str
+    testo_grezzo: str
+    marca: str | None
+    prezzo_confezione: Decimal | None
+    prezzo_unitario: Decimal | None
+    unita: str | None
+    condizione: str
+    quantita_minima: int | None
+    limite_pezzi: int | None
+    validita_da: date | None
+    validita_a: date | None
+    group_id: uuid.UUID | None
+    nome_gruppo: str | None
+    confidenza: Decimal | None
+
+
+async def offerte_valide(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, oggi: date
+) -> list[OffertaLetta]:
+    """Le offerte dell'utente valide `oggi` (`validita_da` ≤ oggi ≤ `validita_a`), con o senza
+    gruppo; l'ordine lo decide la pagina."""
+    async with session_factory() as session:
+        righe = await session.execute(
+            select(
+                Offer.id,
+                Flyer.catena,
+                Offer.testo_grezzo,
+                Offer.marca,
+                Offer.prezzo_confezione,
+                Offer.prezzo_unitario,
+                Offer.unita,
+                Offer.condizione,
+                Offer.quantita_minima,
+                Offer.limite_pezzi,
+                Offer.validita_da,
+                Offer.validita_a,
+                Offer.group_id,
+                ProductGroup.nome.label("nome_gruppo"),
+                Offer.confidenza,
+            )
+            .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
+            .outerjoin(
+                ProductGroup,
+                (ProductGroup.user_id == Offer.user_id) & (ProductGroup.id == Offer.group_id),
+            )
+            .where(
+                Offer.user_id == user_id,
+                Offer.validita_da <= oggi,
+                Offer.validita_a >= oggi,
+            )
+        )
+        return [OffertaLetta(**r._mapping) for r in righe]
+
+
+async def stacca_offerta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, offer_id: uuid.UUID
+) -> bool:
+    """«Non è questo»: l'offerta dell'utente perde gruppo e prodotto, ricorda il gruppo tolto
+    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `False` se non è sua o
+    non ha un gruppo. Le offerte non toccano il magazzino: nessun ricalcolo."""
+    async with session_factory() as session, session.begin():
+        riga = await session.execute(
+            update(Offer)
+            .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+            .values(
+                gruppo_rifiutato_id=Offer.group_id,
+                group_id=None,
+                product_id=None,
+                stato=StatoProvenienza.RIFIUTATO.value,
+            )
+            .returning(Offer.id)
+        )
+        return riga.scalar_one_or_none() is not None
