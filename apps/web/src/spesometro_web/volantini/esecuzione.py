@@ -23,6 +23,7 @@ from typing import Any
 from spesometro_core import StatoJob
 from spesometro_core.estrazione_pagina_volantino import EsitoPagina, estrai_pagina_volantino
 from spesometro_core.provider.base import Provider
+from spesometro_core.rasterizzazione import ErrorePdf, TroppePagine, rasterizza_pdf
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.volantini import (
@@ -37,11 +38,16 @@ from spesometro_db.volantini import (
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import Decisione, fallimento_di
 from spesometro_web.storage import Storage
-from spesometro_web.volantini.caricamento import elimina_file
+from spesometro_web.volantini.caricamento import elimina_file, percorso_pagina
 
 log = logging.getLogger(__name__)
 
 ESECUZIONE_TARDIVA = "Job %s: non più running (esecuzione arrivata tardi), nulla scritto"
+
+
+def risultato_respinta(motivo: str) -> dict[str, Any]:
+    """Il volantino respinto dopo la rasterizzazione (oltre il tetto di pagine)."""
+    return {CHIAVE_ESITO: EsitoPreparazione.RESPINTA.value, "motivo": motivo, CHIAVE_PAGINE: []}
 
 
 def risultato_preparazione(pagine: list[str]) -> dict[str, Any]:
@@ -62,13 +68,51 @@ async def esegui_preparazione(
     provider: Provider,
     orologio: Orologio,
 ) -> None:
-    """Prepara il volantino: pagine pronte e testata da confermare."""
+    """Prepara il volantino: pagine pronte e testata da confermare.
+
+    Un PDF si rasterizza in un thread; le pagine vanno nel bucket accanto al PDF, che poi esce.
+    Oltre il tetto di pagine: esito `respinta` col motivo, nessun file rimasto. Un PDF
+    illeggibile: `failed` subito. Errori dello Storage: passeggeri, di nuovo in coda (le pagine
+    si riscrivono allo stesso percorso).
+    """
     payload = job.payload or {}
-    pagine = list(payload.get(CHIAVE_PAGINE) or [])
+    pdf: str | None = payload.get("pdf")
+    try:
+        pagine = list(payload.get(CHIAVE_PAGINE) or [])
+        if pdf is not None:
+            pagine = await _rasterizza(job, pdf, storage)
+    except asyncio.CancelledError:
+        raise
+    except TroppePagine as errore:
+        if await completa(session_factory, job.id, risultato_respinta(str(errore))):
+            await elimina_file(storage, [pdf] if pdf else [], job_id=job.id)
+        return
+    except ErrorePdf as errore:
+        if await fallisci(session_factory, job.id, f"ErrorePdf: {errore}"):
+            await elimina_file(storage, [pdf] if pdf else [], job_id=job.id)
+        return
+    except Exception as errore:
+        tipo = type(errore).__name__
+        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        log.warning("Job %s: preparazione non riuscita (%s), ora %s", job.id, tipo, stato)
+        return
     if await completa(session_factory, job.id, risultato_preparazione(pagine)):
         log.info("Job %s: testata da confermare (%d pagine)", job.id, len(pagine))
+        if pdf is not None:
+            await elimina_file(storage, [pdf], job_id=job.id)
     else:
         log.warning(ESECUZIONE_TARDIVA, job.id)
+
+
+async def _rasterizza(job: JobPreso, pdf: str, storage: Storage) -> list[str]:
+    """Il PDF in pagine JPEG nel bucket, ai percorsi `pagina-NNN` del `Job`; restituisce i
+    percorsi. La rasterizzazione gira in un thread (CLAUDE.md: niente `run.cpu_bound`)."""
+    dati = await storage.scarica(pdf)
+    jpeg = await asyncio.to_thread(rasterizza_pdf, dati)
+    percorsi = [percorso_pagina(job.user_id, job.id, n) for n in range(1, len(jpeg) + 1)]
+    for percorso, contenuto in zip(percorsi, jpeg, strict=True):
+        await storage.carica(percorso, contenuto, "image/jpeg")
+    return percorsi
 
 
 def risultato_pagina(esito: EsitoPagina, salvate: int) -> dict[str, Any]:

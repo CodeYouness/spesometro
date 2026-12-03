@@ -67,3 +67,35 @@ def test_jpeg_png_webp_accettati(formato: str) -> None:
 
 def test_nessun_file_respinto() -> None:
     assert accetta([]) is Rifiuto.NESSUN_FILE
+
+
+def test_pdf_oltre_25_mb_respinto() -> None:
+    assert accetta([FileCaricato("v.pdf", PDF + b"0" * 25 * 1024 * 1024)]) is (
+        Rifiuto.PDF_TROPPO_GRANDE
+    )
+
+
+def test_immagine_oltre_5_mb_respinta() -> None:
+    grande = _immagine() + b"\0" * (5 * 1024 * 1024)
+    assert accetta([FileCaricato("a.png", grande)]) is Rifiuto.IMMAGINE_TROPPO_GRANDE
+
+
+def test_piu_di_60_immagini_respinte() -> None:
+    pagina = _immagine()
+    assert accetta([FileCaricato(f"{n}.png", pagina) for n in range(61)]) is Rifiuto.TROPPE_PAGINE
+    assert isinstance(
+        accetta([FileCaricato(f"{n}.png", pagina) for n in range(60)]), VolantinoCaricato
+    )
+
+
+def test_pdf_insieme_a_immagini_o_due_pdf_respinti() -> None:
+    assert accetta([FileCaricato("v.pdf", PDF), FileCaricato("a.png", _immagine())]) is (
+        Rifiuto.PDF_E_IMMAGINI
+    )
+    assert accetta([FileCaricato("v.pdf", PDF), FileCaricato("w.pdf", PDF)]) is Rifiuto.PIU_PDF
+
+
+@pytest.mark.parametrize("contenuto", [b"testo qualsiasi", _immagine("GIF"), _immagine("BMP")])
+def test_formato_non_accettato_dal_contenuto(contenuto: bytes) -> None:
+    # L'estensione non conta: un GIF chiamato .png resta un GIF.
+    assert accetta([FileCaricato("pagina.png", contenuto)]) is Rifiuto.FORMATO_NON_ACCETTATO

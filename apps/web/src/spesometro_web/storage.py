@@ -47,7 +47,8 @@ class ClienteSupabaseStorage:
             "carica",
             "POST",
             f"{self._oggetti}/{self._bucket}/{percorso}",
-            headers={"Content-Type": content_type},
+            # `x-upsert`: un `Job` ripetuto riscrive lo stesso percorso invece di fallire (409).
+            headers={"Content-Type": content_type, "x-upsert": "true"},
             content=contenuto,
         )
 

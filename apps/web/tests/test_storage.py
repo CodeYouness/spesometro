@@ -22,6 +22,8 @@ async def test_carica_invia_i_byte_nel_bucket_receipts_con_la_chiave(httpx2_mock
     richiesta = httpx2_mock.get_request()
     assert richiesta.headers["apikey"] == CHIAVE
     assert richiesta.headers["content-type"] == "image/png"
+    # Un `Job` ripetuto riscrive lo stesso percorso.
+    assert richiesta.headers["x-upsert"] == "true"
     assert richiesta.content == b"\x89PNG-finto"
 
 
