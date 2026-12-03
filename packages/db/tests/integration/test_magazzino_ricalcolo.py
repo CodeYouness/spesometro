@@ -16,7 +16,8 @@ from spesometro_db import create_engine, create_session_factory
 from spesometro_db.magazzino import acquisti_dei_gruppi, ricalcola_magazzino
 from spesometro_db.models import InventoryItem, ProductAlias
 from spesometro_db.revisione import cambia_gruppo, rifiuta_abbinamento
-from sqlalchemy import insert, literal_column, select
+from sqlalchemy import insert, literal_column, select, text
+from sqlalchemy.exc import DBAPIError
 
 from packages.db.tests.integration.dati_magazzino import (
     Fabbrica,
@@ -342,3 +343,36 @@ async def test_un_reso_nello_stesso_scontrino_non_raddoppia_la_quantita(
     await riga(fabbrica, io, receipt_id, uht, testo_grezzo="RESO", prezzo=Decimal("-1.00"))
 
     assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 1), Decimal(2)),)}
+
+
+async def test_il_ricalcolo_aspetta_quello_dello_stesso_utente_ancora_aperto(
+    fabbrica: Fabbrica,
+) -> None:
+    # Revisione, difetto 3: due ricalcoli concorrenti dello stesso utente. Il primo tiene la
+    # transazione aperta; il secondo non procede finché il primo non chiude (lock di 200 ms per
+    # dimostrarlo senza aspettare). Un altro utente non aspetta. Il magazzino è già allineato:
+    # nessuno dei due scrive, quindi nessun lock di riga li mette in fila al posto del lock.
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    for user_id in (io, altro):
+        latte = await gruppo(fabbrica, user_id)
+        uht = await prodotto(fabbrica, user_id, latte)
+        await acquisto(fabbrica, user_id, uht, data_ora=datetime(2026, 11, 1, 9))
+        await _ricalcola(fabbrica, user_id)
+
+    async with fabbrica() as primo, primo.begin():
+        await ricalcola_magazzino(primo, user_id=io)
+        async with fabbrica() as secondo:
+            with pytest.raises(DBAPIError) as errore:
+                async with secondo.begin():
+                    await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
+                    await ricalcola_magazzino(secondo, user_id=io)
+            assert errore.value.orig is not None
+            assert getattr(errore.value.orig, "sqlstate", None) == "55P03"  # lock_not_available
+        async with fabbrica() as dell_altro, dell_altro.begin():
+            await dell_altro.execute(text("SET LOCAL lock_timeout = '200ms'"))
+            await ricalcola_magazzino(dell_altro, user_id=altro)
+
+    # Chiusa la prima transazione, il secondo ricalcolo procede.
+    async with fabbrica() as secondo, secondo.begin():
+        await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
+        await ricalcola_magazzino(secondo, user_id=io)
