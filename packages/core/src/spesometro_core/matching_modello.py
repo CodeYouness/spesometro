@@ -139,6 +139,10 @@ class MotivoRigaNonValida(StrEnum):
     CONFIDENZA_FUORI_INTERVALLO = "confidenza_fuori_intervallo"
     RIGA_MANCANTE = "riga_mancante"
     RIGA_RIPETUTA = "riga_ripetuta"
+    # Della scrittura: mentre il modello rispondeva la revisione ha rifiutato o cambiato l'alias
+    # del testo, o rifiutato il prodotto scelto per quel testo. Nel dubbio la riga resta da
+    # abbinare («riprova» la rigioca con lo stato nuovo).
+    DECISIONE_SUPERATA = "decisione_superata"
     # Del blocco intero (gli stessi casi degli errori tipizzati di `errori_estrazione`): tutte le
     # righe del blocco restano da abbinare, gli altri blocchi proseguono.
     OUTPUT_NON_VALIDO = "output_non_valido"  # JSON illeggibile o struttura sbagliata

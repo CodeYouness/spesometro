@@ -21,13 +21,15 @@ dell'utente e sceglie uno di essi o un gruppo nuovo; il formato non è un criter
 
 Tre fasi: lettura delle righe da abbinare; chiamata al modello fuori da ogni transazione (può
 durare minuti); scrittura in una transazione che blocca il `Receipt` e scrive solo sulle righe
-ancora da abbinare. Rieseguire è sicuro: righe già abbinate o «non prodotto» non si toccano e,
+ancora da abbinare, dopo aver riletto alias e rifiuti dei testi: una decisione che la revisione
+ha superato mentre il modello rispondeva non si applica (`decisione_ancora_valida`) e la riga
+resta da abbinare. Rieseguire è sicuro: righe già abbinate o «non prodotto» non si toccano e,
 se non resta nulla da decidere, il modello non si chiama. Gli errori del servizio del modello
 (rete, 429 dopo il backoff dell'SDK) salgono a chi chiama senza aver scritto nulla.
 """
 
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import Decimal
 
@@ -69,6 +71,7 @@ from spesometro_db.catalogo import (
     crea_prodotto,
     gruppi_dell_utente,
     prodotti_candidati,
+    prodotti_rifiutati,
     scontrino_da_abbinare,
     segna_non_prodotto,
     valori_alias,
@@ -143,6 +146,38 @@ def prodotto_della_riga(
     )
 
 
+type Decisione = AliasEsatto | DecisionePasso | EsitoRiga
+
+
+def decisione_ancora_valida(
+    decisa: Decisione, *, alias_ora: AliasEsatto | None, rifiutati: Collection[uuid.UUID]
+) -> Decisione:
+    """La decisione presa prima della chiamata al modello, se vale ancora al momento di scrivere.
+
+    `alias_ora` è l'alias non rifiutato del testo e `rifiutati` i prodotti rifiutati per quel
+    testo, riletti nella transazione di scrittura. Un abbinamento per alias vale se l'alias c'è
+    ancora verso lo stesso prodotto (con lo stato e la confidenza di adesso: può essere stato
+    confermato). Ogni altra decisione vale se intanto non è nato un alias verso un altro
+    prodotto. Nessuna vale verso un prodotto ora rifiutato per quel testo. Altrimenti la riga
+    resta da abbinare: `RigaNonValida` con `DECISIONE_SUPERATA`.
+    """
+    superata = RigaNonValida(MotivoRigaNonValida.DECISIONE_SUPERATA)
+    match decisa:
+        case AliasEsatto(product_id=product_id):
+            if alias_ora is None or alias_ora.product_id != product_id:
+                return superata
+            return superata if product_id in rifiutati else alias_ora
+        case DecisionePasso(product_id=product_id) | SceltaCandidato(prodotto_id=product_id):
+            pass
+        case ProdottoNuovo():
+            product_id = None
+        case RigaNonValida():
+            return decisa
+    if alias_ora is not None and alias_ora.product_id != product_id:
+        return superata
+    return superata if product_id in rifiutati else decisa
+
+
 @dataclass(frozen=True, slots=True)
 class _TestoDaDecidere:
     """Le righe con lo stesso testo grezzo: una decisione sola per tutte."""
@@ -211,12 +246,26 @@ async def abbina_scontrino(
             esiti[riga] = EsitoRigaMatching(riga, Passo.NON_PRODOTTO)
         gruppi = {p: d.gruppo_id for p, d in dettagli.items()}
         scrittura = _Scrittura(session, user_id=user_id, scontrino=scontrino, gruppi=gruppi)
+        # Riletti dopo il lock: mentre il modello rispondeva la revisione può aver rifiutato o
+        # cambiato un alias, o rifiutato un prodotto per un testo.
+        alias_ora = await alias_esatti(
+            session, user_id=user_id, catena=scontrino.catena, testi=[t.testo_grezzo for t in testi]
+        )
+        rifiutati = await prodotti_rifiutati(
+            session,
+            user_id=user_id,
+            catena=scontrino.catena,
+            testi={t.testo_grezzo: t.normalizzata.testo for t in testi},
+        )
         for testo in testi:
             righe = [r.id for r in testo.righe if r.id in ancora]
             if not righe:
                 continue
-            decisa = testo.alias or (
-                testo.passo if _per_somiglianza(testo) else dal_modello[testo.testo_grezzo]
+            decisa = decisione_ancora_valida(
+                testo.alias
+                or (testo.passo if _per_somiglianza(testo) else dal_modello[testo.testo_grezzo]),
+                alias_ora=alias_ora.get(testo.testo_grezzo),
+                rifiutati=rifiutati.get(testo.testo_grezzo, frozenset()),
             )
             for riga, esito in zip(
                 righe, await scrittura.applica(testo, righe, decisa), strict=True

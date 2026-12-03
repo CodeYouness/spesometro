@@ -9,24 +9,37 @@ from dataclasses import replace
 from decimal import Decimal
 
 from spesometro_core.categorie import Categoria
-from spesometro_core.decisione_matching import Candidato
-from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
+from spesometro_core.decisione_matching import Candidato, DecisionePasso, Passo
+from spesometro_core.enumerazioni import (
+    Attributo,
+    Catena,
+    StatoProvenienza,
+    TipoDurata,
+    UnitaBase,
+    UnitaDiVendita,
+)
 from spesometro_core.matching_modello import (
     CandidatoProdotto,
     GruppoNuovo,
     MotivoRigaNonValida,
     ProdottoNuovo,
     RigaNonValida,
+    SceltaCandidato,
 )
 from spesometro_core.normalizzazione import normalizza_riga
 from spesometro_db.catalogo import (
+    AliasEsatto,
     candidati_da_trigrammi,
     categoria_del_gruppo,
     valori_alias,
     valori_gruppo,
     valori_prodotto,
 )
-from spesometro_db.matching import candidati_per_il_modello, prodotto_della_riga
+from spesometro_db.matching import (
+    candidati_per_il_modello,
+    decisione_ancora_valida,
+    prodotto_della_riga,
+)
 
 UTENTE = uuid.uuid4()
 SCONTRINO = uuid.uuid4()
@@ -313,3 +326,43 @@ def test_la_categoria_di_un_gruppo_viene_dalla_lista_chiusa() -> None:
 def test_una_categoria_mancante_o_fuori_lista_lascia_il_gruppo_senza_categoria() -> None:
     assert categoria_del_gruppo(None) is None
     assert categoria_del_gruppo("gelati") is None
+
+
+# Decisioni superate dalla revisione mentre il modello risponde.
+
+ALTRO = uuid.uuid4()
+
+
+def _alias(product_id: uuid.UUID, stato: StatoProvenienza = StatoProvenienza.AUTO) -> AliasEsatto:
+    return AliasEsatto(product_id, GRUPPO, stato, Decimal("0.9"))
+
+
+def test_l_alias_ancora_li_vale_con_lo_stato_di_adesso() -> None:
+    adesso = _alias(PRODOTTO, StatoProvenienza.RIVISTO)
+    assert decisione_ancora_valida(_alias(PRODOTTO), alias_ora=adesso, rifiutati=()) == adesso
+
+
+def test_l_alias_sparito_o_verso_un_altro_prodotto_e_superato() -> None:
+    superata = RigaNonValida(MotivoRigaNonValida.DECISIONE_SUPERATA)
+    assert decisione_ancora_valida(_alias(PRODOTTO), alias_ora=None, rifiutati=()) == superata
+    assert (
+        decisione_ancora_valida(_alias(PRODOTTO), alias_ora=_alias(ALTRO), rifiutati=()) == superata
+    )
+
+
+def test_un_prodotto_rifiutato_per_il_testo_non_vale_piu() -> None:
+    superata = RigaNonValida(MotivoRigaNonValida.DECISIONE_SUPERATA)
+    trigrammi = DecisionePasso(Passo.TRIGRAMMI, PRODOTTO, Decimal("0.9"))
+    scelta = SceltaCandidato(PRODOTTO, Decimal("0.7"))
+    for decisa in (trigrammi, scelta):
+        assert decisione_ancora_valida(decisa, alias_ora=None, rifiutati={PRODOTTO}) == superata
+        assert decisione_ancora_valida(decisa, alias_ora=None, rifiutati={ALTRO}) == decisa
+
+
+def test_un_alias_nato_intanto_verso_un_altro_prodotto_supera_la_decisione() -> None:
+    superata = RigaNonValida(MotivoRigaNonValida.DECISIONE_SUPERATA)
+    nuovo = _yogurt()
+    assert decisione_ancora_valida(nuovo, alias_ora=_alias(ALTRO), rifiutati=()) == superata
+    assert decisione_ancora_valida(nuovo, alias_ora=None, rifiutati=()) == nuovo
+    non_valida = RigaNonValida(MotivoRigaNonValida.SCHEMA_VIOLATO)
+    assert decisione_ancora_valida(non_valida, alias_ora=_alias(ALTRO), rifiutati=()) == non_valida

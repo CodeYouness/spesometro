@@ -7,7 +7,7 @@ chiama; ogni query filtra per `user_id` (il catalogo è per utente, ADR 0014 pun
 """
 
 import uuid
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -218,6 +218,37 @@ async def alias_esatti(
             r.product_id, r.group_id, StatoProvenienza(r.stato), r.confidenza
         )
         for r in righe
+    }
+
+
+async def prodotti_rifiutati(
+    session: AsyncSession, *, user_id: uuid.UUID, catena: Catena, testi: Mapping[str, str]
+) -> dict[str, frozenset[uuid.UUID]]:
+    """Per ogni testo grezzo di `testi` (grezzo → normalizzato), i prodotti che l'utente ha
+    rifiutato per quel testo nella catena: alias `rifiutato` con lo stesso testo grezzo o con lo
+    stesso testo normalizzato (ticket 17). Un testo senza rifiuti ha l'insieme vuoto."""
+    if not testi:
+        return {}
+    righe = (
+        await session.execute(
+            select(
+                ProductAlias.testo_grezzo, ProductAlias.testo_normalizzato, ProductAlias.product_id
+            ).where(
+                ProductAlias.user_id == user_id,
+                ProductAlias.catena == catena.value,
+                ProductAlias.stato == StatoProvenienza.RIFIUTATO.value,
+                ProductAlias.testo_grezzo.in_(list(testi))
+                | ProductAlias.testo_normalizzato.in_(list(set(testi.values()))),
+            )
+        )
+    ).all()
+    return {
+        grezzo: frozenset(
+            r.product_id
+            for r in righe
+            if r.testo_grezzo == grezzo or r.testo_normalizzato == normalizzato
+        )
+        for grezzo, normalizzato in testi.items()
     }
 
 
