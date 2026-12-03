@@ -2,7 +2,7 @@
 
 Issues and specs for this repo live as markdown files in `.scratch/`.
 
-`.scratch/` is gitignored on purpose (SPEC §10): tickets are working notes, not part of the delivered repo. What must survive in git goes to `BACKLOG.md`, `WORK_LOG.md`, `docs/adr/` and `GLOSSARY.md`.
+`.scratch/` is gitignored on purpose (SPEC §10): tickets are working notes, not part of the delivered repo. What must survive in git goes to `BACKLOG.md`, `docs/adr/` and `GLOSSARY.md`.
 
 ## Conventions
 

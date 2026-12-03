@@ -58,7 +58,7 @@ Dettagli in `docs/adr/`.
 
 ## Fine sessione
 
-Aggiungi una riga in `WORK_LOG.md`: data, ticket, ore stimate vs ore reali.
+Aggiungi una riga in `WORK_LOG.md` (registro locale, fuori da git): data, ticket, ore stimate vs ore reali.
 
 ## Agent skills
 

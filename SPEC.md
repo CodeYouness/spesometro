@@ -271,7 +271,7 @@ Ogni ticket ha una stima in ore; la somma settimanale non superava le 20 fino al
 ## 10. Metodo di lavoro
 
 - grill (fatto) → questa spec → ticket settimanali → implementazione in sessioni Claude Code separate → retro.
-- **Fonte di verità:** markdown nel repo (`BACKLOG.md`, `WORK_LOG.md`, `docs/adr/`, `GLOSSARY.md`); `.scratch/` fuori da git. GitHub Projects con 5 card-milestone.
+- **Fonte di verità:** markdown nel repo (`BACKLOG.md`, `docs/adr/`, `GLOSSARY.md`); `WORK_LOG.md` (registro personale delle ore, dal 3/12) e `.scratch/` fuori da git. GitHub Projects con 5 card-milestone.
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe. **ADR già decise:** nessun modello < 30 giorni in produzione; NiceGUI 4.0 adottato con accettazione del rischio; pooler 5432 ovunque; niente backfill dei volantini (0004); le otto della v1.4 (0005–0012, appendice C).
 - Un solo assistente per il codice. `docs/ai-workflow.md`.
 - MCP in Claude Code: Supabase, documentazione live, Playwright. Niente Notion.
