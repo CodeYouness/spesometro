@@ -3,6 +3,10 @@
 Finché ci sono pagine in estrazione un timer rilegge il volantino e ridisegna. Lo stato è
 derivato dai `Job` di pagina (`stato_volantino`). Un volantino di un altro utente o inesistente
 risponde come una pagina che non esiste.
+
+«Riabbina le offerte», a volantino non in lavorazione, accoda un `matching_volantino` (uno solo
+in attesa): serve per le offerte di un volantino già scaduto, che la riprova delle offerte
+valide non prende, e dopo una calibrazione delle soglie.
 """
 
 import uuid
@@ -14,6 +18,7 @@ from spesometro_core.offerte_volantino import StatoVolantino, stato_volantino
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.volantini import (
     VolantinoLetto,
+    accoda_matching_se_finito,
     elimina_volantino,
     riprova_pagine_fallite,
     volantino_letto,
@@ -55,8 +60,10 @@ def mostra_volantino(
     *,
     riprova: Callable[[], Awaitable[None]],
     elimina: Callable[[], Awaitable[None]],
+    riabbina: Callable[[], Awaitable[None]],
 ) -> None:
-    """Testata, stato, avanzamento, offerte; «riprova le pagine fallite» ed «elimina»."""
+    """Testata, stato, avanzamento, offerte; «riprova le pagine fallite», «riabbina le offerte»
+    ed «elimina»."""
     titolo = nome_catena(volantino.catena)
     if volantino.insegna:
         titolo += f" — {volantino.insegna}"
@@ -78,6 +85,8 @@ def mostra_volantino(
             ui.label(scartate).mark("volantino-scartate")
     if volantino.pagine.fallite and volantino.pagine.in_corso == 0:
         ui.button("Riprova le pagine fallite", on_click=riprova).mark("riprova-pagine")
+    if volantino.incluso and stato is not StatoVolantino.IN_LAVORAZIONE:
+        ui.button("Riabbina le offerte", on_click=riabbina).props("flat").mark("riabbina-offerte")
 
     with ui.dialog() as conferma, ui.card():
         ui.label("Eliminare il volantino con tutte le sue offerte?")
@@ -118,6 +127,14 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage) -> None:
             ui.notify(f"Pagine di nuovo in coda: {n}")
             await aggiorna(forza=True)
 
+        async def riabbina() -> None:
+            accodato = await accoda_matching_se_finito(
+                session_factory, user_id=user_id, flyer_id=id_volantino
+            )
+            ui.notify(
+                "Riabbinamento delle offerte in coda" if accodato else "Riabbinamento già in coda"
+            )
+
         async def elimina() -> None:
             file = await elimina_volantino(session_factory, user_id=user_id, flyer_id=id_volantino)
             if file is not None:
@@ -127,7 +144,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage) -> None:
         def disegna(volantino: VolantinoLetto) -> None:
             area.clear()
             with area:
-                mostra_volantino(volantino, riprova=riprova, elimina=elimina)
+                mostra_volantino(volantino, riprova=riprova, elimina=elimina, riabbina=riabbina)
 
         async def aggiorna(*, forza: bool = False) -> None:
             nonlocal mostrato, timer
