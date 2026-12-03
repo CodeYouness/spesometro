@@ -203,11 +203,11 @@ _Avoid_: scontrino provvisorio, `Receipt` non confermato
 ### Matching
 
 **Non prodotto**:
-Riga di scontrino che non è un articolo del catalogo (sacchetto, cauzione, vuoto a rendere); riconosciuta per regola, non viene abbinata e non passa dalla coda di revisione.
+Riga di scontrino che non è un articolo del catalogo (sacchetto, cauzione, vuoto a rendere); riconosciuta per regola, non viene abbinata e non passa dalla coda di revisione. La pagina di revisione la elenca tra le «righe messe da parte»: con «È un prodotto» l'utente la rimette da abbinare (`receipt_line.prodotto_forzato` vero) e il matching non la mette più da parte; un alias esatto dello stesso testo nella stessa catena vince anch'esso sulla regola.
 _Avoid_: riga scartata, riga ignorata
 
 **Riga da abbinare**:
-`ReceiptLine` senza `Product` che non è un «non prodotto»: il matching non l'ha ancora risolta, oppure il suo abbinamento è stato rifiutato.
+`ReceiptLine` senza `Product` che non è un «non prodotto»: il matching non l'ha ancora risolta, oppure il suo abbinamento è stato rifiutato, oppure l'utente ha detto «è un prodotto» di una riga messa da parte (`prodotto_forzato`).
 _Avoid_: riga non mappata (è delle offerte), riga orfana
 
 **Coda di revisione**:
