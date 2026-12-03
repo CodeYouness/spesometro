@@ -44,6 +44,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.matching import EsitoMatching, abbina_scontrino
 
 from spesometro_web.orologio import Orologio
+from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
 
 log = logging.getLogger(__name__)
 
@@ -118,12 +119,18 @@ async def esegui_matching(
     session_factory: FabbricaSessioni,
     provider: Provider,
     orologio: Orologio,
+    ricalcola: Ricalcolo = ricalcola_magazzino_dopo,
 ) -> None:
     """Abbina le righe del `Receipt` del payload e completa il `Job` con il `risultato`.
 
     `provider` è il modello di testo (`TEXT_PROVIDER`). `CancelledError` sale sempre: il `Job`
     resta `running` finché il lease scade. Nei log solo l'id del `Job`, i conteggi e i tipi
     degli errori: mai righe dello scontrino.
+
+    Se il `Job` ha scritto qualcosa (`ha_scritto`), dopo il `risultato` si ricalcola il
+    magazzino dell'utente con `ricalcola` (ADR 0022 punto 6), in una transazione sua: un
+    ricalcolo fallito non fa fallire il `Job`. Si ricalcola anche se il `risultato` è arrivato
+    tardi: le righe le ha scritte comunque `abbina_scontrino`.
     """
     receipt_id = receipt_id_del_payload(job.payload)
     if receipt_id is None:
@@ -151,15 +158,38 @@ async def esegui_matching(
         await _fallisci(session_factory, job, ERRORE_RECEIPT)
         return
     risultato = risultato_matching(esito)
-    if not await completa(session_factory, job.id, risultato):
+    if await completa(session_factory, job.id, risultato):
+        log.info(
+            "Job %s: matching eseguito, righe per passo %s, non valide %s",
+            job.id,
+            risultato["righe_per_passo"],
+            risultato["righe_non_valide"],
+        )
+    else:
         log.warning(ESECUZIONE_TARDIVA, job.id)
-        return
-    log.info(
-        "Job %s: matching eseguito, righe per passo %s, non valide %s",
-        job.id,
-        risultato["righe_per_passo"],
-        risultato["righe_non_valide"],
-    )
+    if ha_scritto(esito):
+        await _ricalcola(ricalcola, session_factory, job)
+
+
+def ha_scritto(esito: EsitoMatching) -> bool:
+    """Il `Job` ha scritto qualcosa: almeno una riga trattata da un passo (anche «non
+    prodotto»). Solo allora gli acquisti possono essere cambiati e il magazzino si ricalcola."""
+    return any(r.passo is not None for r in esito.righe)
+
+
+async def _ricalcola(
+    ricalcola: Ricalcolo, session_factory: FabbricaSessioni, job: JobPreso
+) -> None:
+    """Il ricalcolo del magazzino dopo il `Job`, che resta com'è anche se il ricalcolo fallisce:
+    errore nei log col solo tipo, il prossimo ricalcolo rimedia."""
+    try:
+        await ricalcola(session_factory, job.user_id)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning(
+            "Job %s: ricalcolo del magazzino non riuscito (%s)", job.id, type(errore).__name__
+        )
 
 
 async def _fallisci(session_factory: FabbricaSessioni, job: JobPreso, errore: str) -> None:

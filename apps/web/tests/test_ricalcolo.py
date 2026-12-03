@@ -1,0 +1,180 @@
+"""Ricalcolo del magazzino dopo il matching e la revisione, senza database (ticket 05 di
+magazzino-lista): un ricalcolo fallito dà `False` e non rompe chi lo chiama; `CancelledError`
+sale sempre."""
+
+import asyncio
+import uuid
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import pytest
+import sqlalchemy.exc as sqlalchemy_exc
+from spesometro_core.decisione_matching import Passo
+from spesometro_core.matching_modello import VERSIONE_PROMPT_MATCHING
+from spesometro_core.provider.finto import ProviderFinto
+from spesometro_db import JobPreso
+from spesometro_db.matching import EsitoMatching, EsitoRigaMatching
+from spesometro_web.matching import TIPO_MATCHING, esecuzione, payload_matching
+from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
+
+UTENTE = uuid.uuid4()
+
+
+def _database_giu() -> object:
+    raise sqlalchemy_exc.OperationalError("SELECT 1", None, ConnectionError("rete giù"))
+
+
+async def test_un_errore_del_database_da_false_e_finisce_nei_log_col_solo_tipo(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    riuscito = await ricalcola_magazzino_dopo(_database_giu, UTENTE)  # type: ignore[arg-type]
+
+    assert riuscito is False
+    assert "OperationalError" in caplog.text
+    assert "rete giù" not in caplog.text
+
+
+def _cancellato() -> object:
+    raise asyncio.CancelledError
+
+
+async def test_la_cancellazione_sale_sempre() -> None:
+    with pytest.raises(asyncio.CancelledError):
+        await ricalcola_magazzino_dopo(_cancellato, UTENTE)  # type: ignore[arg-type]
+
+
+# Dopo il `Job` di matching: `abbina_scontrino`, `completa` e `fallisci` finti (niente database).
+
+RECEIPT = uuid.uuid4()
+ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
+
+
+def _job() -> JobPreso:
+    return JobPreso(
+        id=uuid.uuid4(),
+        user_id=UTENTE,
+        tipo=TIPO_MATCHING,
+        payload=payload_matching(RECEIPT),
+        tentativi=1,
+    )
+
+
+def _esito(*passi: Passo | None) -> EsitoMatching:
+    return EsitoMatching(
+        receipt_id=RECEIPT,
+        righe=tuple(EsitoRigaMatching(uuid.uuid4(), passo) for passo in passi),
+        modello="mistral-small-2603",
+        versione_prompt=VERSIONE_PROMPT_MATCHING,
+        costo_usd=Decimal("0"),
+        tempo_s=0.1,
+    )
+
+
+@dataclass
+class _Coda:
+    """Le scritture del `Job` registrate al posto del database."""
+
+    completati: list[uuid.UUID] = field(default_factory=list)
+    falliti: list[uuid.UUID] = field(default_factory=list)
+
+
+@pytest.fixture
+def coda(monkeypatch: pytest.MonkeyPatch) -> _Coda:
+    coda = _Coda()
+
+    async def completa(session_factory: object, job_id: uuid.UUID, risultato: object) -> bool:
+        coda.completati.append(job_id)
+        return True
+
+    async def fallisci(session_factory: object, job_id: uuid.UUID, errore: str) -> bool:
+        coda.falliti.append(job_id)
+        return True
+
+    monkeypatch.setattr(esecuzione, "completa", completa)
+    monkeypatch.setattr(esecuzione, "fallisci", fallisci)
+    return coda
+
+
+def _abbina(monkeypatch: pytest.MonkeyPatch, esito: EsitoMatching) -> None:
+    async def abbina_scontrino(*args: object, **kwargs: object) -> EsitoMatching:
+        return esito
+
+    monkeypatch.setattr(esecuzione, "abbina_scontrino", abbina_scontrino)
+
+
+async def _esegui(ricalcola: Ricalcolo, job: JobPreso) -> None:
+    await esecuzione.esegui_matching(
+        job,
+        session_factory=_database_giu,  # type: ignore[arg-type]
+        provider=ProviderFinto([]),
+        orologio=lambda: ADESSO,
+        ricalcola=ricalcola,
+    )
+
+
+async def test_un_ricalcolo_che_solleva_non_fa_fallire_il_job_di_matching(
+    coda: _Coda, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _abbina(monkeypatch, _esito(Passo.MODELLO_NUOVO, None))
+    chiamate: list[uuid.UUID] = []
+
+    async def ricalcolo_rotto(session_factory: object, user_id: uuid.UUID) -> bool:
+        chiamate.append(user_id)
+        raise RuntimeError("LATTE PS UHT 1L: guasto")
+
+    job = _job()
+    await _esegui(ricalcolo_rotto, job)  # type: ignore[arg-type]
+
+    assert chiamate == [UTENTE]
+    assert coda.completati == [job.id]
+    assert coda.falliti == []
+    assert "RuntimeError" in caplog.text
+    assert "LATTE" not in caplog.text
+
+
+async def test_il_ricalcolo_non_si_chiama_se_nessuna_riga_e_stata_trattata(
+    coda: _Coda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Righe tutte rimaste da abbinare, o nessuna riga (matching rieseguito): nulla di scritto.
+    _abbina(monkeypatch, _esito(None, None))
+    chiamate: list[uuid.UUID] = []
+
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
+        chiamate.append(user_id)
+        return True
+
+    job = _job()
+    await _esegui(ricalcolo, job)  # type: ignore[arg-type]
+    _abbina(monkeypatch, _esito())
+    await _esegui(ricalcolo, _job())  # type: ignore[arg-type]
+
+    assert chiamate == []
+    assert len(coda.completati) == 2
+
+
+async def test_una_riga_messa_da_parte_basta_per_ricalcolare(
+    coda: _Coda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _abbina(monkeypatch, _esito(Passo.NON_PRODOTTO, None))
+    chiamate: list[uuid.UUID] = []
+
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
+        chiamate.append(user_id)
+        return True
+
+    await _esegui(ricalcolo, _job())  # type: ignore[arg-type]
+
+    assert chiamate == [UTENTE]
+
+
+async def test_la_cancellazione_durante_il_ricalcolo_sale(
+    coda: _Coda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _abbina(monkeypatch, _esito(Passo.ALIAS))
+
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
+        raise asyncio.CancelledError
+
+    with pytest.raises(asyncio.CancelledError):
+        await _esegui(ricalcolo, _job())  # type: ignore[arg-type]
