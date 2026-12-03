@@ -78,3 +78,7 @@ La CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) esegue gli stessi c
 - I ticket di dettaglio sono note di lavoro locali (cartella `.scratch/`, fuori da git): per questo le commit citano numeri di ticket che su GitHub non si aprono. Quello che deve restare è in `BACKLOG.md`, nelle ADR e nella descrizione delle PR.
 - Il codice è scritto con un assistente AI (Claude Code) sotto la guida di `SPEC.md` e di [CLAUDE.md](CLAUDE.md); le commit lo dichiarano con `Co-Authored-By`.
 - Nessun dato reale nel repo: né foto di scontrini né immagini di volantini. Le cassette dei test sono registrate su immagini sintetiche.
+
+## Licenza
+
+[MIT](LICENSE).
