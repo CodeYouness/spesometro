@@ -144,3 +144,44 @@ async def crea_flyer(fabbrica: Fabbrica, user_id: uuid.UUID, **campi: Any) -> uu
     } | campi
     async with fabbrica() as session, session.begin():
         return await session.scalar(insert(Flyer).values(**valori).returning(Flyer.id))
+
+
+async def volantino_in_estrazione(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto, pagine: int = 2, *, catena: str = "lidl"
+) -> uuid.UUID:
+    """Un volantino confermato con i suoi `Job` di pagina in coda e le pagine nel bucket, senza
+    passare dalla UI: preparazione `done` da confermare, poi `conferma_testata`."""
+    from spesometro_core import Catena, TipoVolantino
+    from spesometro_core.testata_volantino import TestataConfermata
+    from spesometro_db import accoda, completa, crea_profilo, prendi_prossimo
+    from spesometro_db.volantini import TIPO_PREPARAZIONE, Confermato, conferma_testata
+
+    await crea_profilo(fabbrica, UID)  # di solito lo crea il login
+    job_id = await accoda(
+        fabbrica,
+        user_id=UID,
+        tipo=TIPO_PREPARAZIONE,
+        payload={"impronta": uuid.uuid4().hex},
+    )
+    preso = await prendi_prossimo(fabbrica, [TIPO_PREPARAZIONE], adesso=ADESSO)
+    assert preso is not None and preso.id == job_id
+    percorsi = [f"{UID}/{job_id}/pagina-{n:03d}" for n in range(1, pagine + 1)]
+    for n, percorso in enumerate(percorsi, start=1):
+        await storage_volantini.carica(percorso, pagina_sintetica(n), "image/png")
+    await completa(
+        fabbrica,
+        job_id,
+        {"esito": "da_confermare", "pagine": percorsi, "numero_pagine": pagine, "testata": None},
+    )
+    testata = TestataConfermata(
+        catena=Catena(catena),
+        insegna=None,
+        validita_da=datetime(2026, 11, 23).date(),
+        validita_a=datetime(2026, 11, 29).date(),
+        tipo=TipoVolantino.SETTIMANALE,
+        incluso=True,
+        url_origine=None,
+    )
+    esito = await conferma_testata(fabbrica, user_id=UID, job_id=job_id, testata=testata)
+    assert isinstance(esito, Confermato)
+    return esito.flyer_id

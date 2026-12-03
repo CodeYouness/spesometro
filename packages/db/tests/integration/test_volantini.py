@@ -8,7 +8,7 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from spesometro_core import Catena, TipoVolantino
+from spesometro_core import Catena, TipoVolantino, UnitaBase
 from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
 from spesometro_db import crea_profilo, create_engine, create_session_factory
@@ -20,6 +20,8 @@ from spesometro_db.volantini import (
     GiaSalvato,
     NonConfermabile,
     conferma_testata,
+    elimina_volantino,
+    salva_offerte_pagina,
 )
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -156,3 +158,61 @@ async def test_la_preparazione_di_un_altro_utente_non_si_conferma(
         NonConfermabile,
     )
     assert await _righe(fabbrica, "SELECT id FROM flyer") == []
+
+
+# --- Offerte della pagina (ticket 06) ---------------------------------------------------------
+
+
+async def test_salvare_due_volte_la_stessa_pagina_riscrive_solo_quella(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    flyer_id = await volantino_confermato(fabbrica, utente)
+    for pagina, testi in ((1, ["Latte", "Burro"]), (2, ["Pane"])):
+        await salva_offerte_pagina(
+            fabbrica,
+            user_id=utente,
+            flyer_id=flyer_id,
+            pagina=pagina,
+            offerte=[offerta(t) for t in testi],
+        )
+
+    salvate = await salva_offerte_pagina(
+        fabbrica, user_id=utente, flyer_id=flyer_id, pagina=1, offerte=[offerta("Yogurt")]
+    )
+
+    assert salvate == 1
+    righe = await _righe(fabbrica, "SELECT pagina, testo_grezzo FROM offer ORDER BY pagina")
+    assert [(r["pagina"], r["testo_grezzo"]) for r in righe] == [(1, "Yogurt"), (2, "Pane")]
+
+
+async def test_offerte_con_prezzo_unitario_derivato_e_validita_del_volantino(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    flyer_id = await volantino_confermato(fabbrica, utente)
+    await salva_offerte_pagina(
+        fabbrica,
+        user_id=utente,
+        flyer_id=flyer_id,
+        pagina=1,
+        offerte=[
+            offerta("Riso", "2.40", confezione_quantita=Decimal("1"), confezione_unita=UnitaBase.KG)
+        ],
+    )
+    [riga] = await _righe(fabbrica, "SELECT * FROM offer")
+    assert (riga["prezzo_unitario"], riga["unita"]) == (Decimal("2.4000"), "kg")
+    assert (riga["validita_da"], riga["validita_a"]) == (TESTATA.validita_da, TESTATA.validita_a)
+    assert (riga["fonte"], riga["fonte_id"], riga["stato"]) == ("volantino", flyer_id, "auto")
+
+
+async def test_offerte_di_un_volantino_eliminato_non_si_scrivono(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    flyer_id = await volantino_confermato(fabbrica, utente)
+    assert await elimina_volantino(fabbrica, user_id=utente, flyer_id=flyer_id) is not None
+
+    salvate = await salva_offerte_pagina(
+        fabbrica, user_id=utente, flyer_id=flyer_id, pagina=1, offerte=[offerta()]
+    )
+
+    assert salvate is None
+    assert await _righe(fabbrica, "SELECT id FROM offer") == []

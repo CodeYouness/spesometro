@@ -9,7 +9,7 @@ import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from spesometro_core.enumerazioni import CondizioneOfferta, UnitaBase
@@ -49,24 +49,72 @@ class OffertaDaSalvare:
     limite_pezzi: int | None
 
 
+SCALA_PREZZO_UNITARIO = Decimal("0.0001")
+"""Scala di `Offer.prezzo_unitario` (`Numeric(10, 4)`)."""
+PREZZO_UNITARIO_MASSIMO = Decimal("999999.9999")
+
+
+def prezzo_unitario_derivato(
+    offerta: OffertaVolantino,
+) -> tuple[Decimal | None, UnitaBase | None]:
+    """Prezzo unitario e unità da salvare: quelli stampati; se mancano, `prezzo_confezione /
+    confezione_quantita` nell'unità della confezione, arrotondato alla scala della colonna.
+
+    Mai calcolato con `multi_acquisto` (quello stampato è l'effettivo a `quantita_minima`), mai
+    stimato senza la confezione: in quei casi resta nullo e l'offerta è fuori dai confronti.
+    Anche un risultato che la colonna non rappresenta (zero dopo l'arrotondamento, oltre il
+    massimo) resta nullo.
+    """
+    if offerta.prezzo_unitario is not None:
+        return offerta.prezzo_unitario, offerta.unita
+    if (
+        offerta.condizione is CondizioneOfferta.MULTI_ACQUISTO
+        or offerta.confezione_quantita is None
+        or offerta.confezione_unita is None
+    ):
+        return None, None
+    derivato = (offerta.prezzo_confezione / offerta.confezione_quantita).quantize(
+        SCALA_PREZZO_UNITARIO, rounding=ROUND_HALF_UP
+    )
+    if not SCALA_PREZZO_UNITARIO <= derivato <= PREZZO_UNITARIO_MASSIMO:
+        return None, None
+    return derivato, offerta.confezione_unita
+
+
+def validita_offerta(
+    offerta: OffertaVolantino, validita_volantino: tuple[date, date]
+) -> tuple[date, date]:
+    """Le date stampate valgono per l'offerta, quelle che mancano vengono dal `Flyer`. Una sola
+    data stampata fuori dal volantino non inverte la validità: l'offerta vale quel giorno."""
+    da = offerta.validita_da or validita_volantino[0]
+    a = offerta.validita_a or validita_volantino[1]
+    if da > a:
+        if offerta.validita_da is None:
+            da = a
+        else:
+            a = da
+    return da, a
+
+
 def offerta_da_salvare(
     offerta: OffertaVolantino, *, validita_volantino: tuple[date, date]
 ) -> OffertaDaSalvare:
-    """L'offerta validata della pagina come va salvata: le date stampate valgono per lei, quelle
-    che mancano vengono dal `Flyer`."""
-    da, a = validita_volantino
+    """L'offerta validata della pagina come va salvata: validità (`validita_offerta`) e prezzo
+    unitario (`prezzo_unitario_derivato`) decisi qui, il resto così come letto."""
+    da, a = validita_offerta(offerta, validita_volantino)
+    prezzo_unitario, unita = prezzo_unitario_derivato(offerta)
     return OffertaDaSalvare(
         testo_grezzo=offerta.testo_grezzo,
         marca=offerta.marca,
         prezzo_confezione=offerta.prezzo_confezione,
-        prezzo_unitario=offerta.prezzo_unitario,
-        unita=offerta.unita,
+        prezzo_unitario=prezzo_unitario,
+        unita=unita,
         confezione_quantita=offerta.confezione_quantita,
         confezione_unita=offerta.confezione_unita,
         prezzo_barrato=offerta.prezzo_barrato,
         sconto_dichiarato=offerta.sconto_dichiarato,
-        validita_da=offerta.validita_da or da,
-        validita_a=offerta.validita_a or a,
+        validita_da=da,
+        validita_a=a,
         condizione=offerta.condizione,
         quantita_minima=offerta.quantita_minima,
         limite_pezzi=offerta.limite_pezzi,

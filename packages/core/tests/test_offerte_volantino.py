@@ -72,3 +72,75 @@ def test_campi_dell_offerta_passano_cosi_come_sono() -> None:
     assert (salvata.prezzo_barrato, salvata.sconto_dichiarato) == (Decimal("1.59"), Decimal("19"))
     assert salvata.condizione is CondizioneOfferta.CARTA_FEDELTA
     assert (salvata.quantita_minima, salvata.limite_pezzi) == (None, 4)
+
+
+def test_una_sola_data_stampata_fuori_dal_volantino_non_inverte_la_validita() -> None:
+    # Fine stampata prima dell'inizio del volantino: vale solo quel giorno.
+    prima = offerta_da_salvare(_offerta(validita_a=date(2026, 11, 28)), validita_volantino=(DA, A))
+    assert (prima.validita_da, prima.validita_a) == (date(2026, 11, 28), date(2026, 11, 28))
+    # Inizio stampato dopo la fine del volantino: idem.
+    dopo = offerta_da_salvare(_offerta(validita_da=date(2026, 12, 9)), validita_volantino=(DA, A))
+    assert (dopo.validita_da, dopo.validita_a) == (date(2026, 12, 9), date(2026, 12, 9))
+
+
+def test_prezzo_unitario_stampato_vince_sulla_confezione() -> None:
+    salvata = offerta_da_salvare(
+        _offerta(
+            prezzo_unitario=Decimal("2.58"),
+            unita=UnitaBase.KG,
+            confezione_quantita=Decimal("0.5"),
+            confezione_unita=UnitaBase.KG,
+        ),
+        validita_volantino=(DA, A),
+    )
+    assert (salvata.prezzo_unitario, salvata.unita) == (Decimal("2.58"), UnitaBase.KG)
+
+
+def test_prezzo_unitario_derivato_dalla_confezione_alla_scala_della_colonna() -> None:
+    salvata = offerta_da_salvare(
+        _offerta(
+            prezzo_confezione=Decimal("1.99"),
+            confezione_quantita=Decimal("0.75"),
+            confezione_unita=UnitaBase.L,
+        ),
+        validita_volantino=(DA, A),
+    )
+    assert (salvata.prezzo_unitario, salvata.unita) == (Decimal("2.6533"), UnitaBase.L)
+
+
+def test_prezzo_unitario_derivato_per_pezzo() -> None:
+    salvata = offerta_da_salvare(
+        _offerta(
+            prezzo_confezione=Decimal("2.49"),
+            confezione_quantita=Decimal("6"),
+            confezione_unita=UnitaBase.PEZZO,
+        ),
+        validita_volantino=(DA, A),
+    )
+    assert (salvata.prezzo_unitario, salvata.unita) == (Decimal("0.4150"), UnitaBase.PEZZO)
+
+
+def test_prezzo_unitario_mai_stimato_senza_confezione_completa() -> None:
+    for campi in ({}, {"confezione_quantita": Decimal("1")}, {"confezione_unita": UnitaBase.KG}):
+        salvata = offerta_da_salvare(_offerta(**campi), validita_volantino=(DA, A))
+        assert (salvata.prezzo_unitario, salvata.unita) == (None, None)
+
+
+def test_multi_acquisto_mai_calcolato_solo_stampato() -> None:
+    confezione = {"confezione_quantita": Decimal("1"), "confezione_unita": UnitaBase.KG}
+    multi = {"condizione": CondizioneOfferta.MULTI_ACQUISTO, "quantita_minima": 2}
+    calcolato = offerta_da_salvare(_offerta(**confezione, **multi), validita_volantino=(DA, A))
+    assert (calcolato.prezzo_unitario, calcolato.unita) == (None, None)
+    stampato = offerta_da_salvare(
+        _offerta(**confezione, **multi, prezzo_unitario=Decimal("0.99"), unita=UnitaBase.KG),
+        validita_volantino=(DA, A),
+    )
+    assert (stampato.prezzo_unitario, stampato.unita) == (Decimal("0.99"), UnitaBase.KG)
+
+
+def test_prezzo_unitario_derivato_fuori_dalla_colonna_resta_nullo() -> None:
+    minuscola = {"confezione_quantita": Decimal("0.000001"), "confezione_unita": UnitaBase.KG}
+    enorme = {"confezione_quantita": Decimal("100000000"), "confezione_unita": UnitaBase.PEZZO}
+    for campi in (minuscola, enorme):
+        salvata = offerta_da_salvare(_offerta(**campi), validita_volantino=(DA, A))
+        assert salvata.prezzo_unitario is None
