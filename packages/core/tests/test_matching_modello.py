@@ -312,7 +312,10 @@ async def test_nessuna_riga_nessuna_chiamata() -> None:
     assert esito.modello == provider.modello
 
 
-async def test_un_prodotto_a_peso_non_ha_dimensione() -> None:
+async def test_un_prodotto_a_peso_non_ha_dimensione_e_la_natura_a_peso_e_stimata() -> None:
+    # Senza formato stampato il «peso variabile» è una proposta del modello: stimata finché una
+    # persona non conferma (resta fuori da `price_observation`). Se la riga ha una quantità con
+    # decimali la natura a peso la dice la riga (`spesometro_db.matching.prodotto_della_riga`).
     nuovo = _prodotto_nuovo(
         nome="Pomodori",
         unita_di_vendita="peso_variabile",
@@ -328,7 +331,48 @@ async def test_un_prodotto_a_peso_non_ha_dimensione() -> None:
     [decisione] = esito.decisioni
     assert isinstance(decisione, ProdottoNuovo)
     assert decisione.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE
-    assert (decisione.dimensione, decisione.dimensione_stimata) == (None, False)
+    assert (decisione.dimensione, decisione.dimensione_stimata) == (None, True)
+
+
+def _riga_con_formato(testo: str, quantita: str, unita_base: UnitaBase) -> RigaDaDecidere:
+    return RigaDaDecidere(
+        testo_grezzo=testo,
+        testo_normalizzato=testo.lower(),
+        catena=Catena.LIDL,
+        dimensione=DimensioneBase(Decimal(quantita), unita_base),
+    )
+
+
+async def test_il_formato_stampato_vince_sul_peso_variabile_proposto_dal_modello() -> None:
+    nuovo = _prodotto_nuovo(
+        nome="Pomodorini",
+        unita_di_vendita="peso_variabile",
+        dimensione=None,
+        unita_base="kg",
+        categoria="verdura",
+        attributi=[],
+        gruppo_nuovo={"nome": "pomodorini", "tipo_durata": "durata_stimata"},
+    )
+    provider = ProviderFinto([risposta_finta({"righe": [_riga_risposta(1, prodotto_nuovo=nuovo)]})])
+
+    esito = await decidi_righe(
+        provider, [_riga_con_formato("POMODORINI 500G", "0.5", UnitaBase.KG)], []
+    )
+
+    [decisione] = esito.decisioni
+    assert isinstance(decisione, ProdottoNuovo)
+    assert decisione.unita_di_vendita is UnitaDiVendita.PEZZO
+    assert (decisione.dimensione, decisione.dimensione_stimata) == (Decimal("0.5"), False)
+    assert decisione.unita_base is UnitaBase.KG
+
+
+async def test_un_formato_stampato_in_litri_e_il_peso_variabile_non_stanno_insieme() -> None:
+    nuovo = _prodotto_nuovo(unita_di_vendita="peso_variabile", dimensione=None, unita_base="kg")
+    provider = ProviderFinto([risposta_finta({"righe": [_riga_risposta(1, prodotto_nuovo=nuovo)]})])
+
+    esito = await decidi_righe(provider, [_riga_con_formato("PANNA 1L", "1", UnitaBase.L)], [])
+
+    assert esito.decisioni == (RigaNonValida(MotivoRigaNonValida.UNITA_BASE_INCOERENTE),)
 
 
 YOGURT = CandidatoProdotto(uuid.uuid4(), "Yogurt bianco", None, None, None)

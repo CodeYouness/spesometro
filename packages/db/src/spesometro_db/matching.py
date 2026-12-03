@@ -143,8 +143,10 @@ def prodotto_della_riga(
 
     Una quantità con decimali è in kg (Q19): il prodotto è `peso_variabile`, al kg, senza
     dimensione, qualunque cosa abbia proposto il modello. Se il modello l'ha messo in un gruppo
-    esistente non al kg, la riga non è valida (ADR 0014 punto 9). Con quantità intera la
-    proposta del modello resta com'è.
+    esistente non al kg, la riga non è valida (ADR 0014 punto 9), e il peso è certo:
+    `dimensione_stimata` falsa. Con quantità intera la proposta del modello resta com'è: un
+    formato stampato ne fa una confezione, altrimenti un «peso variabile» del modello nasce
+    stimato (`matching_modello`).
     """
     if riga.unita_di_vendita is not UnitaDiVendita.PESO_VARIABILE:
         return prodotto

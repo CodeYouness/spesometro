@@ -118,7 +118,9 @@ class ProdottoNuovo:
     marca: str | None
     unita_di_vendita: UnitaDiVendita
     dimensione: Decimal | None  # in `unita_base`; None per i prodotti a peso
-    dimensione_stimata: bool  # vera se la dimensione la propone il modello, non la regex
+    # Vera se la dimensione la propone il modello, non la regex; per un prodotto a peso
+    # variabile, se la natura a peso la propone il modello e la riga non la dice.
+    dimensione_stimata: bool
     unita_base: UnitaBase
     categoria: Categoria
     attributi: frozenset[Attributo]
@@ -324,14 +326,19 @@ class _Blocco:
     def _prodotto_nuovo(
         self, riga: RigaDaDecidere, nuovo: RispostaProdottoNuovo, confidenza: Decimal
     ) -> EsitoRiga:
-        a_peso = nuovo.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE
+        # Il formato stampato vince: una riga che lo porta è una confezione anche se il modello
+        # la propone a peso variabile. Senza formato, «a peso» è una proposta del modello e la
+        # natura a peso è stimata finché una persona non la conferma (fuori da
+        # `price_observation`); una quantità con decimali la rende certa nel pacchetto del
+        # database (`prodotto_della_riga`).
+        a_peso = nuovo.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE and riga.dimensione is None
         if (a_peso and nuovo.unita_base is not UnitaBase.KG) or (
             riga.dimensione is not None and riga.dimensione.unita_base is not nuovo.unita_base
         ):
             return RigaNonValida(MotivoRigaNonValida.UNITA_BASE_INCOERENTE)
         # La dimensione della regex vince; quella del modello vale solo se la riga non la porta.
         if a_peso:
-            dimensione, stimata = None, False
+            dimensione, stimata = None, True
         elif riga.dimensione is not None:
             dimensione, stimata = riga.dimensione.quantita, False
         else:
@@ -352,7 +359,7 @@ class _Blocco:
         return ProdottoNuovo(
             nome=nuovo.nome,
             marca=nuovo.marca,
-            unita_di_vendita=nuovo.unita_di_vendita,
+            unita_di_vendita=UnitaDiVendita.PESO_VARIABILE if a_peso else UnitaDiVendita.PEZZO,
             dimensione=dimensione,
             dimensione_stimata=stimata,
             unita_base=nuovo.unita_base,
