@@ -10,6 +10,12 @@ verificati o il formato ancora stimato: la conferma non vale per gli attributi (
 10) e lo spostamento in un altro gruppo non vale per il formato, quindi la pagina continua a
 segnarli; non sono elementi in revisione e la home non li conta.
 
+In fondo, la sezione «Righe messe da parte» elenca le righe che la regola ha riconosciuto come
+«non prodotto» (sacchetti, cauzioni, vuoti), con «È un prodotto»: la riga torna da abbinare e
+il matching del suo scontrino si accoda (`messe_da_parte.rimetti_da_abbinare`). Non sono
+elementi in revisione né righe da abbinare: nessun contatore della home le conta finché
+l'utente non le rimette. Un errore del database al clic si dice all'utente.
+
 Le azioni stanno in `_azioni_abbinamento` (conferma, cambia prodotto, rifiuta),
 `_azioni_prodotto` (conferma, cambia gruppo, correggi) e `_azioni_da_completare` (correggi, con
 la spunta «attributi verificati», e conferma del formato stimato), con `ContestoRevisione` per
@@ -17,15 +23,18 @@ scrivere e ridisegnare l'elenco.
 I dialoghi delle azioni stanno in `dialoghi.py`, con i loro selettori.
 
 Logica pura, testata in CI: `testo_formato` e `formato_in_evidenza` (il formato proposto dal
-modello si vede subito), `testo_attributi` e `da_verificare`.
+modello si vede subito), `testo_attributi`, `da_verificare` e `testo_riga_messa_da_parte`.
 
 Selettori per i test: `elenco-revisione` (contenitore, figli in ordine), `elemento-revisione` e
 `elemento-<id>` (un elemento: id dell'alias o del prodotto), `conferma` e `conferma-<id>`,
 `non-rivisto` (badge), `formato-stimato`, `da-verificare-<id>`, `revisione-vuota`,
 `da-completare` (sezione), `prodotto-da-completare` e `prodotto-da-completare-<id>`,
-`conferma-formato-<id>`, `rifiuta` e `rifiuta-<id>`; quelli dei dialoghi in `dialoghi.py`.
+`conferma-formato-<id>`, `rifiuta` e `rifiuta-<id>`, `messe-da-parte` (sezione),
+`riga-messa-da-parte-<id>` e `e-un-prodotto-<id>` (id della `ReceiptLine`); quelli dei dialoghi
+in `dialoghi.py`.
 """
 
+import logging
 from decimal import Decimal
 
 from nicegui import ui
@@ -35,13 +44,16 @@ from spesometro_db.revisione import (
     AbbinamentoInRevisione,
     ElementoInRevisione,
     ProdottoInRevisione,
+    RigaMessaDaParte,
     conferma_abbinamento,
     conferma_formato,
     conferma_prodotto,
     elementi_in_revisione,
     prodotti_da_completare,
     rifiuta_abbinamento,
+    righe_messe_da_parte,
 )
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
@@ -51,11 +63,16 @@ from spesometro_web.revisione.dialoghi import (
     pulsante_cambia_prodotto,
     pulsante_correggi,
 )
+from spesometro_web.revisione.messe_da_parte import rimetti_da_abbinare
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
 
+log = logging.getLogger(__name__)
+
 PERCORSO_REVISIONE = "/revisione"
 MESSAGGIO_VUOTA = "Niente da rivedere: tutto ciò che il matching ha deciso è stato rivisto."
+MESSAGGIO_RIMESSA = "Riga rimessa tra quelle da abbinare"
+MESSAGGIO_ERRORE_RIMESSA = "Non è stato possibile rimettere la riga: riprova tra poco."
 
 
 def _numero(valore: Decimal) -> str:
@@ -87,6 +104,17 @@ def da_verificare(prodotto: ProdottoInRevisione) -> bool:
     """Gli attributi non sono verificati da una persona (anche se vuoti: le allergie restano
     fail-closed); la conferma non li verifica, solo la spunta della correzione."""
     return not prodotto.attributi_verificati
+
+
+def testo_riga_messa_da_parte(riga: RigaMessaDaParte) -> str:
+    """Il testo come stampato, catena, data e ora dello scontrino, quantità e prezzo della riga."""
+    catena = NOMI_CATENA.get(Catena(riga.catena), riga.catena)
+    quando = riga.data_ora.strftime("%d/%m/%Y %H:%M")
+    prezzo = f"{riga.prezzo:.2f}".replace(".", ",")
+    return (
+        f"«{riga.testo_grezzo}» · {catena}, {quando} · quantità {_numero(riga.quantita)} · "
+        f"{prezzo} €"
+    )
 
 
 def _testo_confidenza(confidenza: Decimal | None) -> str:
@@ -210,6 +238,30 @@ def _mostra_da_completare(prodotto: ProdottoInRevisione, contesto: ContestoRevis
         _azioni_da_completare(prodotto, contesto)
 
 
+def _mostra_messa_da_parte(riga: RigaMessaDaParte, contesto: ContestoRevisione) -> None:
+    """Una riga messa da parte, con «È un prodotto». Se nel frattempo non era più messa da parte
+    (o non è dell'utente) non si scrive nulla: l'elenco riletto lo mostra com'è."""
+
+    async def e_un_prodotto() -> None:
+        try:
+            rimessa = await rimetti_da_abbinare(
+                contesto.session_factory, user_id=contesto.user_id, receipt_line_id=riga.id
+            )
+        except (SQLAlchemyError, OSError) as errore:  # non `Exception`: `CancelledError` passa
+            log.warning("«È un prodotto» non riuscito: %s", type(errore).__name__)
+            ui.notify(MESSAGGIO_ERRORE_RIMESSA, type="negative")
+            return
+        if rimessa:
+            ui.notify(MESSAGGIO_RIMESSA)
+        await contesto.aggiorna()
+
+    with ui.row().classes("items-center").mark(f"riga-messa-da-parte-{riga.id}"):
+        ui.label(testo_riga_messa_da_parte(riga))
+        ui.button("È un prodotto", on_click=e_un_prodotto).props("flat").mark(
+            f"e-un-prodotto-{riga.id}"
+        )
+
+
 def registra(*, session_factory: FabbricaSessioni) -> None:
     @ui.page(PERCORSO_REVISIONE)
     async def pagina_revisione() -> RedirectResponse | None:
@@ -223,6 +275,7 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
             async with session_factory() as session:
                 elementi = await elementi_in_revisione(session, user_id=user_id)
                 da_completare = await prodotti_da_completare(session, user_id=user_id)
+                messe_da_parte = await righe_messe_da_parte(session, user_id=user_id)
             if elementi:
                 with ui.column().mark("elenco-revisione"):
                     for elemento in elementi:
@@ -238,6 +291,16 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
                     )
                     for prodotto in da_completare:
                         _mostra_da_completare(prodotto, contesto)
+            if messe_da_parte:
+                with ui.column().mark("messe-da-parte"):
+                    ui.label("Righe messe da parte").classes("text-lg")
+                    ui.label(
+                        "Righe che il matching ha riconosciuto come non prodotto (sacchetti, "
+                        "cauzioni, vuoti) e non abbina. Se una è un prodotto, rimettila tra "
+                        "quelle da abbinare."
+                    )
+                    for riga in messe_da_parte:
+                        _mostra_messa_da_parte(riga, contesto)
 
         async def aggiorna() -> None:
             await elenco.refresh()

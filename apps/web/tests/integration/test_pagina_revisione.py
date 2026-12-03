@@ -1,5 +1,5 @@
-"""Pagina della coda di revisione (ticket 13; azioni dei ticket 14–17): utente di test di
-NiceGUI, Postgres usa e getta.
+"""Pagina della coda di revisione (ticket 13; azioni dei ticket 14–17; righe messe da parte ed
+«È un prodotto»): utente di test di NiceGUI, Postgres usa e getta.
 
 Il catalogo si prepara inserendo prodotti, gruppi e alias `auto` come li scrive il matching,
 per l'utente del login finto (`UID`). Dati sintetici. Si guarda ciò che vede l'utente.
@@ -10,11 +10,14 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from nicegui import ui
 from nicegui.testing import User
 from spesometro_db import crea_profilo
-from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_web.matching import TIPO_MATCHING, payload_matching
 from sqlalchemy import insert, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
@@ -510,3 +513,126 @@ async def test_il_pulsante_di_rifiuto_toglie_l_abbinamento_dall_elenco(
     assert await _prodotto_dell_alias(fabbrica, alias) == ("rifiutato", latte)
     # Il prodotto resta nel catalogo.
     assert (await _prodotto_letto(fabbrica, latte)).stato == "rivisto"
+
+
+# Righe messe da parte ed «È un prodotto».
+
+
+async def _messa_da_parte(
+    fabbrica: Fabbrica,
+    *,
+    user_id: uuid.UUID = UID,
+    testo: str = "SACCHETTI GELO",
+    minuto: int = 5,
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """Uno scontrino Lidl con una riga messa da parte dal matching: (scontrino, riga). Un
+    `minuto` diverso per ogni scontrino: la chiave naturale del `Receipt` è unica."""
+    async with fabbrica() as session, session.begin():
+        receipt_id = await session.scalar(
+            insert(Receipt)
+            .values(
+                user_id=user_id,
+                catena="lidl",
+                data_ora=datetime(2026, 11, 24, 18, minuto),
+                totale=Decimal("0.30"),
+            )
+            .returning(Receipt.id)
+        )
+        riga = await session.scalar(
+            insert(ReceiptLine)
+            .values(
+                user_id=user_id,
+                receipt_id=receipt_id,
+                testo_grezzo=testo,
+                quantita=Decimal("2"),
+                prezzo=Decimal("0.30"),
+                non_prodotto=True,
+                fonte="scontrino",
+                fonte_id=receipt_id,
+            )
+            .returning(ReceiptLine.id)
+        )
+    return receipt_id, riga
+
+
+async def _riga_letta(fabbrica: Fabbrica, riga: uuid.UUID) -> tuple[bool, bool]:
+    async with fabbrica() as session:
+        letta = (
+            await session.execute(
+                select(ReceiptLine.non_prodotto, ReceiptLine.prodotto_forzato).where(
+                    ReceiptLine.id == riga
+                )
+            )
+        ).one()
+    return letta.non_prodotto, letta.prodotto_forzato
+
+
+async def test_le_righe_messe_da_parte_si_vedono_sotto_le_altre_sezioni(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    _, mia = await _messa_da_parte(fabbrica)
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    _, sua = await _messa_da_parte(fabbrica, user_id=altro, testo="SHOPPER")
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker="messe-da-parte")
+    await user.should_see(marker=f"riga-messa-da-parte-{mia}")
+    await user.should_see("«SACCHETTI GELO» · Lidl, 24/11/2026 18:05 · quantità 2 · 0,30 €")
+    await user.should_see(marker=f"e-un-prodotto-{mia}")
+    await user.should_not_see(marker=f"riga-messa-da-parte-{sua}")
+    # Senza elementi in revisione la coda resta vuota: le righe messe da parte non ne fanno parte.
+    await user.should_see(marker="revisione-vuota")
+
+
+async def test_senza_righe_messe_da_parte_la_sezione_non_c_e(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker="revisione-vuota")
+    await user.should_not_see(marker="messe-da-parte")
+
+
+async def test_e_un_prodotto_toglie_la_riga_dalla_sezione_e_lo_dice(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    receipt_id, riga = await _messa_da_parte(fabbrica)
+    _, altra = await _messa_da_parte(fabbrica, testo="SHOPPER", minuto=6)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"e-un-prodotto-{riga}").click()
+
+    await user.should_see("Riga rimessa tra quelle da abbinare")
+    await user.should_not_see(marker=f"riga-messa-da-parte-{riga}")
+    await user.should_see(marker=f"riga-messa-da-parte-{altra}")
+    assert await _riga_letta(fabbrica, riga) == (False, True)
+    async with fabbrica() as session:
+        payload = await session.scalar(select(Job.payload).where(Job.tipo == TIPO_MATCHING))
+    assert payload == payload_matching(receipt_id)
+
+
+async def test_un_errore_del_database_al_clic_si_dice_e_la_riga_resta(
+    user: User, fabbrica: Fabbrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, riga = await _messa_da_parte(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    async def database_giu(*args: Any, **kwargs: Any) -> bool:
+        raise OperationalError("UPDATE receipt_line", {}, OSError("giù"))
+
+    # Per nome: dopo ogni test NiceGUI toglie da `sys.modules` i moduli delle pagine, quindi
+    # quello che serve la pagina di questo test non è quello importato all'inizio del file.
+    monkeypatch.setattr("spesometro_web.revisione.pagina.rimetti_da_abbinare", database_giu)
+
+    user.find(marker=f"e-un-prodotto-{riga}").click()
+
+    await user.should_see("Non è stato possibile rimettere la riga")
+    await user.should_see(marker=f"riga-messa-da-parte-{riga}")
+    assert await _riga_letta(fabbrica, riga) == (True, False)

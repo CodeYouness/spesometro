@@ -1,8 +1,11 @@
 """Coda di revisione, logica pura (in CI, senza database): ordine, effetti della conferma,
 badge «non rivisto», formato in evidenza e attributi «da verificare» (ticket 13); gruppi
-proponibili e gruppo nuovo (ticket 15); lettura e validazione della correzione (ticket 16)."""
+proponibili e gruppo nuovo (ticket 15); lettura e validazione della correzione (ticket 16); il
+testo di una riga messa da parte."""
 
 import uuid
+from dataclasses import replace
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
@@ -15,6 +18,7 @@ from spesometro_db.revisione import (
     CampoNonValido,
     Correzione,
     ProdottoInRevisione,
+    RigaMessaDaParte,
     gruppi_proponibili,
     leggi_correzione,
     leggi_gruppo_nuovo,
@@ -389,3 +393,20 @@ def test_il_dialogo_di_correzione_parte_da_cio_che_ha_proposto_il_modello() -> N
         "",
         "",
     )
+
+
+def test_la_riga_messa_da_parte_si_riconosce_da_testo_catena_data_quantita_e_prezzo() -> None:
+    riga = RigaMessaDaParte(
+        id=uuid.UUID(int=1),
+        receipt_id=uuid.UUID(int=2),
+        testo_grezzo="SACCHETTI GELO",
+        catena="lidl",
+        data_ora=datetime(2026, 11, 24, 18, 5),
+        quantita=Decimal("2.000"),
+        prezzo=Decimal("0.30"),
+    )
+    assert pagina.testo_riga_messa_da_parte(riga) == (
+        "«SACCHETTI GELO» · Lidl, 24/11/2026 18:05 · quantità 2 · 0,30 €"
+    )
+    a_peso = replace(riga, quantita=Decimal("1.250"), prezzo=Decimal("2"))
+    assert pagina.testo_riga_messa_da_parte(a_peso).endswith("quantità 1,25 · 2,00 €")
