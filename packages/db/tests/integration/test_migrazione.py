@@ -179,7 +179,8 @@ def test_riga_e_prodotto_nuovi_non_sono_non_prodotto_ne_a_dimensione_stimata(
         uid,
         rid,
     )
-    assert sql("SELECT non_prodotto FROM receipt_line")[0]["non_prodotto"] is False
+    letta = sql("SELECT non_prodotto, prodotto_forzato FROM receipt_line")[0]
+    assert (letta["non_prodotto"], letta["prodotto_forzato"]) == (False, False)
     riga = sql("SELECT dimensione_stimata FROM product WHERE id = $1", pid)[0]
     assert riga["dimensione_stimata"] is False
 

@@ -1,7 +1,9 @@
 """«non prodotto», dimensione stimata e testo normalizzato degli alias (ADR 0021)
 
 `receipt_line.non_prodotto` marca sacchetti, cauzioni e vuoti riconosciuti per regola: riga
-da abbinare = `product_id` vuoto e `non_prodotto` falso. `product.dimensione_stimata` è vera
+da abbinare = `product_id` vuoto e `non_prodotto` falso. `receipt_line.prodotto_forzato` è vera
+quando l'utente ha detto «è un prodotto» di una riga messa da parte: la regola non la mette più
+da parte. `product.dimensione_stimata` è vera
 quando il formato è proposto dal modello e non letto dalla riga. `product_alias.
 testo_normalizzato` è il testo su cui lavorano i trigrammi (la normalizzazione è Python): il
 catalogo è vuoto, quindi nessun riempimento. Nessuna tabella nuova, quindi nessuna RLS nuova.
@@ -79,6 +81,12 @@ def upgrade() -> None:
         sa.Column("non_prodotto", sa.Boolean(), server_default=sa.text("false"), nullable=False),
     )
     op.add_column(
+        "receipt_line",
+        sa.Column(
+            "prodotto_forzato", sa.Boolean(), server_default=sa.text("false"), nullable=False
+        ),
+    )
+    op.add_column(
         "product",
         sa.Column(
             "dimensione_stimata", sa.Boolean(), server_default=sa.text("false"), nullable=False
@@ -93,4 +101,5 @@ def downgrade() -> None:
     op.execute(PRICE_OBSERVATION.format(filtro=""))
     op.drop_column("product_alias", "testo_normalizzato")
     op.drop_column("product", "dimensione_stimata")
+    op.drop_column("receipt_line", "prodotto_forzato")
     op.drop_column("receipt_line", "non_prodotto")
