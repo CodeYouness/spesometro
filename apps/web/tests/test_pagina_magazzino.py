@@ -4,6 +4,8 @@ L'engine di `nicegui_main.py` non si connette mai; il database giù si simula so
 lettura della pagina con una che solleva l'errore del pooler che non risponde.
 """
 
+import sys
+from decimal import InvalidOperation
 from typing import Any
 
 import pytest
@@ -58,5 +60,42 @@ async def test_col_database_giu_la_pagina_dice_di_riprovare_senza_errore(
     await user.should_see(marker="link-home")
     await user.should_not_see(marker="magazzino")
     await user.should_not_see(marker="magazzino-vuoto")
+    assert type(errore).__name__ in caplog.text
+    assert "LATTE" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "errore",
+    [
+        InvalidOperation([InvalidOperation]),
+        OverflowError("date value out of range"),
+        ValueError("LATTE PS UHT 1L"),
+    ],
+)
+async def test_un_errore_sui_dati_nel_calcolo_dice_non_disponibile(
+    user: User,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    errore: Exception,
+) -> None:
+    # Revisione, minore b: il calcolo puro sta dentro la stessa protezione della lettura.
+    await _entra(user)
+
+    async def una_voce(*args: Any, **kwargs: Any) -> list[object]:
+        return [object()]
+
+    def calcolo_rotto(*args: Any, **kwargs: Any) -> list[object]:
+        raise errore
+
+    monkeypatch.setattr("spesometro_web.magazzino.pagina_magazzino.voci_magazzino", una_voce)
+    # Il modulo dei testi è quello in `sys.modules` dopo l\'esecuzione del main file.
+    monkeypatch.setattr(
+        sys.modules["spesometro_web.magazzino.testi"], "voci_in_ordine", calcolo_rotto
+    )
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker="magazzino-non-disponibile")
+    await user.should_not_see(marker="magazzino")
     assert type(errore).__name__ in caplog.text
     assert "LATTE" not in caplog.text

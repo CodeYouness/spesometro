@@ -1,13 +1,13 @@
 """Pagina `/lista`: cosa sta per finire nei prossimi 7 giorni, con la quantità per due settimane.
 
-Calcolata a ogni apertura dalle voci del magazzino (`leggi_voci`, la stessa lettura di
-`/magazzino`, dopo lo stesso ricalcolo), senza tabella (ADR 0022 punto 7); utente dalla
+Calcolata a ogni apertura dalle voci del magazzino (`calcola_dalle_voci`, lo stesso
+ricalcolo e la stessa lettura di `/magazzino`), senza tabella (ADR 0022 punto 7); utente dalla
 sessione, mai dall'URL. Entrano le voci per cui `da_comprare` non è `None`, con oggi =
 `oggi_in_italia(orologio())`. Divisa per catena dell'ultimo acquisto (Lidl, Eurospin, Coop,
 «Altro negozio»), con in cima il criterio: senza offerte non è un confronto di prezzi (ADR 0022
 punto 5). Ogni voce: nome del gruppo, quantità con «≈», promemoria dell'ultimo acquisto,
 «stima provvisoria» sotto i 3 acquisti e badge «non rivisto». Testi e sezioni in `testi.py`.
-Col database giù un messaggio, non un errore.
+Col database giù o con un errore sui dati un messaggio, non un errore.
 
 Selettori per i test: `lista` (contenitore), `lista-vuota`, `lista-non-disponibile`,
 `criterio`, `catena-<catena>` (valore di `Catena`), `voce-<group_id>`, `stima-provvisoria`,
@@ -24,9 +24,11 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
 from spesometro_web.magazzino import testi
-from spesometro_web.magazzino.pagina_magazzino import badge_stima_provvisoria, leggi_voci
+from spesometro_web.magazzino.pagina_magazzino import (
+    badge_stima_provvisoria,
+    calcola_dalle_voci,
+)
 from spesometro_web.orologio import Orologio
-from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.sessione import utente_corrente_id
 
 PERCORSO_LISTA = "/lista"
@@ -54,14 +56,13 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         ui.label("Lista").classes("text-2xl")
         ui.label(testi.TESTO_CRITERIO).mark("criterio")
         ui.link("Home", "/").mark("link-home")
-        # Prima di leggere, il ricalcolo (idempotente): rimedia a un ricalcolo fallito dopo il
-        # matching e alle righe abbinate prima del magazzino. Se fallisce, si legge quello che c'è.
-        await ricalcola_magazzino_dopo(session_factory, user_id)
-        voci = await leggi_voci(session_factory, user_id)
-        if voci is None:
+        oggi = oggi_in_italia(orologio())
+        sezioni = await calcola_dalle_voci(
+            session_factory, user_id, lambda voci: testi.sezioni_lista(voci, oggi=oggi)
+        )
+        if sezioni is None:
             ui.label(testi.TESTO_LISTA_NON_DISPONIBILE).mark("lista-non-disponibile")
             return None
-        sezioni = testi.sezioni_lista(voci, oggi=oggi_in_italia(orologio()))
         if not sezioni:
             ui.label(testi.TESTO_LISTA_VUOTA).mark("lista-vuota")
             return None
