@@ -18,6 +18,7 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
+from spesometro_web.magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
     LetturaMatchingHome,
@@ -164,6 +165,8 @@ def registra_pagine(
         ui.label("Spesometro").classes("text-2xl")
         ui.label(app.storage.user[CHIAVE_EMAIL]).mark("email-utente")
         ui.link("Carica uno scontrino", PERCORSO_CARICAMENTO).mark("link-caricamento")
+        # Fuori da ciò che legge il database: visibili anche col database giù.
+        ui.link("Magazzino", PERCORSO_MAGAZZINO).mark("link-magazzino")
         ui.button("Esci", on_click=esci).mark("esci")
         try:
             bozze = await bozze_aperte(user_id)
