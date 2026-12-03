@@ -12,9 +12,9 @@ from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import Catena, Fonte, StatoProvenienza, UnitaBase
+from spesometro_core import Catena, Fonte, StatoProvenienza, UnitaBase, UnitaDiVendita
 from spesometro_core.categorie import Categoria
-from spesometro_core.decisione_matching import Candidato, riduci_candidati
+from spesometro_core.decisione_matching import Candidato, FormatoProdotto, riduci_candidati
 from spesometro_core.matching_modello import (
     CandidatoProdotto,
     DimensioneBase,
@@ -335,6 +335,28 @@ async def prodotti_candidati(
                 else None
             ),
             gruppo_id=r.group_id,
+        )
+        for r in righe
+    }
+
+
+async def formati_dei_prodotti(
+    session: AsyncSession, *, user_id: uuid.UUID, prodotti: Collection[uuid.UUID]
+) -> dict[uuid.UUID, FormatoProdotto]:
+    """Natura (a peso variabile o no), `unità_base` e `dimensione_base` di ognuno dei `prodotti`
+    dell'utente, per la compatibilità con le righe; quelli di altri utenti non ci sono."""
+    if not prodotti:
+        return {}
+    righe = await session.execute(
+        select(
+            Product.id, Product.unita_di_vendita, Product.unita_base, Product.dimensione_base
+        ).where(Product.user_id == user_id, Product.id.in_(list(prodotti)))
+    )
+    return {
+        r.id: FormatoProdotto(
+            peso_variabile=r.unita_di_vendita == UnitaDiVendita.PESO_VARIABILE.value,
+            unita_base=None if r.unita_base is None else UnitaBase(r.unita_base),
+            dimensione_base=r.dimensione_base,
         )
         for r in righe
     }

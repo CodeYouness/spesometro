@@ -39,13 +39,17 @@ from spesometro_core import (
     UnitaDiVendita,
 )
 from spesometro_core.categorie import CATEGORIE, Categoria
-from spesometro_core.decisione_matching import gruppo_ammissibile
+from spesometro_core.decisione_matching import (
+    compatibile_per_peso,
+    formato_della_riga,
+    gruppo_ammissibile,
+)
 from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
 from spesometro_core.normalizzazione import normalizza_riga
 from sqlalchemy import ColumnElement, Float, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_db.catalogo import crea_gruppo, valori_gruppo
+from spesometro_db.catalogo import crea_gruppo, formati_dei_prodotti, valori_gruppo
 from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 
 
@@ -238,13 +242,12 @@ async def conferma_prodotto(
     return confermato is not None
 
 
-async def _prodotto_dell_utente(
-    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
-) -> bool:
-    trovato = await session.scalar(
-        select(Product.id).where(Product.id == product_id, Product.user_id == user_id)
-    )
-    return trovato is not None
+@dataclass(frozen=True, slots=True)
+class CampoNonValido:
+    """Un campo di un'azione della revisione non valido: la pagina mostra `messaggio` e non si
+    scrive nulla."""
+
+    messaggio: str
 
 
 def _righe_del_testo(user_id: uuid.UUID, *, catena: str, testo_grezzo: str) -> ColumnElement[bool]:
@@ -261,7 +264,7 @@ def _righe_del_testo(user_id: uuid.UUID, *, catena: str, testo_grezzo: str) -> C
 
 async def cambia_prodotto(
     session: AsyncSession, *, user_id: uuid.UUID, alias_id: uuid.UUID, product_id: uuid.UUID
-) -> bool:
+) -> bool | CampoNonValido:
     """Corregge l'abbinamento `alias_id` verso il prodotto `product_id` scelto dall'utente.
 
     Il vecchio alias diventa `rifiutato`, ne nasce uno `rivisto` (`fonte` `umano`) con la stessa
@@ -271,7 +274,10 @@ async def cambia_prodotto(
     Da qui il passo alias abbina le righe future uguali al prodotto scelto con confidenza 1.
 
     `False` (nulla scritto) se l'alias non è dell'utente o non è più `auto`, se il prodotto
-    scelto non è suo, o se è lo stesso dell'abbinamento.
+    scelto non è suo, o se è lo stesso dell'abbinamento. `CampoNonValido` (nulla scritto, la
+    pagina mostra il messaggio) se una delle righe da spostare non è compatibile per peso col
+    prodotto scelto (`compatibile_per_peso`): una riga a peso va solo a un prodotto a peso
+    variabile, una riga con un formato stampato mai.
     """
     vecchio = (
         await session.execute(
@@ -287,8 +293,28 @@ async def cambia_prodotto(
     ).one_or_none()
     if vecchio is None or vecchio.product_id == product_id:
         return False
-    if not await _prodotto_dell_utente(session, user_id=user_id, product_id=product_id):
+    formato = (await formati_dei_prodotti(session, user_id=user_id, prodotti=[product_id])).get(
+        product_id
+    )
+    if formato is None:
         return False
+    righe = await session.execute(
+        select(ReceiptLine.quantita).where(
+            _righe_del_testo(user_id, catena=vecchio.catena, testo_grezzo=vecchio.testo_grezzo),
+            ReceiptLine.non_prodotto.is_(False),
+        )
+    )
+    catena = Catena(vecchio.catena)
+    if any(
+        not compatibile_per_peso(
+            formato_della_riga(normalizza_riga(vecchio.testo_grezzo, catena, quantita)), formato
+        )
+        for quantita in righe.scalars()
+    ):
+        return CampoNonValido(
+            "Il prodotto scelto non è compatibile con le righe: una riga a peso va a un "
+            "prodotto a peso variabile, una riga con il formato stampato a una confezione."
+        )
     await session.execute(
         update(ProductAlias)
         .where(ProductAlias.id == alias_id)
@@ -358,14 +384,6 @@ async def cerca_prodotti(
 
 
 # Cambia gruppo, gruppo nuovo (ticket 15).
-
-
-@dataclass(frozen=True, slots=True)
-class CampoNonValido:
-    """Un campo di un'azione della revisione non valido: la pagina mostra `messaggio` e non si
-    scrive nulla."""
-
-    messaggio: str
 
 
 def gruppi_proponibili(

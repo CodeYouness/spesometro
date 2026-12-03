@@ -8,7 +8,7 @@ Le scritture passano da `spesometro_db.revisione` con l'utente della sessione
 Selettori per i test (`<id>` è l'id dell'elemento in revisione):
 cambia prodotto: `cambia-prodotto-<id>` (pulsante), `dialogo-cambia-prodotto-<id>`,
 `cerca-prodotto-<id>` (campo), `cerca-<id>`, `scegli-prodotto-<product_id>`,
-`prodotto-scelto-<id>`, `conferma-cambio-<id>`, `annulla-cambio-<id>`.
+`prodotto-scelto-<id>`, `conferma-cambio-<id>`, `errore-cambio-<id>`, `annulla-cambio-<id>`.
 cambia gruppo: `cambia-gruppo-<id>` (pulsante), `dialogo-cambia-gruppo-<id>`,
 `scegli-gruppo-<group_id>`, `gruppo-scelto-<id>`, `conferma-gruppo-<id>`; gruppo nuovo:
 `nome-gruppo-<id>`, `categoria-gruppo-<id>`, `tipo-durata-<id>`, `durata-gruppo-<id>`,
@@ -76,7 +76,8 @@ def pulsante_cambia_prodotto(elemento: AbbinamentoInRevisione, contesto: Contest
     """«Cambia prodotto»: cerca nel catalogo dell'utente, scegli, conferma.
 
     Il prodotto dell'abbinamento non si propone (sceglierlo non cambierebbe nulla). Senza una
-    scelta la conferma resta disattivata.
+    scelta la conferma resta disattivata. Un prodotto incompatibile per peso con le righe da
+    spostare blocca con il suo messaggio e il dialogo resta aperto.
     """
     scelto: list[ProdottoTrovato] = []
 
@@ -107,11 +108,15 @@ def pulsante_cambia_prodotto(elemento: AbbinamentoInRevisione, contesto: Contest
         # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga.
         if not scelto:
             return
-        dialogo.close()
         async with contesto.session_factory() as session, session.begin():
-            await cambia_prodotto(
+            esito = await cambia_prodotto(
                 session, user_id=contesto.user_id, alias_id=elemento.id, product_id=scelto[0].id
             )
+        if isinstance(esito, CampoNonValido):
+            errore.text = esito.messaggio
+            errore.visible = True
+            return
+        dialogo.close()
         await contesto.aggiorna()
 
     with ui.dialog().mark(f"dialogo-cambia-prodotto-{elemento.id}") as dialogo, ui.card():
@@ -122,6 +127,8 @@ def pulsante_cambia_prodotto(elemento: AbbinamentoInRevisione, contesto: Contest
             ui.button("Cerca", on_click=cerca).props("flat").mark(f"cerca-{elemento.id}")
         risultati = ui.column()
         etichetta = ui.label("Nessun prodotto scelto").mark(f"prodotto-scelto-{elemento.id}")
+        errore = ui.label().classes("text-negative").mark(f"errore-cambio-{elemento.id}")
+        errore.visible = False
         with ui.row():
             ui.button("Annulla", on_click=dialogo.close).props("flat").mark(
                 f"annulla-cambio-{elemento.id}"

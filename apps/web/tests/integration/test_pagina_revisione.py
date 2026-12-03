@@ -6,13 +6,14 @@ per l'utente del login finto (`UID`). Dati sintetici. Si guarda ciò che vede l'
 """
 
 import uuid
+from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
 from nicegui import ui
 from nicegui.testing import User
 from spesometro_db import crea_profilo
-from spesometro_db.models import Product, ProductAlias, ProductGroup
+from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -227,6 +228,57 @@ async def test_chiudere_il_dialogo_del_cambio_prodotto_non_cambia_nulla(
 
     await user.should_see(marker=f"elemento-{alias}")
     assert await _prodotto_dell_alias(fabbrica, alias) == ("auto", sbagliato)
+
+
+async def test_un_prodotto_incompatibile_con_le_righe_blocca_il_cambio_col_suo_messaggio(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    banane = await _prodotto(
+        fabbrica,
+        nome="Banane",
+        unita_di_vendita="peso_variabile",
+        unita_base="kg",
+        dimensione_base=None,
+        dimensione_originale_quantita=None,
+        dimensione_originale_unita=None,
+        stato="rivisto",
+    )
+    confezione = await _prodotto(fabbrica, nome="Banane bio 1 kg", stato="rivisto")
+    alias = await _alias(fabbrica, banane, testo_grezzo="BANANE", testo_normalizzato="banane")
+    async with fabbrica() as session, session.begin():
+        receipt_id = await session.scalar(
+            insert(Receipt)
+            .values(
+                user_id=UID,
+                catena="lidl",
+                data_ora=datetime(2026, 11, 2, 9),
+                totale=Decimal("2.00"),
+            )
+            .returning(Receipt.id)
+        )
+        await session.execute(
+            insert(ReceiptLine).values(
+                user_id=UID,
+                receipt_id=receipt_id,
+                testo_grezzo="BANANE",
+                quantita=Decimal("1.250"),
+                prezzo=Decimal("2.00"),
+                product_id=banane,
+                fonte="scontrino",
+                fonte_id=receipt_id,
+            )
+        )
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-prodotto-{alias}").click()
+    await user.should_see(marker=f"scegli-prodotto-{confezione}")
+    user.find(marker=f"scegli-prodotto-{confezione}").click()
+    user.find(marker=f"conferma-cambio-{alias}").click()
+
+    await user.should_see("Il prodotto scelto non è compatibile con le righe")
+    assert _dialogo(user, f"dialogo-cambia-prodotto-{alias}").value is True
+    assert await _prodotto_dell_alias(fabbrica, alias) == ("auto", banane)
 
 
 # Cambia gruppo e gruppo nuovo (ticket 15).

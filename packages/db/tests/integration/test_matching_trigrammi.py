@@ -63,9 +63,14 @@ async def _prodotto(
     nome: str,
     *,
     alias: Sequence[tuple[str, str, str]] = (),
+    formato: tuple[str, str] | None = None,
 ) -> uuid.UUID:
-    """Un `Product` `auto` col suo gruppo e gli alias (catena, testo grezzo, normalizzato)."""
+    """Un `Product` `auto` col suo gruppo e gli alias (catena, testo grezzo, normalizzato).
+
+    `formato` (`unità_base`, `dimensione_base`): quello delle righe che gli si abbinano per
+    somiglianza senza modello; senza, il prodotto è a pezzi senza formato."""
     product_id, group_id = uuid.uuid4(), uuid.uuid4()
+    unita_base, dimensione = formato or ("pezzo", None)
     async with fabbrica() as session, session.begin():
         await session.execute(
             insert(ProductGroup).values(
@@ -73,7 +78,7 @@ async def _prodotto(
                 user_id=user_id,
                 nome=nome,
                 categoria="altro",
-                unita_base="pezzo",
+                unita_base=unita_base,
                 tipo_durata="durata_stimata",
             )
         )
@@ -84,7 +89,8 @@ async def _prodotto(
                 nome=nome,
                 group_id=group_id,
                 unita_di_vendita="pezzo",
-                unita_base="pezzo",
+                unita_base=unita_base,
+                dimensione_base=None if dimensione is None else Decimal(dimensione),
                 fonte=Fonte.SCONTRINO.value,
                 confidenza=Decimal("0.9"),
             )
@@ -182,12 +188,16 @@ async def _unica(
 
 
 BISCOTTI_LIDL = ("lidl", "BISCOTTI FROLLINI 350G", "biscotti frollini 350g")
+# Per abbinarsi senza modello il prodotto ha il formato stampato sulla riga.
+BISCOTTI_350G = ("kg", "0.350")
 
 
 async def test_una_riga_sopra_soglia_alta_si_abbina_senza_modello_con_alias_auto(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
-    biscotti = await _prodotto(fabbrica, utente, "Frollini", alias=[BISCOTTI_LIDL])
+    biscotti = await _prodotto(
+        fabbrica, utente, "Frollini", alias=[BISCOTTI_LIDL], formato=BISCOTTI_350G
+    )
     provider = ProviderFinto([])
 
     riga = await _unica(fabbrica, provider, utente, "BISCOTTI FROLINI 350G")
@@ -256,6 +266,7 @@ async def test_la_somiglianza_con_un_alias_si_calcola_sul_testo_normalizzato(
         utente,
         "Bianco",
         alias=[("lidl", "YOGURT BIANCO 2X125G", "yogurt bianco 2x125g")],
+        formato=("kg", "0.250"),
     )
 
     riga = await _unica(fabbrica, ProviderFinto([]), utente, "YOG BIANCO 2X125G")
@@ -275,6 +286,7 @@ async def test_l_alias_di_un_altra_catena_non_e_candidato_il_nome_del_prodotto_s
         utente,
         "Latte parzialmente scremato UHT",
         alias=[("eurospin", "LATTE P.S. UHT 1L", "latte parzialmente scremato uht 1l")],
+        formato=("L", "1"),
     )
 
     riga = await _unica(fabbrica, ProviderFinto([]), utente, "LATTE PS UHT 1L", catena="lidl")
@@ -326,12 +338,13 @@ async def test_dopo_il_rifiuto_riprovando_il_prodotto_rifiutato_non_e_candidato_
 ) -> None:
     # Il nome del rifiutato è il testo della riga (somiglianza 1): senza l'esclusione vincerebbe
     # per somiglianza. L'altro prodotto è in zona grigia (0,793).
-    rifiutato = await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    rifiutato = await _prodotto(fabbrica, utente, "biscotti frollini 350g", formato=BISCOTTI_350G)
     cacao = await _prodotto(
         fabbrica,
         utente,
         "Cacao",
         alias=[("lidl", "BISCOTTI FROLLINI CACAO 350G", "biscotti frollini cacao 350g")],
+        formato=BISCOTTI_350G,
     )
     receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
     (prima,) = (await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)).righe
@@ -350,7 +363,7 @@ async def test_dopo_il_rifiuto_riprovando_il_prodotto_rifiutato_non_e_candidato_
 async def test_dopo_il_rifiuto_il_prodotto_rifiutato_scelto_dal_modello_non_e_accettato(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
-    await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    await _prodotto(fabbrica, utente, "biscotti frollini 350g", formato=BISCOTTI_350G)
     receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
     await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)
     await _rifiuta(fabbrica, utente, "BISCOTTI FROLLINI 350G")
@@ -370,7 +383,7 @@ async def test_dopo_il_rifiuto_il_prodotto_rifiutato_scelto_dal_modello_non_e_ac
 async def test_il_rifiuto_vale_solo_per_quella_catena(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
-    biscotti = await _prodotto(fabbrica, utente, "biscotti frollini 350g")
+    biscotti = await _prodotto(fabbrica, utente, "biscotti frollini 350g", formato=BISCOTTI_350G)
     receipt_id = await _scontrino(fabbrica, utente, ["BISCOTTI FROLLINI 350G"])
     await _abbina(fabbrica, ProviderFinto([]), utente, receipt_id)
     await _rifiuta(fabbrica, utente, "BISCOTTI FROLLINI 350G")

@@ -143,6 +143,9 @@ class MotivoRigaNonValida(StrEnum):
     # del testo, o rifiutato il prodotto scelto per quel testo. Nel dubbio la riga resta da
     # abbinare («riprova» la rigioca con lo stato nuovo).
     DECISIONE_SUPERATA = "decisione_superata"
+    # Della scrittura: il prodotto già in catalogo (dell'alias esatto o scelto) non è compatibile
+    # con la riga: riga a peso e prodotto a confezione, o il contrario, o `unità_base` diversa.
+    PRODOTTO_INCOMPATIBILE = "prodotto_incompatibile"
     # Del blocco intero (gli stessi casi degli errori tipizzati di `errori_estrazione`): tutte le
     # righe del blocco restano da abbinare, gli altri blocchi proseguono.
     OUTPUT_NON_VALIDO = "output_non_valido"  # JSON illeggibile o struttura sbagliata

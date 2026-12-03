@@ -14,14 +14,22 @@ from uuid import UUID, uuid4
 import pytest
 from spesometro_core.decisione_matching import (
     Candidato,
+    FormatoProdotto,
+    FormatoRiga,
     Passo,
+    candidati_ammessi,
     chiave_gruppo_nuovo,
+    compatibile,
+    compatibile_per_peso,
     confidenza_alias,
     decidi_passo,
+    formato_della_riga,
     gruppo_ammissibile,
     riduci_candidati,
+    stesso_formato,
 )
-from spesometro_core.enumerazioni import StatoProvenienza, UnitaBase
+from spesometro_core.enumerazioni import Catena, StatoProvenienza, UnitaBase
+from spesometro_core.normalizzazione import normalizza_riga
 
 
 def _candidato(somiglianza: str, product_id: UUID | None = None) -> Candidato:
@@ -210,3 +218,126 @@ def test_nella_zona_grigia_nessun_prodotto_è_scelto_dalla_decisione() -> None:
 
     assert decisione.product_id is None
     assert decisione.confidenza is None
+
+
+# Compatibilità tra riga e prodotto già in catalogo (revisione della feature).
+
+A_PESO = FormatoRiga(a_peso=True)
+SENZA_FORMATO = FormatoRiga(a_peso=False)
+LATTE_MEZZO_LITRO = FormatoRiga(a_peso=False, unita_base=UnitaBase.L, dimensione=Decimal("0.5"))
+
+PESO_VARIABILE = FormatoProdotto(peso_variabile=True, unita_base=UnitaBase.KG, dimensione_base=None)
+CONFEZIONE_MEZZO_KG = FormatoProdotto(
+    peso_variabile=False, unita_base=UnitaBase.KG, dimensione_base=Decimal("0.500")
+)
+LATTE_UN_LITRO = FormatoProdotto(
+    peso_variabile=False, unita_base=UnitaBase.L, dimensione_base=Decimal("1.000")
+)
+LATTE_MEZZO_LITRO_PRODOTTO = FormatoProdotto(
+    peso_variabile=False, unita_base=UnitaBase.L, dimensione_base=Decimal("0.500")
+)
+SENZA_UNITA = FormatoProdotto(peso_variabile=False, unita_base=None, dimensione_base=None)
+
+
+def test_la_riga_dice_se_e_a_peso_e_che_formato_ha() -> None:
+    assert formato_della_riga(normalizza_riga("BANANE", Catena.LIDL, Decimal("1.250"))) == A_PESO
+    assert formato_della_riga(normalizza_riga("BANANE", Catena.LIDL, Decimal(1))) == SENZA_FORMATO
+    assert (
+        formato_della_riga(normalizza_riga("LATTE PS UHT 0,5L", Catena.LIDL, Decimal(1)))
+        == LATTE_MEZZO_LITRO
+    )
+
+
+@pytest.mark.parametrize(
+    ("riga", "prodotto", "atteso"),
+    [
+        # Una riga a peso va solo a prodotti a peso variabile.
+        (A_PESO, PESO_VARIABILE, True),
+        (A_PESO, CONFEZIONE_MEZZO_KG, False),
+        # Una riga con un formato stampato è una confezione: mai a peso variabile.
+        (LATTE_MEZZO_LITRO, PESO_VARIABILE, False),
+        (LATTE_MEZZO_LITRO, LATTE_UN_LITRO, True),
+        # Quantità intera senza formato: lo dice il prodotto (ADR 0021 punto 9).
+        (SENZA_FORMATO, PESO_VARIABILE, True),
+        (SENZA_FORMATO, CONFEZIONE_MEZZO_KG, True),
+    ],
+)
+def test_compatibilita_per_peso(riga: FormatoRiga, prodotto: FormatoProdotto, atteso: bool) -> None:
+    assert compatibile_per_peso(riga, prodotto) is atteso
+
+
+@pytest.mark.parametrize(
+    ("riga", "prodotto", "atteso"),
+    [
+        (A_PESO, PESO_VARIABILE, True),
+        (A_PESO, CONFEZIONE_MEZZO_KG, False),
+        (LATTE_MEZZO_LITRO, LATTE_UN_LITRO, True),
+        (LATTE_MEZZO_LITRO, CONFEZIONE_MEZZO_KG, False),
+        (LATTE_MEZZO_LITRO, SENZA_UNITA, True),
+        (SENZA_FORMATO, CONFEZIONE_MEZZO_KG, True),
+    ],
+)
+def test_compatibilita_per_peso_e_unita(
+    riga: FormatoRiga, prodotto: FormatoProdotto, atteso: bool
+) -> None:
+    assert compatibile(riga, prodotto) is atteso
+
+
+@pytest.mark.parametrize(
+    ("riga", "prodotto", "atteso"),
+    [
+        (LATTE_MEZZO_LITRO, LATTE_MEZZO_LITRO_PRODOTTO, True),
+        (LATTE_MEZZO_LITRO, LATTE_UN_LITRO, False),
+        (LATTE_MEZZO_LITRO, SENZA_UNITA, False),
+        (LATTE_MEZZO_LITRO, PESO_VARIABILE, False),
+        (SENZA_FORMATO, LATTE_UN_LITRO, True),
+        (A_PESO, PESO_VARIABILE, True),
+        (A_PESO, CONFEZIONE_MEZZO_KG, False),
+    ],
+)
+def test_per_l_abbinamento_automatico_serve_lo_stesso_formato(
+    riga: FormatoRiga, prodotto: FormatoProdotto, atteso: bool
+) -> None:
+    assert stesso_formato(riga, prodotto) is atteso
+
+
+def test_un_candidato_sopra_soglia_alta_di_un_altro_formato_va_al_modello() -> None:
+    un_litro, mezzo = uuid4(), uuid4()
+    candidati = [Candidato(un_litro, Decimal("0.900"))]
+    formati = {un_litro: LATTE_UN_LITRO}
+
+    ammessi = candidati_ammessi(candidati, LATTE_MEZZO_LITRO, formati)
+
+    assert ammessi.compatibili == (Candidato(un_litro, Decimal("0.900")),)
+    assert ammessi.automatici == frozenset()
+    assert decidi_passo(ammessi.compatibili, automatici=ammessi.automatici).passo is (
+        Passo.MODELLO_CANDIDATI
+    )
+    # Con lo stesso formato tra i candidati, sopra soglia, vince quello.
+    candidati.append(Candidato(mezzo, Decimal("0.870")))
+    formati[mezzo] = LATTE_MEZZO_LITRO_PRODOTTO
+    ammessi = candidati_ammessi(candidati, LATTE_MEZZO_LITRO, formati)
+    decisione = decidi_passo(ammessi.compatibili, automatici=ammessi.automatici)
+    assert (decisione.passo, decisione.product_id) == (Passo.TRIGRAMMI, mezzo)
+
+
+def test_un_candidato_incompatibile_per_peso_non_va_al_modello() -> None:
+    confezione, sconosciuto = uuid4(), uuid4()
+    candidati = [Candidato(confezione, Decimal("0.950")), Candidato(sconosciuto, Decimal("0.6"))]
+
+    ammessi = candidati_ammessi(candidati, A_PESO, {confezione: CONFEZIONE_MEZZO_KG})
+
+    # Il prodotto senza formato noto (non dell'utente) non è candidato.
+    assert ammessi.compatibili == ()
+    assert decidi_passo(ammessi.compatibili, automatici=ammessi.automatici).passo is (
+        Passo.MODELLO_NUOVO
+    )
+
+
+def test_senza_automatici_vale_la_regola_di_sempre() -> None:
+    primo = _candidato("0.900")
+    assert decidi_passo([primo]).passo is Passo.TRIGRAMMI
+    assert decidi_passo([primo], automatici=frozenset()).passo is Passo.MODELLO_CANDIDATI
+    assert decidi_passo([_candidato("0.300")], automatici=frozenset()).passo is (
+        Passo.MODELLO_NUOVO
+    )

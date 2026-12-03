@@ -7,13 +7,14 @@ al modello: il pacchetto del database raccoglie i candidati, il modello risponde
 Le due soglie stanno solo qui: calibrarle (ticket 21) è la modifica di due numeri.
 """
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
 
-from spesometro_core.enumerazioni import StatoProvenienza, UnitaBase
+from spesometro_core.enumerazioni import StatoProvenienza, UnitaBase, UnitaDiVendita
+from spesometro_core.normalizzazione import RigaNormalizzata
 
 # Soglie provvisorie (ADR 0021, punto 6), da calibrare sulla curva precision–soglia dell'eval.
 SOGLIA_ALTA = Decimal("0.85")
@@ -116,18 +117,118 @@ def riduci_candidati(trovati: Iterable[Candidato]) -> list[Candidato]:
     return ordinati[:MASSIMO_CANDIDATI]
 
 
-def decidi_passo(candidati: Sequence[Candidato]) -> DecisionePasso:
+def decidi_passo(
+    candidati: Sequence[Candidato], *, automatici: Collection[UUID] | None = None
+) -> DecisionePasso:
     """Sceglie il passo dalla somiglianza del primo candidato (SPEC §3.3 punto 4).
 
     Sopra la soglia alta la riga va al primo candidato, con la somiglianza come confidenza; tra
     bassa e alta decide il modello tra i candidati o «nuovo prodotto»; sotto la bassa, o senza
     candidati, il modello propone direttamente un prodotto nuovo.
+
+    `automatici`: i candidati che si possono abbinare senza modello (`candidati_ammessi`);
+    `None` vuol dire tutti. Il primo tra loro sopra la soglia alta abbina; un candidato sopra la
+    soglia alta che non è tra loro vale come zona grigia.
     """
     if not candidati:
         return DecisionePasso(Passo.MODELLO_NUOVO)
-    primo = max(candidati, key=lambda c: c.somiglianza)
-    if primo.somiglianza >= SOGLIA_ALTA:
-        return DecisionePasso(Passo.TRIGRAMMI, primo.product_id, primo.somiglianza)
-    if primo.somiglianza >= SOGLIA_BASSA:
+    ammessi = [c for c in candidati if automatici is None or c.product_id in automatici]
+    if ammessi:
+        primo = max(ammessi, key=lambda c: c.somiglianza)
+        if primo.somiglianza >= SOGLIA_ALTA:
+            return DecisionePasso(Passo.TRIGRAMMI, primo.product_id, primo.somiglianza)
+    if max(c.somiglianza for c in candidati) >= SOGLIA_BASSA:
         return DecisionePasso(Passo.MODELLO_CANDIDATI)
     return DecisionePasso(Passo.MODELLO_NUOVO)
+
+
+# Compatibilità tra una riga e un prodotto già in catalogo. Il prezzo unitario di
+# `price_observation` è prezzo / quantità per un prodotto a peso variabile e prezzo /
+# (quantità × `dimensione_base`) per gli altri: una riga abbinata a un prodotto di natura o
+# formato diversi dà un prezzo unitario sbagliato. Nel dubbio la riga resta da abbinare.
+
+
+@dataclass(frozen=True)
+class FormatoRiga:
+    """Ciò che la riga dice di sé: se è a peso (quantità con decimali) e il formato stampato,
+    se la regex l'ha letto (in `unita_base`; mai su una riga a peso)."""
+
+    a_peso: bool
+    unita_base: UnitaBase | None = None
+    dimensione: Decimal | None = None
+
+
+@dataclass(frozen=True)
+class FormatoProdotto:
+    """Natura e formato di un `Product` del catalogo."""
+
+    peso_variabile: bool
+    unita_base: UnitaBase | None
+    dimensione_base: Decimal | None
+
+
+def formato_della_riga(riga: RigaNormalizzata) -> FormatoRiga:
+    if riga.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE:
+        return FormatoRiga(a_peso=True)
+    if riga.dimensione is None:
+        return FormatoRiga(a_peso=False)
+    return FormatoRiga(
+        a_peso=False,
+        unita_base=riga.dimensione.unita_base,
+        dimensione=riga.dimensione.quantita_base,
+    )
+
+
+def compatibile_per_peso(riga: FormatoRiga, prodotto: FormatoProdotto) -> bool:
+    """Una riga a peso va solo a un prodotto a peso variabile; una riga con un formato stampato
+    è una confezione e non va mai a un prodotto a peso variabile. Una riga a quantità intera
+    senza formato non lo dice: decide il prodotto (ADR 0021 punto 9)."""
+    if riga.a_peso:
+        return prodotto.peso_variabile
+    if riga.dimensione is not None:
+        return not prodotto.peso_variabile
+    return True
+
+
+def compatibile(riga: FormatoRiga, prodotto: FormatoProdotto) -> bool:
+    """Compatibili per peso e per `unità_base`: la `unità_base` della riga (kg se a peso,
+    quella del formato stampato) è quella del prodotto. Se una delle due non si sa, conta solo
+    il peso. Un candidato incompatibile non va al modello e non si abbina."""
+    if not compatibile_per_peso(riga, prodotto):
+        return False
+    unita_base = UnitaBase.KG if riga.a_peso else riga.unita_base
+    return unita_base is None or prodotto.unita_base in (None, unita_base)
+
+
+def stesso_formato(riga: FormatoRiga, prodotto: FormatoProdotto) -> bool:
+    """Per l'abbinamento automatico per trigrammi: compatibili e, se la riga ha un formato
+    stampato, stessa `unità_base` e stessa `dimensione_base` del prodotto («0,5 l» non va da
+    solo al prodotto da 1 l anche se i testi si somigliano)."""
+    if not compatibile(riga, prodotto):
+        return False
+    if riga.dimensione is None:
+        return True
+    return prodotto.unita_base == riga.unita_base and prodotto.dimensione_base == riga.dimensione
+
+
+@dataclass(frozen=True)
+class CandidatiAmmessi:
+    compatibili: tuple[Candidato, ...]
+    """I candidati compatibili (`compatibile`), in ordine: i soli che il modello riceve."""
+    automatici: frozenset[UUID]
+    """Tra i compatibili, quelli dello stesso formato (`stesso_formato`): i soli che si
+    abbinano per somiglianza senza modello."""
+
+
+def candidati_ammessi(
+    candidati: Iterable[Candidato], riga: FormatoRiga, formati: Mapping[UUID, FormatoProdotto]
+) -> CandidatiAmmessi:
+    """I candidati a trigrammi filtrati per compatibilità con la riga. Un candidato senza formato
+    in `formati` (prodotto non dell'utente) non è ammesso."""
+    compatibili = tuple(
+        c for c in candidati if c.product_id in formati and compatibile(riga, formati[c.product_id])
+    )
+    automatici = frozenset(
+        c.product_id for c in compatibili if stesso_formato(riga, formati[c.product_id])
+    )
+    return CandidatiAmmessi(compatibili, automatici)

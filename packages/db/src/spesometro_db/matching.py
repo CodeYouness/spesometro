@@ -13,6 +13,11 @@ creati `auto`, senza candidati. Righe di zona grigia e righe nuove vanno al mode
 chiamata per scontrino. Ogni abbinamento nuovo crea un `ProductAlias` `auto` e scrive
 `product_id` sulla riga.
 
+Compatibilità (`decisione_matching.candidati_ammessi`, `decisione_compatibile`): una riga va a
+un prodotto già in catalogo solo se compatibile per peso e `unità_base`; per somiglianza senza
+modello serve anche lo stesso formato, se la riga ne stampa uno. L'alias esatto incompatibile
+per peso lascia la riga da abbinare.
+
 Righe identiche (stessa catena e stesso testo grezzo) si decidono una volta sola e portano allo
 stesso `Product`. Per il gruppo di un prodotto nuovo il modello riceve tutti i gruppi
 dell'utente e sceglie uno di essi o un gruppo nuovo; il formato non è un criterio, la sola regola
@@ -35,12 +40,19 @@ from decimal import Decimal
 
 from spesometro_core import Catena, UnitaBase, UnitaDiVendita
 from spesometro_core.decisione_matching import (
+    CandidatiAmmessi,
     Candidato,
     DecisionePasso,
+    FormatoProdotto,
+    FormatoRiga,
     Passo,
+    candidati_ammessi,
     chiave_gruppo_nuovo,
+    compatibile,
+    compatibile_per_peso,
     confidenza_alias,
     decidi_passo,
+    formato_della_riga,
 )
 from spesometro_core.matching_modello import (
     CandidatoProdotto,
@@ -69,6 +81,7 @@ from spesometro_db.catalogo import (
     crea_alias,
     crea_gruppo,
     crea_prodotto,
+    formati_dei_prodotti,
     gruppi_dell_utente,
     prodotti_candidati,
     prodotti_rifiutati,
@@ -149,6 +162,29 @@ def prodotto_della_riga(
 type Decisione = AliasEsatto | DecisionePasso | EsitoRiga
 
 
+def decisione_compatibile(
+    decisa: Decisione, riga: FormatoRiga, formati: Mapping[uuid.UUID, FormatoProdotto]
+) -> Decisione:
+    """La decisione verso un prodotto già in catalogo, se il prodotto (`formati`, riletto nella
+    transazione di scrittura) è compatibile con la riga; altrimenti la riga resta da abbinare
+    con `PRODOTTO_INCOMPATIBILE`. Per l'alias esatto conta solo il peso (riga a peso e prodotto
+    a confezione, o il contrario); per somiglianza e scelta del modello anche l'`unità_base`."""
+    match decisa:
+        case AliasEsatto(product_id=product_id):
+            regola = compatibile_per_peso
+        case (
+            DecisionePasso(product_id=uuid.UUID() as product_id)
+            | SceltaCandidato(prodotto_id=product_id)
+        ):
+            regola = compatibile
+        case _:
+            return decisa
+    formato = formati.get(product_id)
+    if formato is None or not regola(riga, formato):
+        return RigaNonValida(MotivoRigaNonValida.PRODOTTO_INCOMPATIBILE)
+    return decisa
+
+
 def decisione_ancora_valida(
     decisa: Decisione, *, alias_ora: AliasEsatto | None, rifiutati: Collection[uuid.UUID]
 ) -> Decisione:
@@ -189,11 +225,18 @@ class _TestoDaDecidere:
     """L'alias esatto del testo nella catena, se c'è: niente trigrammi, niente modello."""
     candidati: tuple[Candidato, ...] = ()
     """I primi 10 a trigrammi, se non c'è l'alias."""
+    ammessi: CandidatiAmmessi = CandidatiAmmessi((), frozenset())
+    """I candidati compatibili con la riga, e quelli che si abbinano senza modello."""
+
+    @property
+    def formato(self) -> FormatoRiga:
+        return formato_della_riga(self.normalizzata)
 
     @property
     def passo(self) -> DecisionePasso:
-        """Dove va il testo dopo i trigrammi (funzione del dominio, soglie comprese)."""
-        return decidi_passo(self.candidati)
+        """Dove va il testo dopo i trigrammi (funzione del dominio, soglie comprese): decidono
+        solo i candidati compatibili con la riga."""
+        return decidi_passo(self.ammessi.compatibili, automatici=self.ammessi.automatici)
 
 
 async def abbina_scontrino(
@@ -221,6 +264,12 @@ async def abbina_scontrino(
         non_prodotti = [r.id for r in scontrino.righe if normalizzate[r.id].non_prodotto]
         testi = _per_testo(scontrino, normalizzate)
         testi = await _con_alias_e_candidati(session, user_id, scontrino.catena, testi)
+        formati = await formati_dei_prodotti(
+            session, user_id=user_id, prodotti={c.product_id for t in testi for c in t.candidati}
+        )
+        testi = [
+            replace(t, ammessi=candidati_ammessi(t.candidati, t.formato, formati)) for t in testi
+        ]
         # Nome, marca, formato e gruppo dei candidati: per il modello e per l'esito.
         dettagli = await prodotti_candidati(
             session,
@@ -257,6 +306,12 @@ async def abbina_scontrino(
             catena=scontrino.catena,
             testi={t.testo_grezzo: t.normalizzata.testo for t in testi},
         )
+        formati_ora = await formati_dei_prodotti(
+            session,
+            user_id=user_id,
+            prodotti={a.product_id for a in alias_ora.values()}
+            | {c.product_id for t in testi for c in t.candidati},
+        )
         for testo in testi:
             righe = [r.id for r in testo.righe if r.id in ancora]
             if not righe:
@@ -267,6 +322,7 @@ async def abbina_scontrino(
                 alias_ora=alias_ora.get(testo.testo_grezzo),
                 rifiutati=rifiutati.get(testo.testo_grezzo, frozenset()),
             )
+            decisa = decisione_compatibile(decisa, testo.formato, formati_ora)
             for riga, esito in zip(
                 righe, await scrittura.applica(testo, righe, decisa), strict=True
             ):
@@ -328,15 +384,20 @@ def _per_testo(
 
 
 def candidati_per_il_modello(
-    candidati: Sequence[Candidato], dettagli: Mapping[uuid.UUID, CandidatoProdotto]
+    candidati: Sequence[Candidato],
+    dettagli: Mapping[uuid.UUID, CandidatoProdotto],
+    *,
+    automatici: Collection[uuid.UUID] | None = None,
 ) -> tuple[CandidatoProdotto, ...]:
     """I candidati che il modello riceve per una riga, in ordine di somiglianza (spec, passo 4).
 
-    Solo in zona grigia (tra soglia bassa e alta): sotto la bassa il modello propone direttamente
-    un prodotto nuovo, senza candidati; sopra l'alta il modello non si chiama. Un candidato senza
+    `candidati` sono quelli compatibili con la riga (`candidati_ammessi`) e `automatici` quelli
+    che si abbinano senza modello (`None`: tutti). Solo in zona grigia (tra soglia bassa e alta,
+    o sopra l'alta con un formato diverso): sotto la bassa il modello propone direttamente un
+    prodotto nuovo, senza candidati; sopra l'alta il modello non si chiama. Un candidato senza
     dettagli (prodotto non dell'utente) non si manda.
     """
-    if decidi_passo(candidati).passo is not Passo.MODELLO_CANDIDATI:
+    if decidi_passo(candidati, automatici=automatici).passo is not Passo.MODELLO_CANDIDATI:
         return ()
     return tuple(dettagli[c.product_id] for c in candidati if c.product_id in dettagli)
 
@@ -356,7 +417,9 @@ def _riga_da_decidere(
             if dimensione is None
             else DimensioneBase(dimensione.quantita_base, dimensione.unita_base)
         ),
-        candidati=candidati_per_il_modello(testo.candidati, dettagli),
+        candidati=candidati_per_il_modello(
+            testo.ammessi.compatibili, dettagli, automatici=testo.ammessi.automatici
+        ),
     )
 
 
