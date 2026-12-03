@@ -4,7 +4,7 @@ import io
 
 from nicegui.testing import User
 from PIL import Image
-from spesometro_web.storage import StorageFinto
+from spesometro_web.storage import ErroreStorage, StorageFinto
 
 from apps.web.tests.integration.aiuti_volantini import (
     ATTESA,
@@ -87,3 +87,25 @@ async def test_file_respinto_all_upload_non_lascia_storage_ne_job(
     await user.should_see("Carica un solo PDF oppure solo immagini, non entrambi.", retries=ATTESA)
     assert await righe(fabbrica, "SELECT id FROM job") == []
     assert storage_volantini.oggetti == {}
+
+
+async def test_errore_dello_storage_a_meta_rasterizzazione_non_lascia_pagine(
+    user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    pdf = pdf_sintetico(3, lato=60)
+    await _carica_pdf(user, pdf)
+    job_id = preparazione_della_pagina(user)
+    carica = storage_volantini.carica
+
+    async def carica_rotta(percorso: str, contenuto: bytes, content_type: str) -> None:
+        if percorso.endswith("pagina-002"):
+            raise ErroreStorage("Storage: carica non riuscita (HTTP 503)")
+        await carica(percorso, contenuto, content_type)
+
+    storage_volantini.carica = carica_rotta  # type: ignore[method-assign]
+    w, _ = worker(fabbrica, storage_volantini)
+    await w.passo()
+
+    [job] = await righe(fabbrica, "SELECT stato FROM job WHERE id = :id", id=job_id)
+    assert job["stato"] == "pending"
+    assert storage_volantini.oggetti == {f"{UID}/{job_id}/originale.pdf": pdf}

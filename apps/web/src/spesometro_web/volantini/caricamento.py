@@ -10,6 +10,7 @@ dopo, così un worker non lo prende prima che i file ci siano.
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -107,7 +108,17 @@ def accetta(file: Sequence[FileCaricato]) -> VolantinoCaricato | Rifiuto:
             return Rifiuto.IMMAGINE_TROPPO_GRANDE
         if formato_ammesso(f.contenuto) is None:
             return Rifiuto.FORMATO_NON_ACCETTATO
-    return VolantinoCaricato(FORMATO_IMMAGINI, tuple(sorted(file, key=lambda f: f.nome)))
+    return VolantinoCaricato(
+        FORMATO_IMMAGINI, tuple(sorted(file, key=lambda f: ordine_naturale(f.nome)))
+    )
+
+
+def ordine_naturale(nome: str) -> tuple[tuple[int, int | str], ...]:
+    """Chiave d'ordine dei nomi dei file: le cifre contano come numeri (`pag2` prima di
+    `pag10`), le lettere senza maiuscole; a parità decide il nome com'è."""
+    pezzi = re.split(r"(\d+)", nome.casefold())
+    chiave = tuple((0, int(p)) if p.isdigit() else (1, p) for p in pezzi if p)
+    return (*chiave, (1, nome))
 
 
 def percorso_pagina(user_id: uuid.UUID, job_id: uuid.UUID, numero: int) -> str:

@@ -99,3 +99,10 @@ def test_pdf_insieme_a_immagini_o_due_pdf_respinti() -> None:
 def test_formato_non_accettato_dal_contenuto(contenuto: bytes) -> None:
     # L'estensione non conta: un GIF chiamato .png resta un GIF.
     assert accetta([FileCaricato("pagina.png", contenuto)]) is Rifiuto.FORMATO_NON_ACCETTATO
+
+
+def test_immagini_numerate_in_ordine_naturale_dei_nomi() -> None:
+    nomi = ["pag10.png", "pag2.png", "pag1.png", "Pag3.png"]
+    volantino = accetta([FileCaricato(n, _immagine(colore=i)) for i, n in enumerate(nomi)])
+    assert isinstance(volantino, VolantinoCaricato)
+    assert [f.nome for f in volantino.file] == ["pag1.png", "pag2.png", "Pag3.png", "pag10.png"]

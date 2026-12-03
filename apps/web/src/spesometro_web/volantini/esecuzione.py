@@ -135,12 +135,21 @@ async def esegui_preparazione(
 
 async def _rasterizza(job: JobPreso, pdf: str, storage: Storage) -> list[str]:
     """Il PDF in pagine JPEG nel bucket, ai percorsi `pagina-NNN` del `Job`; restituisce i
-    percorsi. La rasterizzazione gira in un thread (CLAUDE.md: niente `run.cpu_bound`)."""
+    percorsi. La rasterizzazione gira in un thread (CLAUDE.md: niente `run.cpu_bound`). Se un
+    caricamento non riesce, le pagine già caricate escono prima di rilanciare l'errore."""
     dati = await storage.scarica(pdf)
     jpeg = await asyncio.to_thread(rasterizza_pdf, dati)
     percorsi = [percorso_pagina(job.user_id, job.id, n) for n in range(1, len(jpeg) + 1)]
-    for percorso, contenuto in zip(percorsi, jpeg, strict=True):
-        await storage.carica(percorso, contenuto, "image/jpeg")
+    caricati: list[str] = []
+    try:
+        for percorso, contenuto in zip(percorsi, jpeg, strict=True):
+            await storage.carica(percorso, contenuto, "image/jpeg")
+            caricati.append(percorso)
+    except Exception:
+        # Nessuna pagina a metà nel bucket: il tentativo dopo le riscrive tutte, e una
+        # preparazione fallita conosce solo il PDF.
+        await elimina_file(storage, caricati, job_id=job.id)
+        raise
     return percorsi
 
 

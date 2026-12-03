@@ -316,7 +316,8 @@ async def accoda_matching_se_finito(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
 ) -> bool:
     """Se nessun `Job` di pagina del volantino è ancora aperto, accoda un `matching_volantino`
-    (uno solo: non se ce n'è già uno aperto). Restituisce `True` se l'ha accodato.
+    (uno solo: non se ce n'è già uno in attesa; uno in corso ha già letto le offerte e non vede
+    quelle di una pagina riprovata). Restituisce `True` se l'ha accodato.
 
     Il `Flyer` resta bloccato fino al commit: due pagine che si chiudono insieme non accodano
     due matching. Un `Flyer` eliminato non accoda nulla.
@@ -334,9 +335,11 @@ async def accoda_matching_se_finito(
             .select_from(Job)
             .where(
                 Job.user_id == user_id,
-                Job.stato.in_(IN_CORSO),
-                del_volantino(flyer_id, TIPO_PAGINA)
-                | del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO),
+                (Job.stato.in_(IN_CORSO) & del_volantino(flyer_id, TIPO_PAGINA))
+                | (
+                    (Job.stato == StatoJob.PENDING.value)
+                    & del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO)
+                ),
             )
         )
         if aperti:
@@ -694,6 +697,7 @@ async def stacca_offerta(
                 gruppo_rifiutato_id=Offer.group_id,
                 group_id=None,
                 product_id=None,
+                confidenza=None,
                 stato=StatoProvenienza.RIFIUTATO.value,
             )
             .returning(Offer.id)

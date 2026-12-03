@@ -114,6 +114,7 @@ async def test_non_e_questo_stacca_l_offerta_e_la_riprova_non_la_riaggancia(
         gruppo,
         "rifiutato",
     )
+    assert riga["confidenza"] is None  # nulla finché non c'è un abbinamento
     scrivi(user, "offerte-tutte", True)
     await user.should_see(marker=f"offerta-{offerta}", retries=ATTESA)
     await user.should_see("Gruppo: Non mappata")

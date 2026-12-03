@@ -14,11 +14,13 @@ from spesometro_core.volantino import OffertaVolantino
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.coda import accoda, completa, prendi_prossimo
 from spesometro_db.volantini import (
+    TIPO_MATCHING_VOLANTINO,
     TIPO_PAGINA,
     TIPO_PREPARAZIONE,
     Confermato,
     GiaSalvato,
     NonConfermabile,
+    accoda_matching_se_finito,
     conferma_testata,
     elimina_volantino,
     salva_offerte_pagina,
@@ -216,3 +218,24 @@ async def test_offerte_di_un_volantino_eliminato_non_si_scrivono(
 
     assert salvate is None
     assert await _righe(fabbrica, "SELECT id FROM offer") == []
+
+
+async def test_pagina_riprovata_durante_un_matching_in_corso_ne_accoda_un_altro(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    flyer_id = await volantino_confermato(fabbrica, utente, pagine=1)
+    pagina = await prendi_prossimo(fabbrica, [TIPO_PAGINA], adesso=ADESSO)
+    assert pagina is not None
+    await completa(fabbrica, pagina.id, {})
+    finito = {"user_id": utente, "flyer_id": flyer_id}
+    assert await accoda_matching_se_finito(fabbrica, **finito)
+    # Il matching parte e legge le offerte; intanto una pagina riprovata finisce: il matching
+    # in corso non vede le sue offerte, quindi ne serve un altro.
+    assert await prendi_prossimo(fabbrica, [TIPO_MATCHING_VOLANTINO], adesso=ADESSO)
+    assert await accoda_matching_se_finito(fabbrica, **finito)
+    # Uno in attesa basta.
+    assert not await accoda_matching_se_finito(fabbrica, **finito)
+    stati = await _righe(
+        fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino' ORDER BY stato"
+    )
+    assert [r["stato"] for r in stati] == ["pending", "running"]
