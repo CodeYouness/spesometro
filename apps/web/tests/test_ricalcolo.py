@@ -113,24 +113,21 @@ async def _esegui(ricalcola: Ricalcolo, job: JobPreso) -> None:
     )
 
 
-async def test_un_ricalcolo_che_solleva_non_fa_fallire_il_job_di_matching(
+async def test_un_ricalcolo_fallito_non_fa_fallire_il_job_di_matching(
     coda: _Coda, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
+    # Il ricalcolo vero col database giù: `ricalcola_magazzino_dopo` gestisce l'errore e dà
+    # False (una sola protezione); il `Job` resta completato e il log dice quale `Job`.
     _abbina(monkeypatch, _esito(Passo.MODELLO_NUOVO, None))
-    chiamate: list[uuid.UUID] = []
-
-    async def ricalcolo_rotto(session_factory: object, user_id: uuid.UUID) -> bool:
-        chiamate.append(user_id)
-        raise RuntimeError("LATTE PS UHT 1L: guasto")
 
     job = _job()
-    await _esegui(ricalcolo_rotto, job)  # type: ignore[arg-type]
+    await _esegui(ricalcola_magazzino_dopo, job)
 
-    assert chiamate == [UTENTE]
     assert coda.completati == [job.id]
     assert coda.falliti == []
-    assert "RuntimeError" in caplog.text
-    assert "LATTE" not in caplog.text
+    assert "OperationalError" in caplog.text
+    assert f"Job {job.id}: magazzino non ricalcolato" in caplog.text
+    assert "rete giù" not in caplog.text
 
 
 async def test_il_ricalcolo_non_si_chiama_se_nessuna_riga_e_stata_trattata(

@@ -24,6 +24,7 @@ from spesometro_db.magazzino import ricalcola_magazzino
 
 log = logging.getLogger(__name__)
 
+# Come `ricalcola_magazzino_dopo`: True se riuscito; non solleva, salvo `CancelledError`.
 type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID], Awaitable[bool]]
 
 
