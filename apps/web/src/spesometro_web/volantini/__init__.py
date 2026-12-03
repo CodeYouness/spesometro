@@ -1,0 +1,61 @@
+"""Salvataggio dei volantini: pagine della feature ed esecutori dei suoi `Job`.
+
+Le pagine ricevono da `mount_ui` session factory, Storage del bucket `flyers` e orologio; gli
+esecutori li aggancia `crea_worker`.
+"""
+
+from functools import partial
+
+from spesometro_core.provider.base import Provider
+from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.volantini import TIPO_PAGINA, TIPO_PREPARAZIONE
+
+from spesometro_web.orologio import Orologio
+from spesometro_web.salvataggio.worker import Esecutore
+from spesometro_web.storage import Storage
+from spesometro_web.volantini import (
+    pagina_caricamento,
+    pagina_preparazione,
+    pagina_volantino,
+)
+from spesometro_web.volantini.esecuzione import esegui_pagina, esegui_preparazione
+from spesometro_web.volantini.pagina_caricamento import PERCORSO_CARICAMENTO_VOLANTINI
+
+__all__ = ["PERCORSO_CARICAMENTO_VOLANTINI", "esecutori", "registra_pagine"]
+
+
+def registra_pagine(
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    orologio: Orologio,
+    caricamento_acceso: bool = True,
+) -> None:
+    """Caricamento, preparazione e volantino. `caricamento_acceso` è il kill switch
+    `CARICAMENTO_VOLANTINI`: solo la pagina di caricamento lo legge."""
+    # Prima i percorsi fissi (`/volantini/carica`), poi quelli con l'id.
+    pagina_caricamento.registra(
+        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+    )
+    pagina_preparazione.registra(session_factory=session_factory, storage=storage)
+    pagina_volantino.registra(session_factory=session_factory, storage=storage)
+
+
+def esecutori(
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    provider: Provider,
+    orologio: Orologio,
+) -> dict[str, Esecutore]:
+    """Gli esecutori dei `Job` dei volantini; `provider` è quello di visione."""
+    dipendenze = {
+        "session_factory": session_factory,
+        "storage": storage,
+        "provider": provider,
+        "orologio": orologio,
+    }
+    return {
+        TIPO_PREPARAZIONE: partial(esegui_preparazione, **dipendenze),
+        TIPO_PAGINA: partial(esegui_pagina, **dipendenze),
+    }

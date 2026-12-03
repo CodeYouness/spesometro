@@ -84,9 +84,12 @@ mount_ui(
     accedi=accedi_finto,
     session_factory=session_factory,
     storage=storage,
+    # Lo Storage finto dei volantini dei test `integration`, se c'è; altrimenti uno vuoto.
+    storage_volantini=getattr(app.state, "storage_volantini_di_test", None) or StorageFinto(),
     orologio=lambda: ADESSO,
     # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
     caricamento_acceso=getattr(app.state, "caricamento_acceso_di_test", True),
+    caricamento_volantini_acceso=getattr(app.state, "caricamento_volantini_acceso_di_test", True),
     bozze_aperte=bozze_aperte,
     matching_home=matching_home,
 )

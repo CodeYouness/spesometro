@@ -37,11 +37,21 @@ def storage() -> StorageFinto:
 
 
 @pytest.fixture
-async def _dipendenze_di_test(fabbrica: Fabbrica, storage: StorageFinto) -> AsyncIterator[None]:
+def storage_volantini() -> StorageFinto:
+    """Lo Storage finto del bucket `flyers`, distinto da quello degli scontrini."""
+    return StorageFinto()
+
+
+@pytest.fixture
+async def _dipendenze_di_test(
+    fabbrica: Fabbrica, storage: StorageFinto, storage_volantini: StorageFinto
+) -> AsyncIterator[None]:
     await crea_profilo(fabbrica, UID)
     nicegui_app.state.dipendenze_di_test = (fabbrica, storage)
+    nicegui_app.state.storage_volantini_di_test = storage_volantini
     yield
     del nicegui_app.state.dipendenze_di_test
+    del nicegui_app.state.storage_volantini_di_test
 
 
 @pytest.fixture

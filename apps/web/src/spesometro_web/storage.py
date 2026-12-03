@@ -1,4 +1,4 @@
-"""Client dello Storage Supabase (bucket privato `receipts`) via `httpx2`, nessun SDK.
+"""Client dello Storage Supabase (bucket privati `receipts` e `flyers`) via `httpx2`, nessun SDK.
 
 La chiave segreta va solo nell'intestazione `apikey` (non è un JWT: niente `Authorization`)
 e non compare mai in log, messaggi d'errore o `repr`. Il client non produce URL pubblici
@@ -13,6 +13,8 @@ import httpx2
 log = logging.getLogger(__name__)
 
 BUCKET = "receipts"
+# Pagine e PDF dei volantini (spec del salvataggio dei volantini): un client per bucket.
+BUCKET_VOLANTINI = "flyers"
 TIMEOUT_SECONDI = 30.0
 
 
@@ -31,33 +33,34 @@ class Storage(Protocol):
 
 
 class ClienteSupabaseStorage:
-    def __init__(self, url: str, chiave_segreta: str) -> None:
+    def __init__(self, url: str, chiave_segreta: str, *, bucket: str = BUCKET) -> None:
         self._url = url.rstrip("/")
+        self._bucket = bucket
         self._oggetti = f"{self._url}/storage/v1/object"
         self._chiave = chiave_segreta
 
     def __repr__(self) -> str:
-        return f"ClienteSupabaseStorage(url={self._url!r}, bucket={BUCKET!r})"
+        return f"ClienteSupabaseStorage(url={self._url!r}, bucket={self._bucket!r})"
 
     async def carica(self, percorso: str, contenuto: bytes, content_type: str) -> None:
         await self._richiesta(
             "carica",
             "POST",
-            f"{self._oggetti}/{BUCKET}/{percorso}",
+            f"{self._oggetti}/{self._bucket}/{percorso}",
             headers={"Content-Type": content_type},
             content=contenuto,
         )
 
     async def scarica(self, percorso: str) -> bytes:
         risposta = await self._richiesta(
-            "scarica", "GET", f"{self._oggetti}/authenticated/{BUCKET}/{percorso}"
+            "scarica", "GET", f"{self._oggetti}/authenticated/{self._bucket}/{percorso}"
         )
         return risposta.content
 
     async def elimina(self, percorso: str) -> None:
         """Un oggetto già assente non è un errore: Storage risponde 200 con la lista vuota."""
         await self._richiesta(
-            "elimina", "DELETE", f"{self._oggetti}/{BUCKET}", json={"prefixes": [percorso]}
+            "elimina", "DELETE", f"{self._oggetti}/{self._bucket}", json={"prefixes": [percorso]}
         )
 
     async def _richiesta(

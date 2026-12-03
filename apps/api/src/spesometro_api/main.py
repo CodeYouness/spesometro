@@ -11,7 +11,7 @@ from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
 from spesometro_web.orologio import orologio_utc
-from spesometro_web.storage import ClienteSupabaseStorage
+from spesometro_web.storage import BUCKET_VOLANTINI, ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 
 # Senza una variabile obbligatoria (comprese le chiavi dei provider scelti con
@@ -22,6 +22,9 @@ impostazioni = Impostazioni.da_ambiente()
 _engine = create_engine(impostazioni.database_url, pool_size=3)
 _session_factory = create_session_factory(_engine)
 _storage = ClienteSupabaseStorage(impostazioni.supabase_url, impostazioni.supabase_chiave_segreta)
+_storage_volantini = ClienteSupabaseStorage(
+    impostazioni.supabase_url, impostazioni.supabase_chiave_segreta, bucket=BUCKET_VOLANTINI
+)
 
 
 @asynccontextmanager
@@ -33,6 +36,7 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         provider=impostazioni.provider,
         provider_testo=impostazioni.provider_testo,
         orologio=orologio_utc,
+        storage_volantini=_storage_volantini,
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
     try:
@@ -68,6 +72,7 @@ mount_ui(
     ),
     session_factory=_session_factory,
     storage=_storage,
+    storage_volantini=_storage_volantini,
     orologio=orologio_utc,
     # Kill switch dell'upload: solo la pagina di caricamento; il worker non lo riceve.
     caricamento_acceso=impostazioni.caricamento_acceso,

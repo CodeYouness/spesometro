@@ -44,6 +44,7 @@ def crea_worker(
     provider: Provider,
     orologio: Orologio,
     provider_testo: Provider | None = None,
+    storage_volantini: Storage | None = None,
 ) -> Worker:
     """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
 
@@ -54,6 +55,9 @@ def crea_worker(
 
     Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`. Il worker fa anche le
     pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora.
+
+    `storage_volantini` è il client del bucket `flyers`: senza, il worker non prende i `Job`
+    dei volantini (i test dei soli scontrini); l'app lo passa sempre.
     """
     esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
@@ -69,6 +73,16 @@ def crea_worker(
             esegui_matching,
             session_factory=session_factory,
             provider=provider_testo,
+            orologio=orologio,
+        )
+    if storage_volantini is not None:
+        # Import qui: il pacchetto dei volantini importa il worker da questo pacchetto.
+        from spesometro_web import volantini
+
+        esecutori |= volantini.esecutori(
+            session_factory=session_factory,
+            storage=storage_volantini,
+            provider=provider,
             orologio=orologio,
         )
     return Worker(

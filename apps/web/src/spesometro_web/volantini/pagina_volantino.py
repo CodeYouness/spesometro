@@ -1,0 +1,150 @@
+"""Pagina `/volantini/<flyer_id>`: testata, avanzamento dell'estrazione e offerte salvate.
+
+Finché ci sono pagine in estrazione un timer rilegge il volantino e ridisegna. Lo stato è
+derivato dai `Job` di pagina (`stato_volantino`). Un volantino di un altro utente o inesistente
+risponde come una pagina che non esiste.
+"""
+
+import uuid
+from collections.abc import Awaitable, Callable
+
+from nicegui import ui
+from nicegui.error import error_content
+from spesometro_core.offerte_volantino import StatoVolantino, stato_volantino
+from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.volantini import (
+    VolantinoLetto,
+    elimina_volantino,
+    riprova_pagine_fallite,
+    volantino_letto,
+)
+from starlette.exceptions import HTTPException
+from starlette.responses import RedirectResponse
+
+from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.storage import Storage
+from spesometro_web.volantini.caricamento import elimina_file
+from spesometro_web.volantini.pagina_preparazione import PREFISSO_VOLANTINO
+from spesometro_web.volantini.testi import (
+    NOMI_TIPO_TESTO,
+    nome_catena,
+    testo_avanzamento,
+    testo_scartate,
+    testo_stato,
+    testo_validita,
+)
+
+INTERVALLO_AGGIORNAMENTO_S = 1.0
+PERCORSO_VOLANTINI = "/volantini"
+
+
+def _pagina_inesistente() -> None:
+    ui.context.client.status_code = 404
+    error_content(404, HTTPException(404))
+
+
+def stato_di(volantino: VolantinoLetto) -> StatoVolantino:
+    p = volantino.pagine
+    return stato_volantino(
+        incluso=volantino.incluso, totale=p.totale, fatte=p.fatte, fallite=p.fallite
+    )
+
+
+def mostra_volantino(
+    volantino: VolantinoLetto,
+    *,
+    riprova: Callable[[], Awaitable[None]],
+    elimina: Callable[[], Awaitable[None]],
+) -> None:
+    """Testata, stato, avanzamento, offerte; «riprova le pagine fallite» ed «elimina»."""
+    titolo = nome_catena(volantino.catena)
+    if volantino.insegna:
+        titolo += f" — {volantino.insegna}"
+    ui.label(titolo).classes("text-2xl").mark("volantino-catena")
+    ui.label(
+        f"Validità: {testo_validita(volantino.validita_da, volantino.validita_a)}, "
+        f"{NOMI_TIPO_TESTO.get(volantino.tipo, volantino.tipo)}"
+    ).mark("volantino-validita")
+    stato = stato_di(volantino)
+    ui.label(testo_stato(stato, volantino.pagine.fallite)).mark("volantino-stato")
+    if volantino.incluso:
+        ui.label(testo_avanzamento(volantino.pagine)).mark("volantino-avanzamento")
+        ui.label(f"Offerte salvate: {volantino.offerte}").mark("volantino-offerte")
+        ui.label(f"Offerte abbinate ai tuoi gruppi: {volantino.abbinate}").mark(
+            "volantino-abbinate"
+        )
+        scartate = testo_scartate(volantino.scartate)
+        if scartate:
+            ui.label(scartate).mark("volantino-scartate")
+    if volantino.pagine.fallite and volantino.pagine.in_corso == 0:
+        ui.button("Riprova le pagine fallite", on_click=riprova).mark("riprova-pagine")
+
+    with ui.dialog() as conferma, ui.card():
+        ui.label("Eliminare il volantino con tutte le sue offerte?")
+        with ui.row():
+            ui.button("Elimina", on_click=elimina).props("color=negative").mark(
+                "conferma-eliminazione"
+            )
+            ui.button("Annulla", on_click=conferma.close).props("flat")
+    ui.button("Elimina volantino", on_click=conferma.open).props("flat color=negative").mark(
+        "elimina-volantino"
+    )
+
+
+def registra(*, session_factory: FabbricaSessioni, storage: Storage) -> None:
+    @ui.page(PREFISSO_VOLANTINO + "{flyer_id}")
+    async def pagina_volantino(flyer_id: str) -> RedirectResponse | None:
+        user_id = utente_corrente_id()
+        if user_id is None:
+            return RedirectResponse("/login")
+        try:
+            id_volantino = uuid.UUID(flyer_id)
+        except ValueError:
+            _pagina_inesistente()
+            return None
+        letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
+        if letto is None:
+            _pagina_inesistente()
+            return None
+
+        area = ui.column().mark("contenuto-volantino")
+        mostrato = letto
+        timer: ui.timer | None = None
+
+        async def riprova() -> None:
+            n = await riprova_pagine_fallite(
+                session_factory, user_id=user_id, flyer_id=id_volantino
+            )
+            ui.notify(f"Pagine di nuovo in coda: {n}")
+            await aggiorna(forza=True)
+
+        async def elimina() -> None:
+            file = await elimina_volantino(session_factory, user_id=user_id, flyer_id=id_volantino)
+            if file is not None:
+                await elimina_file(storage, file, job_id=id_volantino)
+            ui.navigate.to(PERCORSO_VOLANTINI)
+
+        def disegna(volantino: VolantinoLetto) -> None:
+            area.clear()
+            with area:
+                mostra_volantino(volantino, riprova=riprova, elimina=elimina)
+
+        async def aggiorna(*, forza: bool = False) -> None:
+            nonlocal mostrato, timer
+            letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
+            if letto is None:
+                return
+            if forza or letto != mostrato:
+                mostrato = letto
+                disegna(letto)
+            in_corso = stato_di(letto) is StatoVolantino.IN_LAVORAZIONE
+            if timer is not None and not in_corso:
+                timer.cancel()
+                timer = None
+            elif timer is None and in_corso:
+                timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+
+        disegna(letto)
+        if stato_di(letto) is StatoVolantino.IN_LAVORAZIONE:
+            timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+        return None
