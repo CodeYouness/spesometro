@@ -98,6 +98,18 @@ Risparmio minimo (`risparmio_minimo_per_negozio`) e numero massimo di catene (`m
 Stima di quanto resta in casa di un `ProductGroup`, ricavata da ultimo acquisto e `tasso_consumo` (unità/giorno), con `probabilmente_finito`, `livello` e `livello_confidenza`.
 _Avoid_: dispensa
 
+**Acquisto (di un gruppo)**:
+Un giorno in cui l'utente ha comprato almeno un prodotto di un `ProductGroup`: le righe del gruppo negli scontrini di quel giorno, sommate in `unità_base`. È l'unità che i livelli contano; le righe da abbinare e i «non prodotto» non ne fanno parte.
+_Avoid_: riga, scontrino (uno scontrino contiene acquisti di più gruppi)
+
+**Scorta stimata**:
+Quanto resta in casa di un gruppo secondo la stima: al livello 0 solo uno stato («in casa» o «probabilmente finito»), dal livello 1 una quantità in `unità_base` mostrata con «≈».
+_Avoid_: giacenza, quantità reale
+
+**Lista**:
+Elenco dei gruppi la cui scorta stimata finisce entro 7 giorni, con la quantità per le 2 settimane successive, diviso per catena. Fino all'approvazione nel grafo è una proposta calcolata, non un documento salvato.
+_Avoid_: carrello, lista della spesa approvata (è quella uscita dal grafo)
+
 **`livello`**:
 Grado di affidabilità della stima di un `InventoryItem` (0, 1, 2), che sale da solo con l'accumularsi dei dati.
 

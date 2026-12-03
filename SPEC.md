@@ -71,10 +71,12 @@ Prezzi normalizzati a €/kg, €/L, €/pezzo. Per i prodotti a peso variabile 
 | 1 | 2–3 acquisti | tasso di consumo = quantità acquistata / intervallo medio di riacquisto → stato + quantità residua stimata | media | quantità mostrata con "≈" |
 | 2 | ≥ 4 acquisti **o** ≥ 2 feedback | media mobile esponenziale del tasso di consumo | alta | quantità mostrata |
 
+Al livello 0 solo i gruppi `durata_stimata` hanno una durata tipica: un gruppo `non_deperibile` è «in casa, consumo non ancora stimabile» e resta fuori dalla lista fino al livello 1; un gruppo `scadenza_reale` senza data inserita vale 3 giorni dall'acquisto (ADR 0022). Un acquisto è uno scontrino (o più scontrini dello stesso giorno) con almeno una riga del gruppo.
+
 Feedback dalla lista: "ne ho ancora" / "è finito prima" corregge il **tasso**, non la durata; tolto 2 volte di seguito → chiedi "non ti serve o non lo vuoi più?". Funzione pura in `packages/core`, testata. Gli acquisti si contano per gruppo, in `unità_base`: marche e formati diversi dello stesso bisogno alimentano la stessa stima.
 
 ### 2.3 Regole deterministiche
-- **Quantità in lista** = fabbisogno su 2 settimane del gruppo (dal tasso di consumo o dalla durata tipica) − scorta stimata.
+- **Quantità in lista** = fabbisogno su 2 settimane del gruppo (dal tasso di consumo o dalla durata tipica) − scorta stimata. Un gruppo entra in lista solo se la scorta stimata finisce entro 7 giorni (ADR 0022): senza questa condizione un gruppo appena comprato sarebbe già in lista.
 - **Prezzo di riferimento personale** del gruppo = mediana dei `prezzo_unitario` pagati negli ultimi 6 acquisti (da `PriceObservation`, fonte scontrino, righe senza sconto). La mediana dei soli prezzi da volantino **non** è un prezzo normale: i volantini contengono solo promozioni (ADR 0006).
 - **Verdetto sull'offerta ("davvero conveniente")**: il `prezzo_unitario` dell'offerta si confronta con (a) il prezzo di riferimento personale ("−18% rispetto a quanto lo paghi di solito") e (b) il miglior prezzo unitario dello stesso gruppo nei volantini validi nella stessa settimana ("il più basso tra le catene questa settimana"). Il confronto (b) non richiede storico. In home: "le offerte che ti riguardano", cioè le offerte sui gruppi che l'utente compra, ordinate per risparmio.
 - **Scorta extra** solo se sconto ≥ X% rispetto al prezzo di riferimento personale **e** tetto di budget rispettato **e**: `non_deperibile` → sempre ammessa; `durata_stimata` → solo se la stima copre il consumo **con margine del 50%** e `livello_confidenza` ≥ media; `scadenza_reale` → solo se la scadenza inserita copre il consumo.
