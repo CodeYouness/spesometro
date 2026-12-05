@@ -19,12 +19,14 @@ from pathlib import Path
 from typing import Protocol
 
 import anthropic
+import httpx2
 from mistralai.client.errors import MistralError, NoResponseError
 from pydantic import BaseModel
 from spesometro_core.errori_estrazione import ErroreEstrazione
 from spesometro_core.estrazione_pagina_volantino import estrai_pagina_volantino
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.openrouter_provider import ErroreOpenRouter, ProviderOpenRouter
 from spesometro_core.riduzione_immagine import ErroreImmagine
 
 from spesometro_eval.caricamento import (
@@ -79,12 +81,20 @@ _ERRORI_DI_ESTRAZIONE = (
     anthropic.APIError,
     MistralError,
     NoResponseError,
+    ErroreOpenRouter,
+    httpx2.TransportError,
     OSError,  # immagine mancante o illeggibile
 )
 
 # Errori del servizio del modello durante il rigioco del matching (rete, 429 dopo il backoff):
 # il rigioco si ferma senza scrivere la predizione. Il resto è un bug e sale.
-_ERRORI_DEL_SERVIZIO = (anthropic.APIError, MistralError, NoResponseError)
+_ERRORI_DEL_SERVIZIO = (
+    anthropic.APIError,
+    MistralError,
+    NoResponseError,
+    ErroreOpenRouter,
+    httpx2.TransportError,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -279,6 +289,31 @@ EFFORT_AMMESSI = ["low", "medium", "high", "xhigh", "max"]
 AIUTO_EFFORT = "solo con anthropic, per i confronti dell'eval: effort al posto di quello pinnato"
 
 
+def _provider_openrouter(modello: str | None) -> Provider:
+    """`--provider openrouter`: solo eval, con `--modello <id OpenRouter>` a listino."""
+    from spesometro_core.provider.listino import LISTINO
+    from spesometro_core.provider.openrouter_provider import nome_modello
+
+    chiave = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not chiave:
+        raise ErroreRigioco("OPENROUTER_API_KEY mancante: serve per --provider openrouter")
+    if not modello:
+        raise ErroreRigioco("--provider openrouter vuole --modello (es. google/gemini-...)")
+    if nome_modello(modello) not in LISTINO:
+        raise ErroreRigioco(f"--modello {modello}: manca la voce nel listino dei prezzi")
+    return ProviderOpenRouter(chiave, modello)
+
+
+def _scegli_provider(
+    args: argparse.Namespace, provider: Provider | None, crea: Callable[[str | None], Provider]
+) -> Provider:
+    if provider is not None:
+        return _con_modello(provider, args.modello, args.effort)
+    if args.provider == "openrouter":
+        return _provider_openrouter(args.modello)
+    return _con_modello(crea(args.provider), args.modello, args.effort)
+
+
 def _con_modello(provider: Provider, modello: str | None, effort: str | None = None) -> Provider:
     """Il provider col modello e l'effort chiesti da `--modello` ed `--effort`; l'app non passa
     mai di qui."""
@@ -392,8 +427,7 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
     if scontrini or pagine:
-        provider = provider or _crea_provider(args.provider)
-        provider = _con_modello(provider, args.modello, args.effort)
+        provider = _scegli_provider(args, provider, _crea_provider)
         scritte = asyncio.run(_estrai_tutti(args, scontrini, pagine, provider))
     print(
         f"OK: {scritte} predizioni su {len(scontrini)} scontrini e {len(pagine)} pagine "
@@ -421,8 +455,7 @@ def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
     """Prima i controlli (URL, provider, golden set), poi il rigioco: se falliscono, nulla si
     scrive."""
     url = url_del_database(args.database_url, os.environ)
-    provider = provider or _crea_provider_testo(args.provider)
-    provider = _con_modello(provider, args.modello, args.effort)
+    provider = _scegli_provider(args, provider, _crea_provider_testo)
     scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
     try:
         predizione = rigioca_su_database_nuovo(url, provider, scontrini)

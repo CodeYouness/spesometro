@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = "==3.13.*"
 
 [manifest]
@@ -1218,6 +1218,7 @@ version = "0.1.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "anthropic" },
+    { name = "httpx2" },
     { name = "langsmith" },
     { name = "mistralai" },
     { name = "pillow" },
@@ -1229,6 +1230,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = "==2.16.0" },
+    { name = "httpx2", specifier = "==2.16.2" },
     { name = "langsmith", specifier = "==0.16.4" },
     { name = "mistralai", specifier = "==3.10.0" },
     { name = "pillow", specifier = "==13.0.0" },

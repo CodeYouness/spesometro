@@ -1,0 +1,77 @@
+"""`ProviderOpenRouter` (solo eval) contro risposte finte di `httpx2`."""
+
+import json
+from typing import Any
+
+import pytest
+from spesometro_core.provider.base import MotivoArresto
+from spesometro_core.provider.openrouter_provider import (
+    URL_OPENROUTER,
+    ErroreOpenRouter,
+    ProviderOpenRouter,
+    nome_modello,
+)
+from spesometro_core.scontrino import json_schema_scontrino
+
+JPEG = b"\xff\xd8\xff-finta"
+
+
+def _completamento(testo: str = "{}", finish_reason: str = "stop") -> dict[str, Any]:
+    return {
+        "id": "gen-finto",
+        "model": "google/gemini-finto",
+        "choices": [
+            {"message": {"role": "assistant", "content": testo}, "finish_reason": finish_reason}
+        ],
+        "usage": {"prompt_tokens": 1000, "completion_tokens": 50},
+    }
+
+
+async def test_la_richiesta_chiede_json_schema_e_niente_raccolta_dati(httpx2_mock) -> None:
+    httpx2_mock.add_response(url=URL_OPENROUTER, json=_completamento('{"a": 1}'))
+
+    risposta = await ProviderOpenRouter("chiave-finta", "google/gemini-finto").genera(
+        [JPEG], "p", json_schema_scontrino()
+    )
+
+    richiesta = httpx2_mock.get_requests()[-1]
+    corpo = json.loads(richiesta.content)
+    assert richiesta.headers["Authorization"] == "Bearer chiave-finta"
+    assert corpo["model"] == "google/gemini-finto"
+    assert corpo["response_format"]["json_schema"]["strict"] is True
+    assert corpo["provider"]["data_collection"] == "deny"
+    assert corpo["provider"]["zdr"] is True
+    assert corpo["messages"][0]["content"][1]["image_url"]["url"].startswith(
+        "data:image/jpeg;base64,"
+    )
+    assert risposta.testo_json == '{"a": 1}'
+    assert risposta.modello == "google--gemini-finto"
+    assert (risposta.token_ingresso, risposta.token_uscita) == (1000, 50)
+    assert risposta.motivo_arresto is MotivoArresto.COMPLETA
+
+
+async def test_un_429_si_riprova_poi_riesce(httpx2_mock, monkeypatch) -> None:
+    async def _subito(_: float) -> None:
+        return None
+
+    monkeypatch.setattr("spesometro_core.provider.openrouter_provider.asyncio.sleep", _subito)
+    httpx2_mock.add_response(url=URL_OPENROUTER, status_code=429, text="lento")
+    httpx2_mock.add_response(url=URL_OPENROUTER, json=_completamento())
+
+    risposta = await ProviderOpenRouter("k", "qwen/qwen-finto").genera([], "p", {"type": "object"})
+
+    assert risposta.modello == "qwen--qwen-finto"
+    assert len(httpx2_mock.get_requests()) == 2
+
+
+async def test_un_400_e_un_errore_senza_la_chiave(httpx2_mock) -> None:
+    httpx2_mock.add_response(url=URL_OPENROUTER, status_code=400, text="schema non supportato")
+
+    with pytest.raises(ErroreOpenRouter, match="HTTP 400") as errore:
+        await ProviderOpenRouter("segreta", "x/y").genera([], "p", {"type": "object"})
+
+    assert "segreta" not in str(errore.value)
+
+
+def test_il_nome_del_modello_non_ha_sottocartelle() -> None:
+    assert nome_modello("google/gemini-x") == "google--gemini-x"
