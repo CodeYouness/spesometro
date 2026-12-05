@@ -195,7 +195,7 @@ async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_da_conferma
     await user.should_see(marker=f"verdetto-{coop}", retries=ATTESA)
     await user.should_see(
         "Conviene: −23% rispetto a quanto lo paghi di solito"
-        " (tu paghi di solito 1,29 € a pezzo, confronto a confezione)"
+        " (tu paghi di solito 1,29 € a confezione, confronto a confezione)"
     )
     await user.should_see("per 500 g")
     await user.should_see("sconto dichiarato −23%")
@@ -205,7 +205,7 @@ async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_da_conferma
     await user.should_not_see(marker=f"da-confermare-{lidl}")
     await user.should_see(
         "Conviene: −15% rispetto a quanto lo paghi di solito"
-        " (tu paghi di solito 1,29 € a pezzo, confronto a confezione)"
+        " (tu paghi di solito 1,29 € a confezione, confronto a confezione)"
     )
 
 
@@ -264,7 +264,7 @@ async def test_home_le_offerte_che_ti_riguardano_prima_il_risparmio_maggiore(
     colonna = next(iter(user.find(marker="offerte-che-ti-riguardano").elements))
     ordine = [
         figlio.text
-        for figlio in colonna.default_slot.children
-        if hasattr(figlio, "text") and figlio.text.startswith("Coop")
+        for figlio in colonna.descendants()
+        if isinstance(getattr(figlio, "text", None), str) and figlio.text.startswith("Coop")
     ]
     assert ordine == testi_in_ordine

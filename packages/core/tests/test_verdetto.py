@@ -4,21 +4,29 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from spesometro_core.enumerazioni import Catena, CondizioneOfferta, StatoProvenienza, UnitaBase
+from spesometro_core.enumerazioni import (
+    Catena,
+    CondizioneOfferta,
+    StatoProvenienza,
+    UnitaBase,
+    UnitaDiVendita,
+)
 from spesometro_core.verdetto import (
     Etichetta,
+    Misura,
     Modo,
     OffertaDaGiudicare,
     OffertaNelConfronto,
     Osservazione,
     PrezzoConfrontabile,
     Verdetto,
+    escluso_dal_confronto,
     etichetta_per_scarto,
+    misura_pagata,
     offerte_per_la_home,
     piu_basse_tra_le_catene,
-    prezzo_da_confrontare,
+    prezzi_da_confrontare,
     prezzo_di_riferimento,
-    riferimenti_per_gruppo,
     verdetto,
 )
 
@@ -82,56 +90,53 @@ def test_il_reso_non_e_un_acquisto() -> None:
     assert prezzo_di_riferimento([_oss(1, "1.00"), _oss(2, "-1.00")]) is None
 
 
-def test_riferimenti_per_gruppo() -> None:
-    assert riferimenti_per_gruppo({"a": [_oss(1, "1"), _oss(2, "3")], "b": [_oss(1, "1")]}) == {
-        "a": D("2"),
-        "b": None,
-    }
+# --- Misura del prezzo pagato e prezzi da confrontare ----------------------------------------
 
 
-# --- Prezzo da confrontare -----------------------------------------------------------------
+def test_misura_del_prezzo_pagato() -> None:
+    assert misura_pagata(UnitaDiVendita.PESO_VARIABILE, UnitaBase.KG, False) is Misura.KG
+    assert misura_pagata(UnitaDiVendita.PEZZO, UnitaBase.PEZZO, False) is Misura.CONFEZIONE
+    assert misura_pagata(UnitaDiVendita.PEZZO, UnitaBase.PEZZO, True) is Misura.PEZZO
+    assert misura_pagata(UnitaDiVendita.PEZZO, UnitaBase.L, True) is Misura.L
+    assert misura_pagata(UnitaDiVendita.PEZZO, UnitaBase.L, False) is None
+
+
+def _p(prezzo: str, modo: Modo, misura: Misura) -> PrezzoConfrontabile:
+    return PrezzoConfrontabile(D(prezzo), modo, misura)
 
 
 def test_gruppo_al_litro_e_offerta_al_litro_confronta_il_prezzo_unitario() -> None:
     offerta = _offerta(prezzo_unitario="0.89", unita=UnitaBase.L, prezzo_confezione="5.34")
-    assert prezzo_da_confrontare(offerta, UnitaBase.L) == PrezzoConfrontabile(
-        D("0.89"), Modo.UNITARIO
-    )
+    assert prezzi_da_confrontare(offerta, UnitaBase.L) == [_p("0.89", Modo.UNITARIO, Misura.L)]
 
 
 def test_gruppo_al_kg_e_offerta_al_litro_non_si_confronta() -> None:
-    assert prezzo_da_confrontare(_offerta(unita=UnitaBase.L), UnitaBase.KG) is None
+    assert prezzi_da_confrontare(_offerta(unita=UnitaBase.L), UnitaBase.KG) == []
 
 
 def test_gruppo_al_kg_senza_prezzo_unitario_non_si_confronta() -> None:
     offerta = _offerta(prezzo_unitario=None, unita=UnitaBase.KG)
-    assert prezzo_da_confrontare(offerta, UnitaBase.KG) is None
+    assert prezzi_da_confrontare(offerta, UnitaBase.KG) == []
 
 
 def test_gruppo_al_pezzo_e_offerta_al_kg_confronta_a_confezione() -> None:
     offerta = _offerta(prezzo_unitario="1.98", unita=UnitaBase.KG, prezzo_confezione="0.99")
-    assert prezzo_da_confrontare(offerta, UnitaBase.PEZZO) == PrezzoConfrontabile(
-        D("0.99"), Modo.A_CONFEZIONE
-    )
+    assert prezzi_da_confrontare(offerta, UnitaBase.PEZZO) == [
+        _p("0.99", Modo.A_CONFEZIONE, Misura.CONFEZIONE)
+    ]
 
 
-def test_gruppo_al_pezzo_e_multipack_confronta_la_confezione_intera() -> None:
-    offerta = _offerta(prezzo_unitario="0.33", unita=UnitaBase.L, prezzo_confezione="2.99")
-    assert prezzo_da_confrontare(offerta, UnitaBase.PEZZO) == PrezzoConfrontabile(
-        D("2.99"), Modo.A_CONFEZIONE
-    )
-
-
-def test_gruppo_al_pezzo_e_offerta_a_pezzo_confronta_il_prezzo_a_pezzo() -> None:
+def test_gruppo_al_pezzo_e_offerta_a_pezzo_prima_a_pezzo_poi_a_confezione() -> None:
     offerta = _offerta(prezzo_unitario="0.40", unita=UnitaBase.PEZZO, prezzo_confezione="2.40")
-    assert prezzo_da_confrontare(offerta, UnitaBase.PEZZO) == PrezzoConfrontabile(
-        D("0.40"), Modo.UNITARIO
-    )
+    assert prezzi_da_confrontare(offerta, UnitaBase.PEZZO) == [
+        _p("0.40", Modo.UNITARIO, Misura.PEZZO),
+        _p("2.40", Modo.A_CONFEZIONE, Misura.CONFEZIONE),
+    ]
 
 
 def test_gruppo_al_pezzo_senza_prezzo_di_confezione_non_si_confronta() -> None:
     offerta = _offerta(prezzo_unitario="1.98", unita=UnitaBase.KG, prezzo_confezione=None)
-    assert prezzo_da_confrontare(offerta, UnitaBase.PEZZO) is None
+    assert prezzi_da_confrontare(offerta, UnitaBase.PEZZO) == []
 
 
 # --- Etichette ------------------------------------------------------------------------------
@@ -158,13 +163,15 @@ def _verdetto(
     offerta: OffertaDaGiudicare,
     *,
     unita_base_gruppo: UnitaBase = UnitaBase.L,
-    riferimento: Decimal | None = UN_EURO,
+    riferimenti: dict[Misura, Decimal | None] | None = None,
     carte_fedelta: tuple[Catena, ...] = (),
 ) -> Verdetto:
+    if riferimenti is None:
+        riferimenti = {Misura(unita_base_gruppo.value): UN_EURO, Misura.CONFEZIONE: UN_EURO}
     return verdetto(
         offerta,
         unita_base_gruppo=unita_base_gruppo,
-        riferimento=riferimento,
+        riferimenti=riferimenti,
         carte_fedelta=carte_fedelta,
     )
 
@@ -174,7 +181,7 @@ def test_meno_18_per_cento_conviene_con_lo_scarto() -> None:
     assert v.etichetta is Etichetta.CONVIENE
     assert v.scarto == D("-0.18")
     assert v.prezzo_di_riferimento == D("1.00")
-    assert v.prezzo_confrontato == PrezzoConfrontabile(D("0.82"), Modo.UNITARIO)
+    assert v.prezzo_confrontato == _p("0.82", Modo.UNITARIO, Misura.L)
 
 
 def test_piu_caro_non_conviene() -> None:
@@ -183,20 +190,58 @@ def test_piu_caro_non_conviene() -> None:
 
 def test_al_pezzo_a_confezione_con_il_prezzo_pagato_a_pezzo() -> None:
     offerta = _offerta(prezzo_unitario="1.98", unita=UnitaBase.KG, prezzo_confezione="0.99")
-    v = _verdetto(offerta, unita_base_gruppo=UnitaBase.PEZZO, riferimento=D("1.29"))
+    v = _verdetto(
+        offerta, unita_base_gruppo=UnitaBase.PEZZO, riferimenti={Misura.CONFEZIONE: D("1.29")}
+    )
     assert v.etichetta is Etichetta.CONVIENE
     assert v.prezzo_confrontato is not None
     assert v.prezzo_confrontato.modo is Modo.A_CONFEZIONE
 
 
 def test_senza_riferimento_storico_insufficiente() -> None:
-    v = _verdetto(_offerta(), riferimento=None)
+    v = _verdetto(_offerta(), riferimenti={})
     assert (v.etichetta, v.scarto) == (Etichetta.STORICO_INSUFFICIENTE, None)
 
 
-def test_unita_diverse_non_confrontabile_anche_senza_storico() -> None:
-    v = _verdetto(_offerta(unita=UnitaBase.KG), riferimento=None)
+def test_senza_storico_vince_anche_se_l_unita_non_e_confrontabile() -> None:
+    v = _verdetto(_offerta(unita=UnitaBase.KG), riferimenti={Misura.L: None})
+    assert v.etichetta is Etichetta.STORICO_INSUFFICIENTE
+
+
+def test_unita_diverse_con_storico_non_confrontabile() -> None:
+    v = _verdetto(_offerta(unita=UnitaBase.KG))
     assert v.etichetta is Etichetta.NON_CONFRONTABILE
+
+
+def test_riferimento_solo_in_un_altra_misura_non_confrontabile() -> None:
+    # Gruppo al pezzo con prezzi pagati solo a pezzo (uova da 6 a 0,40 l'uovo); offerta al kg.
+    offerta = _offerta(prezzo_unitario="1.98", unita=UnitaBase.KG, prezzo_confezione="0.99")
+    v = _verdetto(offerta, unita_base_gruppo=UnitaBase.PEZZO, riferimenti={Misura.PEZZO: D("0.40")})
+    assert v.etichetta is Etichetta.NON_CONFRONTABILE
+
+
+def test_multipack_a_pezzo_senza_prezzi_a_pezzo_si_confronta_intero() -> None:
+    # Lo yogurt da 6 si paga 3,00 € a confezione; l'offerta da 6 a 2,70 (0,45 a pezzo) → −10%.
+    offerta = _offerta(prezzo_unitario="0.45", unita=UnitaBase.PEZZO, prezzo_confezione="2.70")
+    v = _verdetto(
+        offerta, unita_base_gruppo=UnitaBase.PEZZO, riferimenti={Misura.CONFEZIONE: D("3.00")}
+    )
+    assert (v.etichetta, v.scarto) == (Etichetta.CONVIENE, D("-0.10"))
+    assert v.prezzo_confrontato == _p("2.70", Modo.A_CONFEZIONE, Misura.CONFEZIONE)
+
+
+def test_con_prezzi_a_pezzo_si_confronta_a_pezzo() -> None:
+    offerta = _offerta(prezzo_unitario="0.36", unita=UnitaBase.PEZZO, prezzo_confezione="2.16")
+    v = _verdetto(
+        offerta,
+        unita_base_gruppo=UnitaBase.PEZZO,
+        riferimenti={Misura.PEZZO: D("0.40"), Misura.CONFEZIONE: D("9.00")},
+    )
+    assert (v.etichetta, v.scarto, v.prezzo_di_riferimento) == (
+        Etichetta.CONVIENE,
+        D("-0.10"),
+        D("0.40"),
+    )
 
 
 def test_meno_80_per_cento_e_anomalo() -> None:
@@ -241,7 +286,7 @@ def _nel_confronto(
     *,
     gruppo: str = "latte",
     unita: UnitaBase | None = UnitaBase.L,
-    serve_carta: bool = False,
+    escluso: bool = False,
 ) -> OffertaNelConfronto:
     return OffertaNelConfronto(
         chiave=chiave,
@@ -249,7 +294,7 @@ def _nel_confronto(
         catena=catena,
         prezzo_unitario=None if prezzo is None else D(prezzo),
         unita=unita,
-        serve_carta=serve_carta,
+        escluso=escluso,
     )
 
 
@@ -280,7 +325,7 @@ def test_unita_diverse_e_gruppi_diversi_non_si_confrontano() -> None:
 def test_carta_non_dichiarata_e_prezzi_mancanti_non_partecipano() -> None:
     offerte = [
         _nel_confronto("a", Catena.LIDL, "0.89"),
-        _nel_confronto("b", Catena.COOP, "0.50", serve_carta=True),
+        _nel_confronto("b", Catena.COOP, "0.50", escluso=True),
         _nel_confronto("c", Catena.EUROSPIN, None),
         _nel_confronto("d", Catena.EUROSPIN, "0.95"),
     ]
@@ -326,3 +371,11 @@ def test_prima_le_convenienti_dal_risparmio_maggiore_poi_senza_storico_per_scont
 def test_al_massimo_dieci() -> None:
     voci = [_voce(str(i), Etichetta.CONVIENE, "-0.20") for i in range(12)]
     assert _ordina(voci) == [str(i) for i in range(10)]
+
+
+def test_esclusi_dal_confronto_carta_non_dichiarata_e_multi_acquisto() -> None:
+    carta = _offerta(condizione=CondizioneOfferta.CARTA_FEDELTA)
+    assert escluso_dal_confronto(carta, ()) is True
+    assert escluso_dal_confronto(carta, (Catena.LIDL,)) is False
+    assert escluso_dal_confronto(_offerta(condizione=CondizioneOfferta.MULTI_ACQUISTO), ()) is True
+    assert escluso_dal_confronto(_offerta(), ()) is False

@@ -55,9 +55,7 @@ def mostra_verdetto(con_verdetto: OffertaConVerdetto) -> None:
     offerta, verdetto = con_verdetto.offerta, con_verdetto.verdetto
     if verdetto is not None:
         colore = COLORI_ETICHETTA.get(verdetto.etichetta)
-        etichetta = ui.label(testo_verdetto(verdetto, offerta.unita_base_gruppo)).mark(
-            f"verdetto-{offerta.id}"
-        )
+        etichetta = ui.label(testo_verdetto(verdetto)).mark(f"verdetto-{offerta.id}")
         if colore:
             etichetta.classes(f"text-{colore}")
     with ui.row().classes("items-center"):

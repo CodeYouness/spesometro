@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core.verdetto import Etichetta, Modo, PrezzoConfrontabile, Verdetto
+from spesometro_core.verdetto import Etichetta, Misura, Modo, PrezzoConfrontabile, Verdetto
 from spesometro_db.volantini import OffertaLetta
 from spesometro_web.volantini import testi
 
@@ -81,11 +81,12 @@ def _verdetto(
     scarto: str | None,
     modo: Modo = Modo.UNITARIO,
     riferimento: str | None = "1.29",
+    misura: Misura = Misura.L,
 ) -> Verdetto:
     return Verdetto(
         etichetta=etichetta,
         scarto=None if scarto is None else Decimal(scarto),
-        prezzo_confrontato=PrezzoConfrontabile(Decimal("1"), modo),
+        prezzo_confrontato=PrezzoConfrontabile(Decimal("1"), modo, misura),
         prezzo_di_riferimento=None if riferimento is None else Decimal(riferimento),
         abbinamento_da_confermare=False,
     )
@@ -103,32 +104,31 @@ def test_confezione_in_grammi_millilitri_litri_e_pezzi() -> None:
     assert testi.testo_confezione(Decimal("1.5"), "L") == "1,5 l"
     assert testi.testo_confezione(Decimal("6"), "pezzo") == "6 pezzi"
     assert testi.testo_confezione(Decimal("1"), "pezzo") == "1 pezzo"
+    assert testi.testo_confezione(Decimal("0.0755"), "kg") == "75,5 g"
     assert testi.testo_confezione(None, "kg") is None
 
 
 def test_testo_del_verdetto_unitario_a_confezione_e_senza_scarto() -> None:
     assert (
-        testi.testo_verdetto(_verdetto(Etichetta.CONVIENE, "-0.18"), "L")
+        testi.testo_verdetto(_verdetto(Etichetta.CONVIENE, "-0.18"))
         == "Conviene: −18% rispetto a quanto lo paghi di solito"
         " (tu paghi di solito 1,29 € al litro)"
     )
-    assert testi.testo_verdetto(
-        _verdetto(Etichetta.NON_CONVIENE, "0.10", Modo.A_CONFEZIONE), "pezzo"
-    ) == (
-        "Non conviene: +10% rispetto a quanto lo paghi di solito"
-        " (tu paghi di solito 1,29 € a pezzo, confronto a confezione)"
+    a_confezione = _verdetto(
+        Etichetta.NON_CONVIENE, "0.10", Modo.A_CONFEZIONE, misura=Misura.CONFEZIONE
     )
-    assert testi.testo_verdetto(_verdetto(Etichetta.ANOMALO, "-0.85"), "L") == (
+    assert testi.testo_verdetto(a_confezione) == (
+        "Non conviene: +10% rispetto a quanto lo paghi di solito"
+        " (tu paghi di solito 1,29 € a confezione, confronto a confezione)"
+    )
+    assert testi.testo_verdetto(_verdetto(Etichetta.ANOMALO, "-0.85")) == (
         "Prezzo anomalo, controlla l'abbinamento"
     )
-    assert (
-        testi.testo_verdetto(
-            _verdetto(Etichetta.STORICO_INSUFFICIENTE, None, riferimento=None), "L"
-        )
-        == "Storico insufficiente"
-    )
+    senza_storico = _verdetto(Etichetta.STORICO_INSUFFICIENTE, None, riferimento=None)
+    assert testi.testo_verdetto(senza_storico) == "Storico insufficiente"
 
 
 def test_sconto_dichiarato() -> None:
     assert testi.testo_sconto_dichiarato(Decimal("35.00")) == "sconto dichiarato −35%"
+    assert testi.testo_sconto_dichiarato(Decimal("12.5")) == "sconto dichiarato −12,5%"
     assert testi.testo_sconto_dichiarato(None) is None

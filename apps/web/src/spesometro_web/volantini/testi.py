@@ -6,7 +6,7 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from spesometro_core import Catena, TipoVolantino
 from spesometro_core.offerte_volantino import StatoVolantino
-from spesometro_core.verdetto import Etichetta, Modo, Verdetto
+from spesometro_core.verdetto import Etichetta, Misura, Modo, Verdetto
 from spesometro_db.volantini import ConteggiPagine, OffertaLetta
 
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -166,7 +166,12 @@ COLORI_ETICHETTA = {
 TESTO_PIU_BASSA = "Il più basso tra le catene questa settimana"
 TESTO_DA_CONFERMARE = "Abbinamento da confermare"
 TESTO_A_CONFEZIONE = "confronto a confezione"
-MISURA_DEL_RIFERIMENTO = {"pezzo": "a pezzo", "kg": "al kg", "L": "al litro"}
+MISURA_DEL_RIFERIMENTO = {
+    Misura.PEZZO: "a pezzo",
+    Misura.CONFEZIONE: "a confezione",
+    Misura.KG: "al kg",
+    Misura.L: "al litro",
+}
 
 
 def percentuale(scarto: Decimal) -> str:
@@ -183,29 +188,30 @@ def testo_confezione(quantita: Decimal | None, unita: str | None) -> str | None:
         return None
     if unita in ("kg", "L") and quantita < 1:
         piccola = "g" if unita == "kg" else "ml"
-        return f"{(quantita * 1000).normalize():f} {piccola}"
+        return f"{(quantita * 1000).normalize():f}".replace(".", ",") + f" {piccola}"
     numero = f"{quantita.normalize():f}".replace(".", ",")
     if unita == "pezzo":
         return f"{numero} {'pezzo' if quantita == 1 else 'pezzi'}"
     return f"{numero} {SIMBOLO_UNITA[unita]}"
 
 
-def testo_riferimento(verdetto: Verdetto, unita_base_gruppo: str | None) -> str | None:
-    """«tu paghi di solito 1,29 € a pezzo»; `None` senza prezzo di riferimento."""
-    if verdetto.prezzo_di_riferimento is None or unita_base_gruppo is None:
+def testo_riferimento(verdetto: Verdetto) -> str | None:
+    """«tu paghi di solito 1,29 € a confezione»; `None` senza prezzo di riferimento."""
+    if verdetto.prezzo_di_riferimento is None or verdetto.prezzo_confrontato is None:
         return None
     prezzo = euro(verdetto.prezzo_di_riferimento.quantize(Decimal("0.01"), ROUND_HALF_UP))
-    misura = MISURA_DEL_RIFERIMENTO.get(unita_base_gruppo, unita_base_gruppo)
-    return f"tu paghi di solito {prezzo} {misura}"
+    return (
+        f"tu paghi di solito {prezzo} {MISURA_DEL_RIFERIMENTO[verdetto.prezzo_confrontato.misura]}"
+    )
 
 
-def testo_verdetto(verdetto: Verdetto, unita_base_gruppo: str | None) -> str:
-    """«Conviene: −18% rispetto a quanto lo paghi di solito (tu paghi di solito 1,29 € a pezzo,
-    confronto a confezione)»; per le etichette senza scarto solo il loro testo."""
+def testo_verdetto(verdetto: Verdetto) -> str:
+    """«Conviene: −18% rispetto a quanto lo paghi di solito (tu paghi di solito 1,29 € a
+    confezione, confronto a confezione)»; per le etichette senza scarto solo il loro testo."""
     testo = TESTI_ETICHETTA[verdetto.etichetta]
     if verdetto.scarto is None or verdetto.etichetta is Etichetta.ANOMALO:
         return testo
-    dettagli = [testo_riferimento(verdetto, unita_base_gruppo)]
+    dettagli = [testo_riferimento(verdetto)]
     if verdetto.prezzo_confrontato and verdetto.prezzo_confrontato.modo is Modo.A_CONFEZIONE:
         dettagli.append(TESTO_A_CONFEZIONE)
     tra_parentesi = ", ".join(d for d in dettagli if d)
@@ -214,4 +220,6 @@ def testo_verdetto(verdetto: Verdetto, unita_base_gruppo: str | None) -> str:
 
 
 def testo_sconto_dichiarato(sconto: Decimal | None) -> str | None:
-    return None if sconto is None else f"sconto dichiarato −{sconto.normalize():f}%"
+    if sconto is None:
+        return None
+    return f"sconto dichiarato −{sconto.normalize():f}".replace(".", ",") + "%"

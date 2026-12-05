@@ -12,22 +12,24 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from spesometro_core import Catena, CondizioneOfferta, StatoProvenienza, UnitaBase
+from spesometro_core import Catena, CondizioneOfferta, StatoProvenienza, UnitaBase, UnitaDiVendita
 from spesometro_core.verdetto import (
+    Misura,
     OffertaDaGiudicare,
     OffertaNelConfronto,
     Osservazione,
     Verdetto,
+    escluso_dal_confronto,
+    misura_pagata,
     piu_basse_tra_le_catene,
     prezzo_di_riferimento,
-    serve_carta,
     verdetto,
 )
 from sqlalchemy import Boolean, Date, Numeric, Text, column, select, table
 from sqlalchemy.dialects.postgresql import UUID
 
 from spesometro_db.coda import FabbricaSessioni
-from spesometro_db.models import User
+from spesometro_db.models import Product, User
 from spesometro_db.volantini import OffertaLetta, offerte_valide
 
 # La vista come tabella in sola lettura: niente modello ORM (`alembic check` la ignora).
@@ -35,6 +37,7 @@ PRICE_OBSERVATION = table(
     "price_observation",
     column("user_id", UUID(as_uuid=True)),
     column("group_id", UUID(as_uuid=True)),
+    column("product_id", UUID(as_uuid=True)),
     column("data", Date),
     column("prezzo_unitario", Numeric),
     column("fonte", Text),
@@ -62,15 +65,21 @@ def _da_giudicare(offerta: OffertaLetta) -> OffertaDaGiudicare:
     )
 
 
+type Osservazioni = dict[uuid.UUID, dict[Misura, list[Osservazione]]]
+
+
 def assegna_verdetti(
     offerte: Sequence[OffertaLetta],
-    osservazioni: dict[uuid.UUID, list[Osservazione]],
+    osservazioni: Osservazioni,
     carte_fedelta: Iterable[Catena],
 ) -> list[OffertaConVerdetto]:
-    """Il verdetto di ogni offerta, dato quanto letto dal database. Pura: testata senza DB."""
+    """Il verdetto di ogni offerta, dato quanto letto dal database: le osservazioni sono per
+    gruppo e per misura del prezzo pagato, così il riferimento non mescola €/kg, € a pezzo e €
+    a confezione (ADR 0024). Pura: testata senza DB."""
     carte = frozenset(carte_fedelta)
-    riferimenti: dict[uuid.UUID, Decimal | None] = {
-        g: prezzo_di_riferimento(o) for g, o in osservazioni.items()
+    riferimenti: dict[uuid.UUID, dict[Misura, Decimal | None]] = {
+        g: {m: prezzo_di_riferimento(o) for m, o in per_misura.items()}
+        for g, per_misura in osservazioni.items()
     }
     confronto = [
         OffertaNelConfronto(
@@ -79,7 +88,7 @@ def assegna_verdetti(
             catena=Catena(o.catena),
             prezzo_unitario=o.prezzo_unitario,
             unita=None if o.unita is None else UnitaBase(o.unita),
-            serve_carta=serve_carta(_da_giudicare(o), carte),
+            escluso=escluso_dal_confronto(_da_giudicare(o), carte),
         )
         for o in offerte
         if o.group_id is not None
@@ -93,7 +102,7 @@ def assegna_verdetti(
         v = verdetto(
             _da_giudicare(o),
             unita_base_gruppo=UnitaBase(o.unita_base_gruppo),
-            riferimento=riferimenti.get(o.group_id),
+            riferimenti=riferimenti.get(o.group_id, {}),
             carte_fedelta=carte,
         )
         risultato.append(OffertaConVerdetto(o, v, o.id in piu_basse))
@@ -106,19 +115,39 @@ async def offerte_con_verdetto(
     """Le offerte valide `oggi` dell'utente, ognuna con il suo verdetto."""
     offerte = await offerte_valide(session_factory, user_id=user_id, oggi=oggi)
     gruppi = {o.group_id for o in offerte if o.group_id is not None}
-    osservazioni: dict[uuid.UUID, list[Osservazione]] = {g: [] for g in gruppi}
+    osservazioni: Osservazioni = {g: {} for g in gruppi}
     async with session_factory() as session:
         carte = await session.scalar(select(User.carte_fedelta).where(User.id == user_id))
         if gruppi:
             v = PRICE_OBSERVATION.c
             righe = await session.execute(
-                select(v.group_id, v.data, v.prezzo_unitario).where(
+                select(
+                    v.group_id,
+                    v.data,
+                    v.prezzo_unitario,
+                    Product.unita_di_vendita,
+                    Product.unita_base,
+                    Product.dimensione_base.is_not(None).label("ha_dimensione"),
+                )
+                .join(
+                    Product,
+                    (Product.id == v.product_id) & (Product.user_id == v.user_id),
+                )
+                .where(
                     v.user_id == user_id,
                     v.fonte == "scontrino",
                     v.promo.is_(False),
                     v.group_id.in_(gruppi),
                 )
             )
-            for group_id, giorno, prezzo in righe:
-                osservazioni[group_id].append(Osservazione(giorno, prezzo))
+            for r in righe:
+                misura = misura_pagata(
+                    UnitaDiVendita(r.unita_di_vendita),
+                    None if r.unita_base is None else UnitaBase(r.unita_base),
+                    r.ha_dimensione,
+                )
+                if misura is not None:
+                    osservazioni[r.group_id].setdefault(misura, []).append(
+                        Osservazione(r.data, r.prezzo_unitario)
+                    )
     return assegna_verdetti(offerte, osservazioni, [Catena(c) for c in carte or []])

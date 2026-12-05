@@ -41,25 +41,33 @@ async def _utente(fabbrica: Fabbrica, *, carte: tuple[str, ...] = ()) -> uuid.UU
 
 
 async def _gruppo_al_pezzo_con_acquisti(
-    fabbrica: Fabbrica, uid: uuid.UUID, prezzi: list[tuple[int, str, str]]
+    fabbrica: Fabbrica,
+    uid: uuid.UUID,
+    prezzi: list[tuple[int, str, str]],
+    *,
+    gid: uuid.UUID | None = None,
+    dimensione: str | None = None,
 ) -> uuid.UUID:
-    """Gruppo e prodotto al pezzo senza dimensione; una riga per (giorno di novembre, prezzo,
-    sconto)."""
-    gid, pid = uuid.uuid4(), uuid.uuid4()
+    """Gruppo (nuovo se `gid` manca) e prodotto al pezzo, senza dimensione salvo `dimensione`;
+    una riga per (giorno di novembre, prezzo, sconto)."""
+    pid = uuid.uuid4()
+    if gid is None:
+        gid = uuid.uuid4()
+        await _sql(
+            fabbrica,
+            "INSERT INTO product_group (id, user_id, nome, unita_base, tipo_durata)"
+            " VALUES (:g, :u, 'pasta', 'pezzo', 'non_deperibile')",
+            g=gid,
+            u=uid,
+        )
     await _sql(
         fabbrica,
-        "INSERT INTO product_group (id, user_id, nome, unita_base, tipo_durata)"
-        " VALUES (:g, :u, 'pasta', 'pezzo', 'non_deperibile')",
-        g=gid,
-        u=uid,
-    )
-    await _sql(
-        fabbrica,
-        "INSERT INTO product (id, user_id, nome, group_id, unita_di_vendita, unita_base, fonte)"
-        " VALUES (:p, :u, 'pasta', :g, 'pezzo', 'pezzo', 'scontrino')",
+        "INSERT INTO product (id, user_id, nome, group_id, unita_di_vendita, unita_base,"
+        " dimensione_base, fonte) VALUES (:p, :u, 'pasta', :g, 'pezzo', 'pezzo', :d, 'scontrino')",
         p=pid,
         u=uid,
         g=gid,
+        d=None if dimensione is None else Decimal(dimensione),
     )
     for giorno, prezzo, sconto in prezzi:
         rid = uuid.uuid4()
@@ -182,3 +190,20 @@ async def test_offerta_non_mappata_senza_verdetto(fabbrica: Fabbrica) -> None:
     await _offerta(fabbrica, uid, None)
     [letta] = await offerte_con_verdetto(fabbrica, user_id=uid, oggi=OGGI)
     assert (letta.verdetto, letta.piu_bassa_tra_le_catene) == (None, False)
+
+
+async def test_prezzi_a_pezzo_e_a_confezione_dello_stesso_gruppo_non_si_mescolano(
+    fabbrica: Fabbrica,
+) -> None:
+    uid = await _utente(fabbrica)
+    gid = await _gruppo_al_pezzo_con_acquisti(fabbrica, uid, [(10, "1.29", "0"), (20, "1.29", "0")])
+    # Confezioni da 6 a 2,40: 0,40 a pezzo nella vista. Non devono entrare nella mediana a
+    # confezione (sarebbe 0,845 e l'offerta da 0,99 «non conviene»).
+    await _gruppo_al_pezzo_con_acquisti(
+        fabbrica, uid, [(11, "2.40", "0"), (21, "2.40", "0")], gid=gid, dimensione="6"
+    )
+    await _offerta(fabbrica, uid, gid)
+    [letta] = await offerte_con_verdetto(fabbrica, user_id=uid, oggi=OGGI)
+    assert letta.verdetto is not None
+    assert letta.verdetto.prezzo_di_riferimento == Decimal("1.29")
+    assert letta.verdetto.etichetta is Etichetta.CONVIENE
