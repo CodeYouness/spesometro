@@ -3,7 +3,7 @@ name = "spesometro-web"
 version = "0.1.0"
 description = "UI NiceGUI, montata sull'app FastAPI con ui.run_with."
 requires-python = "==3.13.*"
-dependencies = ["spesometro-core", "spesometro-db", "httpx2==2.16.2", "nicegui==4.0.0", "fastapi==0.165.0", "starlette==1.10.0"]
+dependencies = ["spesometro-core", "spesometro-db", "httpx2==2.16.2", "nicegui==4.0.0", "fastapi==0.165.0", "starlette==1.10.0", "langgraph==1.2.25", "langgraph-checkpoint-postgres==3.2.1", "psycopg[binary]==3.3.9", "psycopg-pool==3.3.3"]
 
 [tool.uv.sources]
 spesometro-core = { workspace = true }

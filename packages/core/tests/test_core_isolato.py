@@ -24,6 +24,7 @@ MODULI_PURI = [
     "testata_volantino",
     "rasterizzazione",
     "verdetto",
+    "lista",
 ]
 
 

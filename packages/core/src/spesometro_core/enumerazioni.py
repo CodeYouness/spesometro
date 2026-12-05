@@ -84,3 +84,11 @@ class StatoJob(StrEnum):
     RUNNING = "running"
     DONE = "done"
     FAILED = "failed"
+
+
+class StatoListaSpesa(StrEnum):
+    """Stato di una `shopping_list` (ADR 0026)."""
+
+    PROPOSTA = "proposta"
+    APPROVATA = "approvata"
+    SCARTATA = "scartata"
