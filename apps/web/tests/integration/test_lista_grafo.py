@@ -9,10 +9,8 @@ import pytest
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.postgres.base import BasePostgresSaver
-from psycopg.rows import dict_row
-from psycopg_pool import AsyncConnectionPool
 from spesometro_db.models import ShoppingList
-from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista
+from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista, checkpointer_postgres
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from sqlalchemy import select
 
@@ -24,20 +22,8 @@ OGGI = date(2026, 12, 3)
 @pytest.fixture
 async def checkpointer(fabbrica: Fabbrica, database_url: str) -> AsyncIterator[AsyncPostgresSaver]:
     # `fabbrica` migra il database: le tabelle del checkpoint le crea la migrazione 0006.
-    pool = AsyncConnectionPool(
-        database_url,
-        min_size=1,
-        max_size=2,
-        open=False,
-        kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
-    )
-    await pool.open()
-    saver = AsyncPostgresSaver(pool)
-    saver.supports_pipeline = False
-    try:
+    async with checkpointer_postgres(database_url) as saver:
         yield saver
-    finally:
-        await pool.close()
 
 
 def _servizio(fabbrica: Fabbrica, checkpointer: BaseCheckpointSaver | None) -> ServizioLista:

@@ -4,7 +4,7 @@
 L'unico punto del pacchetto web che compone `spesometro_db.magazzino.ricalcola_magazzino` con
 chi cambia gli acquisti, il `Job` di matching (`matching.esecuzione`) e le azioni della pagina
 di revisione (`revisione.dialoghi.ContestoRevisione`), e con chi li legge, le pagine del
-magazzino (`magazzino.pagina_magazzino`, `magazzino.pagina_lista`). `spesometro_db` non importa
+magazzino (`magazzino.pagina_magazzino`, `lista.grafo`). `spesometro_db` non importa
 da qui.
 
 Il ricalcolo gira dopo il commit dell'azione, in una transazione sua: se fallisce l'azione (o il

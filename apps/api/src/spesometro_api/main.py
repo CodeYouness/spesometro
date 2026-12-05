@@ -6,11 +6,13 @@ from functools import partial
 
 from fastapi import FastAPI
 from spesometro_db import create_engine, create_session_factory, utente_ammesso
-from spesometro_web import crea_worker, mount_ui
+from spesometro_web import ServizioLista, crea_worker, mount_ui
 from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
+from spesometro_web.lista.servizio import checkpointer_postgres
 from spesometro_web.orologio import orologio_utc
+from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.storage import BUCKET_VOLANTINI, ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 
@@ -24,6 +26,10 @@ _session_factory = create_session_factory(_engine)
 _storage = ClienteSupabaseStorage(impostazioni.supabase_url, impostazioni.supabase_chiave_segreta)
 _storage_volantini = ClienteSupabaseStorage(
     impostazioni.supabase_url, impostazioni.supabase_chiave_segreta, bucket=BUCKET_VOLANTINI
+)
+# Il grafo della lista (ADR 0026): il checkpointer su Postgres arriva nel `lifespan`.
+_servizio_lista = ServizioLista(
+    session_factory=_session_factory, ricalcolo=ricalcola_magazzino_dopo
 )
 
 
@@ -40,9 +46,16 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
     try:
-        yield
+        # Pool psycopg proprio per il checkpointer (2 connessioni, pooler 5432): si apre senza
+        # aspettare il database, quindi col database giù l'app parte lo stesso.
+        async with checkpointer_postgres(impostazioni.database_url) as checkpointer:
+            _servizio_lista.imposta_checkpointer(checkpointer)
+            try:
+                yield
+            finally:
+                _servizio_lista.imposta_checkpointer(None)
     finally:
-        # Prima si ferma il worker (cancellato e atteso), poi si chiude l'engine.
+        # Prima si ferma il worker (cancellato e atteso), poi si chiudono pool ed engine.
         app.state.worker.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await app.state.worker
@@ -77,4 +90,5 @@ mount_ui(
     # Kill switch dell'upload: solo la pagina di caricamento; il worker non lo riceve.
     caricamento_acceso=impostazioni.caricamento_acceso,
     caricamento_volantini_acceso=impostazioni.caricamento_volantini_acceso,
+    servizio_lista=_servizio_lista,
 )

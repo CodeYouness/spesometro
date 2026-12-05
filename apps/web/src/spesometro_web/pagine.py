@@ -18,7 +18,8 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
-from spesometro_web.magazzino import PERCORSO_LISTA, PERCORSO_MAGAZZINO
+from spesometro_web.lista.pagina import PERCORSO_LISTA
+from spesometro_web.magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
     LetturaMatchingHome,

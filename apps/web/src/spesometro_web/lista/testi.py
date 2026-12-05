@@ -1,0 +1,88 @@
+"""Testi della pagina `/lista`: funzioni pure sui dati JSON della proposta, senza NiceGUI."""
+
+from collections.abc import Mapping
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from spesometro_core import Catena
+from spesometro_core.lista import euro_testo
+
+TESTO_LISTA_VUOTA = "Niente da comprare nei prossimi 7 giorni"
+TESTO_NON_DISPONIBILE = "La lista non si può preparare ora: riprova tra poco."
+TESTO_PREPARA = "Prepara la lista"
+TESTO_NESSUNA_PROPOSTA = (
+    "Prepara la lista: parte da ciò che sta finendo, cerca i prezzi nelle catene e la divide "
+    "solo se il viaggio conviene. La approvi tu."
+)
+TESTO_COPIATA = "Lista copiata"
+TESTO_APPROVATA = "Lista approvata"
+TESTO_SCARTATA = "Proposta scartata"
+TESTO_PREZZO_SCONOSCIUTO = "prezzo sconosciuto"
+TESTO_SCORTA_EXTRA = "scorta extra"
+TESTO_DA_VERIFICARE = "offerta da verificare (allergie)"
+
+NOMI_CATENA = {
+    Catena.LIDL: "Lidl",
+    Catena.EUROSPIN: "Eurospin",
+    Catena.COOP: "Coop",
+    Catena.ALTRA: "Altro negozio",
+}
+_FONTI = {
+    "offerta": "in offerta",
+    "ultimo_pagato": "ultimo prezzo pagato qui",
+    "riferimento": "quanto lo paghi di solito",
+}
+_MISURE = {"kg": "€/kg", "L": "€/L", "pezzo": "€ a pezzo", "confezione": "€ a confezione"}
+_ITALIA = ZoneInfo("Europe/Rome")
+
+
+def nome_catena(valore: str) -> str:
+    return NOMI_CATENA[Catena(valore)]
+
+
+def numero(valore: Decimal) -> str:
+    """Con la virgola e senza zeri inutili: 2.0 → 2; 1.50 → 1,5."""
+    if valore == valore.to_integral_value():
+        return str(valore.quantize(Decimal(1)))
+    return str(valore.normalize()).replace(".", ",")
+
+
+def testo_prezzo(riga: Mapping[str, Any]) -> str:
+    """«0,89 €/L, in offerta» o «prezzo sconosciuto»."""
+    if riga.get("prezzo") is None:
+        return TESTO_PREZZO_SCONOSCIUTO
+    prezzo = euro_testo(Decimal(riga["prezzo"])).removesuffix(" €")
+    return f"{prezzo} {_MISURE[riga['misura']]}, {_FONTI[riga['fonte']]}"
+
+
+def testo_costo(riga: Mapping[str, Any]) -> str | None:
+    return None if riga.get("costo") is None else euro_testo(Decimal(riga["costo"]))
+
+
+def righe_per_catena(proposta: Mapping[str, Any]) -> list[tuple[str, list[Mapping[str, Any]]]]:
+    """Le righe divise per catena, nell'ordine delle catene della proposta; solo catene con
+    righe."""
+    sezioni = []
+    for catena in proposta.get("catene", []):
+        righe = [r for r in proposta.get("righe", []) if r["catena"] == catena]
+        if righe:
+            sezioni.append((catena, righe))
+    return sezioni
+
+
+def totale_catena(righe: list[Mapping[str, Any]]) -> str:
+    return euro_testo(sum((Decimal(r["costo"]) for r in righe if r.get("costo")), Decimal(0)))
+
+
+def testo_totale(proposta: Mapping[str, Any]) -> str:
+    testo = f"Totale stimato: {euro_testo(Decimal(proposta['totale']))}"
+    risparmio = Decimal(proposta.get("risparmio") or "0")
+    if risparmio > 0:
+        testo += f", risparmi {euro_testo(risparmio)}"
+    return testo
+
+
+def testo_data_approvazione(quando: datetime) -> str:
+    return f"Approvata il {quando.astimezone(_ITALIA):%d/%m/%Y alle %H:%M}"

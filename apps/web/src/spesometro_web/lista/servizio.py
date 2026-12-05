@@ -5,13 +5,19 @@ attivo e il pool si apre lì); i test ne passano uno in memoria. Senza checkpoin
 dice «non disponibile».
 """
 
+import re
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import Any
 
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.lista import ListaApprovata, nuova_proposta, proposta_aperta, ultima_approvata
 
@@ -85,3 +91,31 @@ class ServizioLista:
 
     async def approvata(self, user_id: uuid.UUID) -> ListaApprovata | None:
         return await ultima_approvata(self._session_factory, user_id=user_id)
+
+
+def url_libpq(database_url: str) -> str:
+    """L'URL per psycopg: senza il driver di SQLAlchemy (`postgresql+asyncpg://` → `postgresql://`)."""
+    return re.sub(r"^postgres(ql)?(\+\w+)?://", "postgresql://", database_url)
+
+
+@asynccontextmanager
+async def checkpointer_postgres(database_url: str) -> AsyncIterator[AsyncPostgresSaver]:
+    """`AsyncPostgresSaver` su un pool psycopg piccolo (2 connessioni, pooler 5432, ADR 0001).
+
+    Le tabelle le crea la migrazione 0006, mai `setup()`. Niente prepared statement e niente
+    pipeline: il pooler di Supabase non li regge bene. Da aprire nel `lifespan` (vuole un loop).
+    """
+    pool = AsyncConnectionPool(
+        url_libpq(database_url),
+        min_size=1,
+        max_size=2,
+        open=False,
+        kwargs={"autocommit": True, "prepare_threshold": None, "row_factory": dict_row},
+    )
+    await pool.open()
+    try:
+        saver = AsyncPostgresSaver(pool)
+        saver.supports_pipeline = False
+        yield saver
+    finally:
+        await pool.close()
