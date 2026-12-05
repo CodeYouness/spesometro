@@ -41,17 +41,26 @@ def costo_stimato(pagine: int) -> Decimal:
     return COSTO_MEDIO_PAGINA_USD * pagine
 
 
-def _stessa_insegna(a: str, b: str) -> bool:
-    return "".join(a.casefold().split()) == "".join(b.casefold().split())
+def _compatta(testo: str) -> str:
+    return "".join(testo.casefold().split())
+
+
+def _insegna_di_riferimento(insegna: str) -> bool:
+    """Vero per l'insegna di riferimento anche con un'etichetta in più, come «Master» dei siti
+    di volantini («Coop Master Alleanza 3.0»): basta il nome della cooperativa. Ipercoop resta
+    fuori anche se della stessa cooperativa (altri prezzi)."""
+    compatta = _compatta(insegna)
+    cooperativa = _compatta(INSEGNA_COOP_RIFERIMENTO.removeprefix("Coop "))
+    return cooperativa in compatta and "iper" not in compatta
 
 
 def incluso_proposto(catena: Catena | None, insegna: str | None) -> bool:
     """Il valore di `incluso` proposto alla conferma: falso solo per un volantino Coop di
-    un'insegna diversa da quella di riferimento (spazi e maiuscole non contano). Una Coop
-    senza insegna resta inclusa: l'utente la vede e decide."""
+    un'insegna diversa da quella di riferimento (spazi, maiuscole ed etichette come «Master»
+    non contano). Una Coop senza insegna resta inclusa: l'utente la vede e decide."""
     if catena is not Catena.COOP or not insegna:
         return True
-    return _stessa_insegna(insegna, INSEGNA_COOP_RIFERIMENTO)
+    return _insegna_di_riferimento(insegna)
 
 
 @dataclass(frozen=True, slots=True)
