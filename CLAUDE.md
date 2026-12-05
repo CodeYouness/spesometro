@@ -44,6 +44,7 @@ Dettagli in `docs/adr/`.
 - **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 16/12 (ultimo deploy di funzionalità il 15/12, presentazione il 19/12); credenziali demo fuori dal README; nessun dato reale nel repo pubblico, nemmeno nelle cassette. → `0011-operativita-ridotta.md`
 - **`Provider` proprio**, niente `init_chat_model` né LiteLLM. → `0012-provider-proprio.md`
 - **Config Railway in `.railway/railway.ts`** (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
+- **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

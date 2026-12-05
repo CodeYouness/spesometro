@@ -85,7 +85,10 @@ def test_validita_di_un_solo_giorno_ammessa() -> None:
     [
         (Catena.COOP, "Coop Alleanza 3.0", True),
         (Catena.COOP, "coop alleanza  3.0", True),
+        (Catena.COOP, "Master Coop Alleanza 3.0", True),
+        (Catena.COOP, "Coop Master Alleanza 3.0", True),
         (Catena.COOP, "Ipercoop", False),
+        (Catena.COOP, "Ipercoop Alleanza 3.0", False),
         (Catena.COOP, "Coop Lombardia", False),
         (Catena.COOP, None, True),
         (Catena.LIDL, "Lidl Italia", True),
