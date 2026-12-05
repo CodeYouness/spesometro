@@ -5,9 +5,10 @@ Non è tra i provider scelti da `VISION_PROVIDER`/`TEXT_PROVIDER`: l'app non lo 
 produzione un modello di qui richiede un ADR e la dichiarazione del trasferimento in `/privacy`.
 
 API compatibile con OpenAI (`/chat/completions`) chiamata con `httpx2`, lo stesso client degli
-SDK Anthropic e Mistral. Parametri come il provider Mistral: `response_format` `json_schema`
-strict, `temperature` 0, timeout di 60 s. Privacy (SPEC §3.2): `provider.data_collection`
-`deny` e `zdr` sempre accesi; i fornitori che non li rispettano sono esclusi da OpenRouter.
+SDK Anthropic e Mistral: `response_format` `json_schema` strict, timeout di 60 s. Niente
+`temperature`: i modelli con ragionamento la rifiutano e, con `require_parameters`, OpenRouter
+risponderebbe 404. Privacy (SPEC §3.2): `provider.data_collection` `deny` sempre; `zdr` acceso
+salvo `OPENROUTER_ZDR=0`.
 
 Il nome del modello per listino e cartelle è l'id OpenRouter con `/` → `--`
 (`google/gemini-x` → `google--gemini-x`): una cartella per modello, mai sottocartelle.
@@ -15,6 +16,7 @@ Il nome del modello per listino e cartelle è l'id OpenRouter con `/` → `--`
 
 import asyncio
 import base64
+import os
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -24,7 +26,6 @@ from spesometro_core.provider.comune import messaggi, traccia_provider
 from spesometro_core.provider.schema import adatta_schema
 
 URL_OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
-TEMPERATURA = 0
 TIMEOUT_S = 60.0
 MAX_TOKEN = 16000
 TENTATIVI = 3  # 429, 5xx e rete: 3 tentativi con attesa di 1 s e 2 s
@@ -56,6 +57,10 @@ class ProviderOpenRouter:
         self.modello = nome_modello(id_openrouter(modello))
         self._id = id_openrouter(self.modello)
         self._intestazioni = {"Authorization": f"Bearer {api_key}"}
+        # `OPENROUTER_ZDR=0` toglie solo la richiesta di zero data retention (resta il divieto di
+        # raccolta dati): alcuni fornitori non hanno endpoint ZDR e rispondono 404.
+        zdr = os.environ.get("OPENROUTER_ZDR", "1") != "0"
+        self._privacy = {**PREFERENZE_PRIVACY, "zdr": zdr}
 
     @traccia_provider("openrouter")
     async def genera(
@@ -79,7 +84,6 @@ class ProviderOpenRouter:
         corpo = {
             "model": self._id,
             "messages": messaggi(contenuto, turni_precedenti),
-            "temperature": TEMPERATURA,
             "max_tokens": MAX_TOKEN,
             "response_format": {
                 "type": "json_schema",
@@ -89,7 +93,7 @@ class ProviderOpenRouter:
                     "strict": True,
                 },
             },
-            "provider": {**PREFERENZE_PRIVACY, "require_parameters": True},
+            "provider": {**self._privacy, "require_parameters": True},
         }
         dati = await self._chiama(corpo)
         scelta = dati["choices"][0]
