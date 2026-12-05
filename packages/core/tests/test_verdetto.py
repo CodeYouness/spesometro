@@ -14,6 +14,7 @@ from spesometro_core.verdetto import (
     PrezzoConfrontabile,
     Verdetto,
     etichetta_per_scarto,
+    offerte_per_la_home,
     piu_basse_tra_le_catene,
     prezzo_da_confrontare,
     prezzo_di_riferimento,
@@ -284,3 +285,44 @@ def test_carta_non_dichiarata_e_prezzi_mancanti_non_partecipano() -> None:
         _nel_confronto("d", Catena.EUROSPIN, "0.95"),
     ]
     assert piu_basse_tra_le_catene(offerte) == {"a"}
+
+
+# --- Offerte che ti riguardano ---------------------------------------------------------------
+
+
+Voce = tuple[str, Verdetto | None, Decimal | None]
+
+
+def _voce(nome: str, etichetta: Etichetta, scarto: str | None, sconto: str | None = None) -> Voce:
+    v = Verdetto(etichetta, None if scarto is None else D(scarto), None, None, False)
+    return (nome, v, None if sconto is None else D(sconto))
+
+
+def _ordina(
+    voci: list[tuple[str, Verdetto | None, Decimal | None]], massimo: int = 10
+) -> list[str]:
+    return [
+        nome
+        for nome, _, _ in offerte_per_la_home(
+            voci, verdetto_di=lambda x: x[1], sconto_di=lambda x: x[2], massimo=massimo
+        )
+    ]
+
+
+def test_prima_le_convenienti_dal_risparmio_maggiore_poi_senza_storico_per_sconto() -> None:
+    voci = [
+        _voce("poco", Etichetta.CONVIENE, "-0.12"),
+        _voce("senza-sconto", Etichetta.STORICO_INSUFFICIENTE, None),
+        _voce("molto", Etichetta.CONVIENE, "-0.40"),
+        _voce("sconto-30", Etichetta.STORICO_INSUFFICIENTE, None, "30"),
+        _voce("norma", Etichetta.NELLA_NORMA, "0"),
+        _voce("cara", Etichetta.NON_CONVIENE, "0.20"),
+        _voce("anomala", Etichetta.ANOMALO, "-0.90"),
+        ("non-mappata", None, None),  # non abbinata: nessun verdetto
+    ]
+    assert _ordina(voci) == ["molto", "poco", "sconto-30", "senza-sconto"]
+
+
+def test_al_massimo_dieci() -> None:
+    voci = [_voce(str(i), Etichetta.CONVIENE, "-0.20") for i in range(12)]
+    assert _ordina(voci) == [str(i) for i in range(10)]

@@ -5,7 +5,7 @@ Prezzo di riferimento dalle osservazioni degli scontrini, prezzo dell'offerta da
 da confermare». Nessuna query e nessun orologio: i dati li legge il pacchetto del database.
 """
 
-from collections.abc import Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -198,3 +198,32 @@ def riferimenti_per_gruppo(
 ) -> dict[Hashable, Decimal | None]:
     """Il prezzo di riferimento di ogni gruppo, dalle sue osservazioni."""
     return {g: prezzo_di_riferimento(o) for g, o in osservazioni.items()}
+
+
+# «Le offerte che ti riguardano» in home (SPEC §2.3, Q10 del 5/12).
+OFFERTE_IN_HOME = 10
+
+
+def offerte_per_la_home[T](
+    voci: Iterable[T],
+    *,
+    verdetto_di: Callable[[T], Verdetto | None],
+    sconto_di: Callable[[T], Decimal | None],
+    massimo: int = OFFERTE_IN_HOME,
+) -> list[T]:
+    """Prima le «conviene» dal risparmio più grande, poi le «storico insufficiente» dallo sconto
+    dichiarato più alto (senza sconto in fondo); tutte le altre etichette fuori. Ordine stabile
+    a pari merito."""
+    convengono: list[tuple[Decimal, T]] = []
+    senza_storico: list[tuple[Decimal, T]] = []
+    for voce in voci:
+        v = verdetto_di(voce)
+        if v is None:
+            continue
+        if v.etichetta is Etichetta.CONVIENE and v.scarto is not None:
+            convengono.append((v.scarto, voce))
+        elif v.etichetta is Etichetta.STORICO_INSUFFICIENTE:
+            senza_storico.append((-(sconto_di(voce) or Decimal(0)), voce))
+    convengono.sort(key=lambda c: c[0])
+    senza_storico.sort(key=lambda c: c[0])
+    return [voce for _, voce in convengono + senza_storico][:massimo]

@@ -231,3 +231,40 @@ async def test_carta_non_dichiarata_e_storico_insufficiente(user: User, fabbrica
     await user.should_see("Serve la carta fedeltà")
     await user.should_see(marker=f"verdetto-{senza_storico}")
     await user.should_see("Storico insufficiente")
+
+
+async def test_home_le_offerte_che_ti_riguardano_prima_il_risparmio_maggiore(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    gruppo = await crea_gruppo(fabbrica, "Pasta di semola", unita_base="pezzo")
+    await _due_acquisti_a_pezzo(fabbrica, gruppo, "1.29")
+    flyer = await crea_flyer(fabbrica, UID, catena="coop")
+    poco = await _offerta(
+        fabbrica, flyer, "Penne", group_id=gruppo, prezzo_confezione=Decimal("1.10")
+    )
+    molto = await _offerta(
+        fabbrica, flyer, "Spaghetti", group_id=gruppo, prezzo_confezione=Decimal("0.79")
+    )
+    cara = await _offerta(
+        fabbrica, flyer, "Fusilli", group_id=gruppo, prezzo_confezione=Decimal("1.59")
+    )
+
+    await entra(user)
+    await user.open("/")
+    await user.should_see(marker="offerte-che-ti-riguardano", retries=ATTESA)
+    await user.should_see(marker=f"offerta-home-{molto}")
+    await user.should_see(marker=f"offerta-home-{poco}")
+    await user.should_not_see(marker=f"offerta-home-{cara}")
+    await user.should_see(marker="link-tutte-le-offerte")
+    testi_in_ordine = [
+        next(iter(user.find(marker=f"offerta-home-{o}").elements)).text for o in (molto, poco)
+    ]
+    assert testi_in_ordine[0].startswith("Coop, Spaghetti, 0,79 €: Conviene: −39%")
+    assert testi_in_ordine[1].startswith("Coop, Penne, 1,10 €: Conviene: −15%")
+    colonna = next(iter(user.find(marker="offerte-che-ti-riguardano").elements))
+    ordine = [
+        figlio.text
+        for figlio in colonna.default_slot.children
+        if hasattr(figlio, "text") and figlio.text.startswith("Coop")
+    ]
+    assert ordine == testi_in_ordine
