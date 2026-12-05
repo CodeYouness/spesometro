@@ -2,10 +2,11 @@
 
 from collections.abc import Sequence
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 
 from spesometro_core import Catena, TipoVolantino
 from spesometro_core.offerte_volantino import StatoVolantino
+from spesometro_core.verdetto import Etichetta, Misura, Modo, Verdetto
 from spesometro_db.volantini import ConteggiPagine, OffertaLetta
 
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -143,3 +144,82 @@ def offerte_per_catena[T: OffertaLetta](
         if della_catena:
             divise.append((catena.value, della_catena))
     return divise
+
+
+# --- Verdetto (ticket 04 di `verdetto-offerte`, ADR 0024) -----------------------------------
+
+TESTI_ETICHETTA = {
+    Etichetta.CONVIENE: "Conviene",
+    Etichetta.NELLA_NORMA: "Nella norma",
+    Etichetta.NON_CONVIENE: "Non conviene",
+    Etichetta.STORICO_INSUFFICIENTE: "Storico insufficiente",
+    Etichetta.NON_CONFRONTABILE: "Non confrontabile",
+    Etichetta.ANOMALO: "Prezzo anomalo, controlla l'abbinamento",
+    Etichetta.SOLO_SCONTO: "Multi-acquisto: solo lo sconto dichiarato",
+    Etichetta.SERVE_CARTA: "Serve la carta fedeltà",
+}
+COLORI_ETICHETTA = {
+    Etichetta.CONVIENE: "positive",
+    Etichetta.NON_CONVIENE: "negative",
+    Etichetta.ANOMALO: "warning",
+}
+TESTO_PIU_BASSA = "Il più basso tra le catene questa settimana"
+TESTO_DA_CONFERMARE = "Abbinamento da confermare"
+TESTO_A_CONFEZIONE = "confronto a confezione"
+MISURA_DEL_RIFERIMENTO = {
+    Misura.PEZZO: "a pezzo",
+    Misura.CONFEZIONE: "a confezione",
+    Misura.KG: "al kg",
+    Misura.L: "al litro",
+}
+
+
+def percentuale(scarto: Decimal) -> str:
+    """«−18%», «+7%», «0%»: arrotondata all'intero, segno meno tipografico."""
+    intero = int((scarto * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    if intero < 0:
+        return f"−{-intero}%"
+    return f"+{intero}%" if intero > 0 else "0%"
+
+
+def testo_confezione(quantita: Decimal | None, unita: str | None) -> str | None:
+    """«500 g», «1,5 l», «6 pezzi»; `None` se manca. Sotto il kg e il litro in g e ml."""
+    if quantita is None or unita is None:
+        return None
+    if unita in ("kg", "L") and quantita < 1:
+        piccola = "g" if unita == "kg" else "ml"
+        return f"{(quantita * 1000).normalize():f}".replace(".", ",") + f" {piccola}"
+    numero = f"{quantita.normalize():f}".replace(".", ",")
+    if unita == "pezzo":
+        return f"{numero} {'pezzo' if quantita == 1 else 'pezzi'}"
+    return f"{numero} {SIMBOLO_UNITA[unita]}"
+
+
+def testo_riferimento(verdetto: Verdetto) -> str | None:
+    """«tu paghi di solito 1,29 € a confezione»; `None` senza prezzo di riferimento."""
+    if verdetto.prezzo_di_riferimento is None or verdetto.prezzo_confrontato is None:
+        return None
+    prezzo = euro(verdetto.prezzo_di_riferimento.quantize(Decimal("0.01"), ROUND_HALF_UP))
+    return (
+        f"tu paghi di solito {prezzo} {MISURA_DEL_RIFERIMENTO[verdetto.prezzo_confrontato.misura]}"
+    )
+
+
+def testo_verdetto(verdetto: Verdetto) -> str:
+    """«Conviene: −18% rispetto a quanto lo paghi di solito (tu paghi di solito 1,29 € a
+    confezione, confronto a confezione)»; per le etichette senza scarto solo il loro testo."""
+    testo = TESTI_ETICHETTA[verdetto.etichetta]
+    if verdetto.scarto is None or verdetto.etichetta is Etichetta.ANOMALO:
+        return testo
+    dettagli = [testo_riferimento(verdetto)]
+    if verdetto.prezzo_confrontato and verdetto.prezzo_confrontato.modo is Modo.A_CONFEZIONE:
+        dettagli.append(TESTO_A_CONFEZIONE)
+    tra_parentesi = ", ".join(d for d in dettagli if d)
+    scarto = f"{percentuale(verdetto.scarto)} rispetto a quanto lo paghi di solito"
+    return f"{testo}: {scarto} ({tra_parentesi})" if tra_parentesi else f"{testo}: {scarto}"
+
+
+def testo_sconto_dichiarato(sconto: Decimal | None) -> str | None:
+    if sconto is None:
+        return None
+    return f"sconto dichiarato −{sconto.normalize():f}".replace(".", ",") + "%"

@@ -89,6 +89,10 @@ _Avoid_: mediana storica (quella dei volantini contiene solo promozioni)
 **Verdetto**:
 Giudizio su una `Offer` rispetto al prezzo di riferimento e al miglior prezzo dello stesso gruppo negli altri volantini della settimana.
 
+**Confronto a confezione**:
+Verdetto per un gruppo al `pezzo` senza formato: il prezzo di una confezione dell'offerta contro il prezzo a pezzo pagato, con la confezione sempre visibile (ADR 0024).
+_Avoid_: prezzo al pezzo dell'offerta (l'offerta ha un'unità sua, €/kg o €/L)
+
 **Soglia di viaggio**:
 Risparmio minimo (`risparmio_minimo_per_negozio`) e numero massimo di catene (`max_negozi`) perché una catena in più entri nella lista.
 

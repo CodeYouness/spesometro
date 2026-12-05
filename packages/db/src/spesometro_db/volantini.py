@@ -643,6 +643,12 @@ class OffertaLetta:
     group_id: uuid.UUID | None
     nome_gruppo: str | None
     confidenza: Decimal | None
+    # Per il verdetto (ADR 0024): stato dell'abbinamento, unità del gruppo, confezione, sconto.
+    stato: str = StatoProvenienza.AUTO.value
+    unita_base_gruppo: str | None = None
+    confezione_quantita: Decimal | None = None
+    confezione_unita: str | None = None
+    sconto_dichiarato: Decimal | None = None
 
 
 async def offerte_valide(
@@ -668,6 +674,11 @@ async def offerte_valide(
                 Offer.group_id,
                 ProductGroup.nome.label("nome_gruppo"),
                 Offer.confidenza,
+                Offer.stato,
+                ProductGroup.unita_base.label("unita_base_gruppo"),
+                Offer.confezione_quantita,
+                Offer.confezione_unita,
+                Offer.sconto_dichiarato,
             )
             .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
             .outerjoin(

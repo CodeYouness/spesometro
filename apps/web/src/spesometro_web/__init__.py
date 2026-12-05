@@ -45,7 +45,8 @@ def mount_ui(
     `CARICAMENTO_VOLANTINI`).
     `bozze_aperte` è la lettura dell'elenco nella home: di default quella vera dal database con
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
-    i contatori del matching nella home, e per `volantini_home`, i volantini aperti.
+    i contatori del matching nella home, e per `volantini_home`, i volantini aperti e «le offerte
+    che ti riguardano».
     """
     registra_pagine(
         accedi=accedi,
@@ -53,7 +54,7 @@ def mount_ui(
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=funzione_riprova(session_factory),
-        volantini_home=volantini_home or lettura_volantini_home(session_factory),
+        volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
     )
     salvataggio.registra_pagine(
         session_factory=session_factory,
