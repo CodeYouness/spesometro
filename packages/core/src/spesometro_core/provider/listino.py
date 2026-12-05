@@ -31,6 +31,15 @@ LISTINO: dict[str, PrezzoModello] = {
         ingresso_oltre_soglia_per_mtok=Decimal("0.50"),
         uscita_oltre_soglia_per_mtok=Decimal("2.50"),
     ),
+    # Sonnet e Opus solo per i confronti dell'eval (5/12), non in produzione (ADR 0002).
+    "claude-sonnet-5-5": PrezzoModello(
+        ingresso_per_mtok=Decimal("2.00"),
+        uscita_per_mtok=Decimal("10.00"),
+    ),
+    "claude-opus-5-5": PrezzoModello(
+        ingresso_per_mtok=Decimal("4.00"),
+        uscita_per_mtok=Decimal("20.00"),
+    ),
     "mistral-small-2603": PrezzoModello(
         ingresso_per_mtok=Decimal("0.15"),
         uscita_per_mtok=Decimal("0.60"),

@@ -138,6 +138,7 @@ def _parser() -> argparse.ArgumentParser:
         "--provider",
         help="provider (anthropic, mistral...); se omesso vale VISION_PROVIDER",
     )
+    estrai.add_argument("--modello", help=AIUTO_MODELLO)
 
     matching = sub.add_parser(
         "matching",
@@ -155,6 +156,7 @@ def _parser() -> argparse.ArgumentParser:
         "--provider",
         help="modello di testo (anthropic, mistral...); se omesso vale TEXT_PROVIDER",
     )
+    matching.add_argument("--modello", help=AIUTO_MODELLO)
     matching.add_argument(
         OPZIONE_DATABASE,
         dest="database_url",
@@ -174,6 +176,20 @@ def _parser() -> argparse.ArgumentParser:
         "rigioco del matching",
     )
     report_matching.add_argument("--out", type=Path, default=REPORTS)
+
+    ripetizioni = sub.add_parser(
+        "report-ripetizioni",
+        help="media e dispersione delle metriche su più giri per modello (data/ripetizioni/)",
+    )
+    ripetizioni.add_argument("--golden", type=Path, default=GOLDEN)
+    ripetizioni.add_argument("--data", type=Path, default=DATA)
+    ripetizioni.add_argument(
+        "--giri",
+        type=Path,
+        nargs="+",
+        help="cartelle dei giri; se omesso, tutte le data/ripetizioni/giro-*",
+    )
+    ripetizioni.add_argument("--out", type=Path, default=REPORTS)
     return parser
 
 
@@ -246,6 +262,28 @@ def _report(args: argparse.Namespace) -> int:
     destinazione.write_text(costruisci_report(golden, predizioni, avvisi, args.soglia))
     print(destinazione)
     return 0
+
+
+AIUTO_MODELLO = (
+    "solo con anthropic, per i confronti dell'eval: modello Claude al posto di quello pinnato "
+    "(es. claude-sonnet-5-5); serve una voce nel listino"
+)
+
+
+def _con_modello(provider: Provider, modello: str | None) -> Provider:
+    """Il provider col modello chiesto da `--modello`; l'app non passa mai di qui."""
+    if not modello or modello == provider.modello:
+        return provider
+    from spesometro_core.provider.anthropic_provider import ProviderAnthropic
+    from spesometro_core.provider.listino import LISTINO
+
+    if not isinstance(provider, ProviderAnthropic):
+        raise ErroreRigioco(
+            f"--modello vale solo col provider anthropic, non con {provider.modello}"
+        )
+    if modello not in LISTINO:
+        raise ErroreRigioco(f"--modello {modello}: manca la voce nel listino dei prezzi")
+    return ProviderAnthropic(os.environ.get("ANTHROPIC_API_KEY"), modello=modello)
 
 
 def _crea_provider(nome: str | None) -> Provider:
@@ -341,7 +379,7 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
     if scontrini or pagine:
-        provider = provider or _crea_provider(args.provider)
+        provider = _con_modello(provider or _crea_provider(args.provider), args.modello)
         scritte = asyncio.run(_estrai_tutti(args, scontrini, pagine, provider))
     print(
         f"OK: {scritte} predizioni su {len(scontrini)} scontrini e {len(pagine)} pagine "
@@ -369,7 +407,7 @@ def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
     """Prima i controlli (URL, provider, golden set), poi il rigioco: se falliscono, nulla si
     scrive."""
     url = url_del_database(args.database_url, os.environ)
-    provider = provider or _crea_provider_testo(args.provider)
+    provider = _con_modello(provider or _crea_provider_testo(args.provider), args.modello)
     scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
     try:
         predizione = rigioca_su_database_nuovo(url, provider, scontrini)
@@ -401,6 +439,22 @@ def _report_matching(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_ripetizioni(args: argparse.Namespace) -> int:
+    from spesometro_eval.ripetizioni import costruisci_report_ripetizioni, leggi_giri
+
+    golden = carica_golden(args.golden, args.data)
+    matching = carica_golden_matching(args.golden, golden.scontrini)
+    giri = args.giri or sorted((args.data / "ripetizioni").glob("giro-*"))
+    if not giri:
+        raise ErroreGolden(f"{args.data / 'ripetizioni'}: nessun giro")
+    per_modello = leggi_giri(giri)
+    args.out.mkdir(parents=True, exist_ok=True)
+    destinazione = args.out / f"report-ripetizioni-{golden.testata.versione}-{date.today()}.md"
+    destinazione.write_text(costruisci_report_ripetizioni(golden, matching, per_modello))
+    print(destinazione)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None) -> int:
     """`provider` è il punto d'iniezione dei test; in uso reale lo scelgono `estrai` e
     `matching`."""
@@ -410,6 +464,7 @@ def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None)
         "valida": _valida,
         "report": _report,
         "report-matching": _report_matching,
+        "report-ripetizioni": _report_ripetizioni,
     }
     try:
         if args.comando == "estrai":
