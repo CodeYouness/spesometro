@@ -45,8 +45,6 @@ Scontrini annotati: 10. Pagine annotate: 7. Stessi criteri del report dell'estra
 - Confronto con Haiku 5.5 (`report-ripetizioni-1-2026-12-05-haiku-xhigh.md` per il matching, `report-ripetizioni-1-2026-12-05.md` per l'estrazione a effort medium):
   - **Matching:** solo Gemini 3.5 Flash-Lite è alla pari con Haiku xhigh: F1 prodotto 83,6 ± 2,0 contro 86,3 ± 3,5, F1 gruppo 89,5 contro 89,6, costo 0,033 contro 0,035 USD. È però circa 8 volte più veloce: 29 s contro 251 s a rigioco. Tutti gli altri modelli restano sotto.
   - **Estrazione:** nessun modello supera Haiku medium. Sugli scontrini, accuratezza del totale 100% per Haiku e 96,7% per Gemini 3.5. Sui volantini, precision severa 34% per Haiku e 30% per Gemini 3.5.
-- gpt-6-luna e gpt-6-luna-pro:
-  - lo stesso conteggio vale anche per gpt-6-luna-pro, perché il suo primo giro sulle pagine di volantino era fallito a costo zero per lo schema strict ed è stato rifatto: 1 giro valido su 3 negli scontrini, perché gli altri falliscono per date non valide;
-  - lo schema strict di OpenAI obbliga a rendere obbligatori tutti i campi.
+- gpt-6-luna e gpt-6-luna-pro: buoni sui gruppi (precision 98–99%) ma recall dei gruppi al 40%. Sugli scontrini 1 solo giro valido su 3 per modello: gli altri falliscono per date non valide (`data: value_error`). Per i modelli OpenAI lo schema strict rende obbligatori tutti i campi; il primo giro sui volantini era fallito per questo, a costo zero, ed è stato rifatto.
 - MiMo v2.6 Flash: ha fatto solo 1 giro di matching e 2 di estrazione; molto lento (886 s a rigioco), fermato a mano.
 - Esito: i default restano quelli dell'ADR 0027. Passare a Gemini richiederebbe un nuovo provider in produzione, un ADR e la dichiarazione del trasferimento a Google in `/privacy`, a meno di due settimane dal freeze, per una qualità pari a quella di Haiku.
