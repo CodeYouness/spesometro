@@ -1,16 +1,11 @@
-"""Pagina `/lista` senza Docker (ticket 07 di magazzino-lista): login e database giù.
+"""Pagina `/lista` senza Docker (ticket 06 di lista-ottimizzata): login e database giù.
 
-L'engine di `nicegui_main.py` non si connette mai; il database giù si simula sostituendo la
-lettura del magazzino (condivisa con `/magazzino`) con una che solleva l'errore del pooler.
+L'engine di `nicegui_main.py` punta a un database che non c'è: ogni lettura fallisce.
 """
 
-import sys
-from decimal import InvalidOperation
-from typing import Any
-
 import pytest
+from nicegui import app as nicegui_app
 from nicegui.testing import User
-from sqlalchemy.exc import OperationalError
 
 PERCORSO = "/lista"
 
@@ -28,30 +23,13 @@ async def test_senza_sessione_la_pagina_rimanda_al_login(user: User) -> None:
 
     await user.should_see(marker="accedi")
     await user.should_not_see(marker="lista")
-    await user.should_not_see(marker="lista-vuota")
+    await user.should_not_see(marker="prepara")
 
 
-@pytest.mark.parametrize(
-    "errore",
-    [
-        OperationalError("SELECT inventory_item", {}, OSError("LATTE PS UHT 1L")),
-        ConnectionRefusedError("LATTE PS UHT 1L"),
-    ],
-)
 async def test_col_database_giu_la_pagina_dice_di_riprovare_senza_errore(
-    user: User,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    errore: Exception,
+    user: User, caplog: pytest.LogCaptureFixture
 ) -> None:
     await _entra(user)
-
-    async def database_giu(*args: Any, **kwargs: Any) -> list[object]:
-        raise errore
-
-    # Per nome: dopo ogni test NiceGUI toglie da `sys.modules` i moduli delle pagine, quindi
-    # quello che serve la pagina di questo test non è quello importato all'inizio del file.
-    monkeypatch.setattr("spesometro_web.magazzino.pagina_magazzino.voci_magazzino", database_giu)
 
     await user.open(PERCORSO)
 
@@ -59,43 +37,21 @@ async def test_col_database_giu_la_pagina_dice_di_riprovare_senza_errore(
     await user.should_see("riprova tra poco")
     await user.should_see(marker="link-home")
     await user.should_not_see(marker="lista")
-    await user.should_not_see(marker="lista-vuota")
-    assert type(errore).__name__ in caplog.text
-    assert "LATTE" not in caplog.text
+    await user.should_not_see(marker="approvata")
 
 
-@pytest.mark.parametrize(
-    "errore",
-    [
-        InvalidOperation([InvalidOperation]),
-        OverflowError("date value out of range"),
-        ValueError("LATTE PS UHT 1L"),
-    ],
-)
-async def test_un_errore_sui_dati_nel_calcolo_dice_non_disponibile(
-    user: User,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    errore: Exception,
+@pytest.fixture
+def senza_checkpointer() -> object:
+    nicegui_app.state.checkpointer_di_test = None
+    yield
+    del nicegui_app.state.checkpointer_di_test
+
+
+async def test_senza_checkpointer_la_pagina_dice_non_disponibile(
+    senza_checkpointer: None, user: User
 ) -> None:
-    # Revisione, minore b: il calcolo puro sta dentro la stessa protezione della lettura.
     await _entra(user)
-
-    async def una_voce(*args: Any, **kwargs: Any) -> list[object]:
-        return [object()]
-
-    def calcolo_rotto(*args: Any, **kwargs: Any) -> list[object]:
-        raise errore
-
-    monkeypatch.setattr("spesometro_web.magazzino.pagina_magazzino.voci_magazzino", una_voce)
-    # Il modulo dei testi è quello in `sys.modules` dopo l\'esecuzione del main file.
-    monkeypatch.setattr(
-        sys.modules["spesometro_web.magazzino.testi"], "sezioni_lista", calcolo_rotto
-    )
 
     await user.open(PERCORSO)
 
     await user.should_see(marker="lista-non-disponibile")
-    await user.should_not_see(marker="lista")
-    assert type(errore).__name__ in caplog.text
-    assert "LATTE" not in caplog.text

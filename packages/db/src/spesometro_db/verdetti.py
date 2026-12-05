@@ -38,6 +38,7 @@ PRICE_OBSERVATION = table(
     column("user_id", UUID(as_uuid=True)),
     column("group_id", UUID(as_uuid=True)),
     column("product_id", UUID(as_uuid=True)),
+    column("catena", Text),
     column("data", Date),
     column("prezzo_unitario", Numeric),
     column("fonte", Text),

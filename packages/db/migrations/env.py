@@ -12,11 +12,26 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 target_metadata = Base.metadata
 
+# Tabelle del checkpointer di LangGraph: create dalla migrazione 0006, senza modello ORM.
+TABELLE_SENZA_MODELLO = frozenset(
+    {"checkpoint_migrations", "checkpoints", "checkpoint_blobs", "checkpoint_writes"}
+)
+
+
+def include_object(oggetto, nome, tipo, riflesso, confronto):  # type: ignore[no-untyped-def]
+    """`alembic check` e l'autogenerate ignorano le tabelle senza modello."""
+    if tipo == "table" and nome in TABELLE_SENZA_MODELLO:
+        return False
+    if tipo in ("index", "column") and getattr(oggetto, "table", None) is not None:
+        return oggetto.table.name not in TABELLE_SENZA_MODELLO
+    return True
+
 
 def run_migrations_offline() -> None:
     context.configure(
         url=async_url(database_url_from_env()).render_as_string(hide_password=False),
         target_metadata=target_metadata,
+        include_object=include_object,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -25,7 +40,9 @@ def run_migrations_offline() -> None:
 
 
 def _run(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(
+        connection=connection, target_metadata=target_metadata, include_object=include_object
+    )
     with context.begin_transaction():
         context.run_migrations()
 

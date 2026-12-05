@@ -18,7 +18,8 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
-from spesometro_web.magazzino import PERCORSO_LISTA, PERCORSO_MAGAZZINO
+from spesometro_web.lista.pagina import PERCORSO_LISTA
+from spesometro_web.magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
     LetturaMatchingHome,
@@ -31,6 +32,7 @@ from spesometro_web.matching.riprova import (
     testo_scontrino,
 )
 from spesometro_web.orologio import Orologio
+from spesometro_web.preferenze import PERCORSO_PREFERENZE
 from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
@@ -171,6 +173,7 @@ def registra_pagine(
         # Fuori da ciò che legge il database: visibili anche col database giù.
         ui.link("Magazzino", PERCORSO_MAGAZZINO).mark("link-magazzino")
         ui.link("Lista", PERCORSO_LISTA).mark("link-lista")
+        ui.link("Preferenze", PERCORSO_PREFERENZE).mark("link-preferenze")
         ui.link("Volantini", "/volantini").mark("link-volantini")
         ui.link("Offerte", "/offerte").mark("link-offerte")
         ui.button("Esci", on_click=esci).mark("esci")

@@ -11,6 +11,7 @@ from spesometro_core import (
     Fonte,
     LivelloConfidenza,
     StatoJob,
+    StatoListaSpesa,
     StatoProvenienza,
     TipoDurata,
     TipoEsclusione,
@@ -89,6 +90,10 @@ class User(Base):
     __table_args__ = (
         check_array_in("carte_fedelta", Catena),
         check_in("catena_abituale", Catena),
+        CheckConstraint(
+            "scorta_sconto_minimo > 0 AND scorta_sconto_minimo < 1", name="scorta_sconto_minimo"
+        ),
+        CheckConstraint("scorta_budget >= 0", name="scorta_budget"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -101,6 +106,13 @@ class User(Base):
         Numeric(8, 2), nullable=False, server_default=text("5")
     )
     max_negozi: Mapped[int] = mapped_column(nullable=False, server_default=text("2"))
+    # Scorta extra (SPEC §2.3, ADR 0026): sconto minimo sul prezzo di riferimento e tetto per lista.
+    scorta_sconto_minimo: Mapped[Decimal] = mapped_column(
+        Numeric(4, 2), nullable=False, server_default=text("0.20")
+    )
+    scorta_budget: Mapped[Decimal] = mapped_column(
+        Numeric(8, 2), nullable=False, server_default=text("15")
+    )
 
 
 class Exclusion(Base):
@@ -396,3 +408,29 @@ class Job(Base):
     creato_il: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class ShoppingList(Base):
+    """Una lista della spesa del grafo (ADR 0026): la proposta aperta (`thread_id` del grafo =
+    `id`), poi approvata o scartata. Righe, totali e spiegazione si salvano all'approvazione."""
+
+    __tablename__ = "shopping_list"
+    __table_args__ = (
+        check_in("stato", StatoListaSpesa),
+        Index("ix_shopping_list_user_id_stato_creata_il", "user_id", "stato", "creata_il"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    stato: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text(f"'{StatoListaSpesa.PROPOSTA.value}'")
+    )
+    creata_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    approvata_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    righe: Mapped[list | None] = mapped_column(JSONB)
+    totale: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    risparmio: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    spiegazione: Mapped[list | None] = mapped_column(JSONB)
+    testo: Mapped[str | None] = mapped_column(Text)

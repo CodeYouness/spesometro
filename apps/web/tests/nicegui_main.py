@@ -15,9 +15,10 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import FastAPI
+from langgraph.checkpoint.memory import InMemorySaver
 from nicegui import app, ui
 from spesometro_db import create_engine, create_session_factory
-from spesometro_web import mount_ui
+from spesometro_web import ServizioLista, mount_ui
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
@@ -26,6 +27,7 @@ from spesometro_web.esiti import (
     TroppiTentativi,
 )
 from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
+from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.storage import StorageFinto
 from spesometro_web.volantini.home import LetturaVolantiniHome, nessun_volantino
@@ -81,6 +83,11 @@ else:
     matching_home = None
     volantini_home = None
 
+# Il grafo della lista con un checkpointer in memoria, salvo i test che ne tolgono uno
+# (`None` in `app.state.checkpointer_di_test`) per la pagina «non disponibile».
+servizio_lista = ServizioLista(session_factory=session_factory, ricalcolo=ricalcola_magazzino_dopo)
+servizio_lista.imposta_checkpointer(getattr(app.state, "checkpointer_di_test", InMemorySaver()))
+
 mount_ui(
     fastapi_app,
     storage_secret="solo-per-i-test",
@@ -96,6 +103,7 @@ mount_ui(
     bozze_aperte=bozze_aperte,
     matching_home=matching_home,
     volantini_home=volantini_home,
+    servizio_lista=servizio_lista,
 )
 
 

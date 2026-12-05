@@ -43,6 +43,11 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
         "offer",
         "receipt",
         "receipt_line",
+        "shopping_list",
+        "checkpoint_migrations",
+        "checkpoints",
+        "checkpoint_blobs",
+        "checkpoint_writes",
     } <= nomi
     assert senza_rls == [] or senza_rls == ["alembic_version"]
 
@@ -655,3 +660,29 @@ def test_confezione_dell_offerta_fuori_dall_insieme_respinta(migrated: Config, s
         sql("UPDATE offer SET confezione_unita = 'g' WHERE id = $1", oid)
     with pytest.raises(asyncpg.CheckViolationError):
         sql("UPDATE offer SET confezione_quantita = 0 WHERE id = $1", oid)
+
+
+def test_preferenze_della_scorta_con_default_e_vincoli(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    riga = sql("SELECT scorta_sconto_minimo, scorta_budget FROM app_user WHERE id = $1", uid)[0]
+    assert (str(riga["scorta_sconto_minimo"]), str(riga["scorta_budget"])) == ("0.20", "15.00")
+    for colonna, valore in (("scorta_sconto_minimo", "1"), ("scorta_budget", "-1")):
+        with pytest.raises(asyncpg.CheckViolationError):
+            sql(f"UPDATE app_user SET {colonna} = {valore} WHERE id = $1", uid)
+
+
+def test_checkpoint_migrations_complete(migrated: Config, sql: Sql) -> None:
+    # `setup()` del checkpointer parte dalla versione successiva alla massima: nulla da fare.
+    assert [r["v"] for r in sql("SELECT v FROM checkpoint_migrations ORDER BY v")] == list(
+        range(10)
+    )
+
+
+def test_stato_della_lista_vincolato(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    with pytest.raises(asyncpg.CheckViolationError):
+        sql(
+            "INSERT INTO shopping_list (id, user_id, stato) VALUES ($1, $2, 'boh')",
+            uuid.uuid4(),
+            uid,
+        )
