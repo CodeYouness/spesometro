@@ -39,7 +39,7 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); da provare con un volantino valido: `/offerte` e «non è questo» | S2-11, S2-12 |
-| S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | da fare: spec `.scratch/verdetto-offerte/spec.md`, ticket 01–06, ADR 0024; se sfora si taglia la home (ticket 05) | S3-1 |
+| S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | codice fatto (5/12): ticket 01–05 e revisione del diff (7 rilievi corretti), PR #14; ticket 06 umano aperto (migrazione 0005 in produzione prima del merge, verifica con un volantino valido) | S3-1 |
 
 ## Facoltativi
 
