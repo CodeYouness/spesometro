@@ -1,10 +1,10 @@
 {
   "righe": [
-    {"riga": 1, "testo_grezzo": "BOCC.GATTO IN GEL", "prodotto": "bocconcini-gatto-gelatina", "gruppo": "cibo-umido-gatto-bocconcini", "dubbio": "Gelatina e salsa nello stesso gruppo (gusti sostituibili per il gatto?): se il gatto ne mangia uno solo, gruppi diversi."},
-    {"riga": 2, "testo_grezzo": "BOCC.GATTO IN SALSA", "prodotto": "bocconcini-gatto-salsa", "gruppo": "cibo-umido-gatto-bocconcini", "dubbio": "Come la riga 1: stesso gruppo della versione in gelatina."},
+    {"riga": 1, "testo_grezzo": "BOCC.GATTO IN GEL", "prodotto": "bocconcini-gatto-gelatina", "gruppo": "cibo-gatto"},
+    {"riga": 2, "testo_grezzo": "BOCC.GATTO IN SALSA", "prodotto": "bocconcini-gatto-salsa", "gruppo": "cibo-gatto"},
     {"riga": 3, "testo_grezzo": "BARILLA PESTO BASILI", "prodotto": "pesto-basilico-barilla", "gruppo": "pesto-basilico"},
     {"riga": 4, "testo_grezzo": "PATE DI OLIVE NERE", "prodotto": "pate-olive-nere", "gruppo": "pate-olive-nere"},
     {"riga": 5, "testo_grezzo": "TURCH.SCIROPPO MENTA", "prodotto": "sciroppo-menta", "gruppo": "sciroppo-menta"},
-    {"riga": 6, "testo_grezzo": "BAST.GAT.POLL.FEGATO", "prodotto": "bastoncini-gatto-pollo-fegato", "gruppo": "snack-gatto"}
+    {"riga": 6, "testo_grezzo": "BAST.GAT.POLL.FEGATO", "prodotto": "bastoncini-gatto-pollo-fegato", "gruppo": "cibo-gatto"}
   ]
 }
