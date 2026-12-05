@@ -26,11 +26,11 @@ Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta ver
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | fatto (3/12): PR #8 unita, verificato sul deploy | 02, 03, 08     |
-| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | fatto (3/12): PR #9 unita, verificato sul deploy; golden set verificato (5/12); calibrazione delle soglie aperta (ticket 21) | 10             |
+| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | fatto (3/12): PR #9 unita, verificato sul deploy; golden set verificato (5/12); calibrazione delle soglie fatta (ticket 21, PR #17: restano 0,85 e 0,40) | 10             |
 | 12 | Magazzino ai livelli 0–1, lista per catena, pagine minime   | 15,5 h | fatto (3/12): PR #11 unita, verificato sul deploy | 11             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 
-Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 15/12 sera, dopo l'ultimo deploy di funzionalità.
+Promemoria umani legati al 04: test di ripristino fatto il 1/12 (`docs/ripristino.md`); run manuale del backup il 18/12, dopo l'ultimo deploy (ADR 0011, precisazione del 5/12).
 
 ## S3
 
@@ -39,7 +39,7 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); da provare con un volantino valido: `/offerte` e «non è questo» | S2-11, S2-12 |
-| S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | codice fatto (5/12): ticket 01–05 e revisione del diff (7 rilievi corretti), PR #14; ticket 06 umano aperto (migrazione 0005 in produzione prima del merge, verifica con un volantino valido) | S3-1 |
+| S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | fatto (5/12): ticket 01–05 e revisione del diff, PR #14 unita; ticket 06 verificato sul deploy col volantino Lidl 3–9/12 (6 offerte abbinate, tutte «storico insufficiente»: ogni gruppo ha un solo acquisto) | S3-1 |
 
 ## Facoltativi
 

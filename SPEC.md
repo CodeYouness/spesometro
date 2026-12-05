@@ -34,7 +34,7 @@ scontrino → riconoscimento prodotti → storico acquisti → magazzino → vol
 
 **Ordine di taglio se si va lunghi** (dal primo che salta):
 1. esperimenti di forecasting (notebook: statsforecast / Chronos-2 / Timestral)
-2. bot Telegram (resta upload web) — si fa solo se tutto il resto è chiuso entro il 15/12
+2. bot Telegram (resta upload web) — si fa solo se tutto il resto è chiuso entro il 17/12
 3. embedding nel matching (restano alias + trigrammi + LLM)
 4. confronto modelli oltre le 3 colonne base
 5. chat minimale con tool calling e RAG — ultima a saltare: è l'unico punto del progetto con RAG e tool calling (da confermare sulla griglia d'esame — appendice B)
@@ -242,7 +242,7 @@ Nel README: tabella "costi stimati vs costi reali misurati" a fine progetto, per
 
 ## 8. Deploy in produzione e monitoraggio
 
-- **Produzione d'esame: Railway Hobby** (da confermare — appendice B). Regione **EU West (Amsterdam)**. **Un solo servizio** Docker multi-stage (uv: `uv sync --frozen --no-install-workspace` come layer cache, poi `--package`, stage finale solo `.venv`): API + web + webhook + worker leggero. Serverless/app sleeping **spento**, `replicas: 1`, healthcheck `/health`, tutto in **`.railway/railway.ts`** nel repo (Infrastructure as Code: `railway.json` è deprecato e smette di funzionare il 1/12/2026 — ADR 0013). Deploy automatico da push su `main` **fino al 15 dicembre**; dal 16 dicembre deploy automatico **disattivato** (i commit di documentazione durante la valutazione non devono ridistribuire l'app) e hotfix solo con deploy manuale. Immagine su **GHCR** (multi-arch). **Ultimo deploy di funzionalità: 15 dicembre sera.**
+- **Produzione d'esame: Railway Hobby** (da confermare — appendice B). Regione **EU West (Amsterdam)**. **Un solo servizio** Docker multi-stage (uv: `uv sync --frozen --no-install-workspace` come layer cache, poi `--package`, stage finale solo `.venv`): API + web + webhook + worker leggero. Serverless/app sleeping **spento**, `replicas: 1`, healthcheck `/health`, tutto in **`.railway/railway.ts`** nel repo (Infrastructure as Code: `railway.json` è deprecato e smette di funzionare il 1/12/2026 — ADR 0013). Deploy automatico da push su `main` **fino al 17 dicembre**; dal 18 dicembre deploy automatico **disattivato** (i commit di documentazione durante la valutazione non devono ridistribuire l'app) e hotfix solo con deploy manuale. Immagine su **GHCR** (multi-arch). **Ultimo deploy di funzionalità: 17 dicembre sera** (ADR 0011, precisazione del 5/12).
 - **Ricalcolo notturno** (magazzino a livelli, prezzi di riferimento): task pianificato **nel processo dell'app** (avviato nel `lifespan`, registrato come `Job`), più un pulsante "ricalcola ora" nella UI per la demo. Nessun workflow schedulato per la logica applicativa: niente segreti del database per il calcolo, niente ritardi del cron, niente disattivazione dopo 60 giorni (ADR 0009).
 - **Backup Supabase Free (ridotto, ADR 0011):** workflow GitHub Actions **settimanale** (`schedule` + `workflow_dispatch`) e un run manuale prima del freeze: `supabase db dump --db-url <session pooler, percent-encoded> --schema public` in due file (schema; dati con `--data-only --use-copy`), cifratura con `age`, upload su **Cloudflare R2** (10 GB free). **Non** negli artifact del repo pubblico (leggibili da chiunque). Fuori dal backup: `auth` (due utenti creati a mano, ricreabili), Storage (gli originali vivono al massimo 7 giorni), roles. Retention 30 gg. **Test di ripristino entro il 25/11** (30 minuti) su un secondo progetto Free (`psql --single-transaction --variable ON_ERROR_STOP=1 --file schema.sql --command 'SET session_replication_role = replica' --file data.sql`), poi cancellarlo. **Keep-alive:** non serve finché l'app è accesa (il polling della coda interroga il database ogni giorno); il Free pausa dopo 1 settimana di bassa attività, finestra di ripristino 1 anno. Egress 5 GB/mese: foto servite con signed URL.
 - **CI (S1):** ruff + pytest unit con cassette; mypy e integration con Postgres in container solo dopo il 1° dicembre; gitleaks + push protection.
@@ -261,10 +261,10 @@ Nel README: tabella "costi stimati vs costi reali misurati" a fine progetto, per
 | **S1** 9–15 nov, chiusura 1–3 dic (ticket 07, 08, 09) | Repo e deploy "hello" su Railway EU; schema v1.4 (gruppi, `Flyer`, provenienza) + Alembic; login lato server; funzioni di minimizzazione; schemi di estrazione, golden set (sottoinsieme S1) e scorer; estrazione scontrini e volantini; CI minima. **Fuori dal codice:** fotografare gli scontrini (in ritardo sull'8/11); verificare dove sta la data su 3 scontrini; guardare la cronologia Lidl Plus; indicare l'insegna Coop di riferimento. | Precision volantini ≥ 70% su 3 volantini reali. |
 | **S2** 4–7 dic | Salvataggio scontrino (upload → `Job` → DB con deduplica); normalizzazione regex, catalogo e gruppi, matching (alias + trigrammi + LLM), coda di revisione, UI NiceGUI minima, magazzino ai livelli 0–1, lista per catena senza grafo; backup ridotto su R2 (fatto il 1/12). | **Fetta verticale online entro il 7/12:** uno scontrino reale → DB → matching → magazzino → lista, nell'app su Railway, anche brutta. F1 matching sul golden set; soglie calibrate. |
 | **S3** 8–11 dic | Magazzino completo e `tipo_durata`, prezzo di riferimento, verdetto sulle offerte, soglia di viaggio, LangGraph con approvazione, ricalcolo notturno, seed demo, `DESIGN.md` e UI. **Test di ripristino backup fatto il 1/12. Prova di migrazione hosting (1 h).** | **MVP d'esame end-to-end online.** |
-| **S4** 12–15 dic | **Fino al 15/12 (ultimo deploy di funzionalità):** guardrail, quote, LangSmith, alert, UptimeRobot, pagina privacy (1 h), chat minimale. **Dal 16/12 (deploy automatico spento):** solo lavoro che non richiede deploy: eval a 3 colonne, report, notebook di forecasting se c'è tempo. Bot Telegram solo se tutto il resto è chiuso entro il 15/12. | `make eval` completo. |
-| **S5** 16–19 dic | README, 8 sezioni, report eval, percorso demo di 5 minuti, margine. Nessun ritocco alla UI che richieda deploy (solo hotfix manuali). Verifica backup recente e app raggiungibile. | Consegna. |
+| **S4** 12–17 dic | **Fino al 17/12 (ultimo deploy di funzionalità):** guardrail, quote, LangSmith, alert, UptimeRobot, pagina privacy (1 h), chat minimale. **Dal 18/12 (deploy automatico spento):** solo lavoro che non richiede deploy: eval a 3 colonne, report, notebook di forecasting se c'è tempo. Bot Telegram solo se tutto il resto è chiuso entro il 17/12. | `make eval` completo. |
+| **S5** 18–19 dic | README, 8 sezioni, report eval, percorso demo di 5 minuti, margine. Nessun ritocco alla UI che richieda deploy (solo hotfix manuali). Verifica backup recente e app raggiungibile. | Consegna. |
 
-Ogni ticket ha una stima in ore; la somma settimanale non superava le 20 fino al 30/11; dal 1/12 Youness dedica più ore (appendice D). Il codice distribuibile si chiude il 15/12; i giorni dal 16 al 19 vanno a eval, documentazione e demo.
+Ogni ticket ha una stima in ore; la somma settimanale non superava le 20 fino al 30/11; dal 1/12 Youness dedica più ore (appendice D). Il codice distribuibile si chiude il 17/12 sera; il 18/12 va a hotfix, backup, documentazione e demo (ADR 0011, precisazione del 5/12).
 
 **Percorso demo per i docenti (5 minuti):** foto scontrino → ritaglio e redazione → traccia LangSmith → matching con confidenza e gruppo → revisione umana → magazzino con livello e confidenza → offerte che ti riguardano, con verdetto rispetto al prezzo pagato → grafo con checkpoint → lista approvata con spiegazione, soglia di viaggio e badge "storico insufficiente" dove vero → pulsante "ricalcola ora".
 
@@ -302,7 +302,7 @@ Ogni ticket ha una stima in ore; la somma settimanale non superava le 20 fino al
 | 15 | Vision che inventa cifre | Media | Haiku default; guardrail somma/totale; eval |
 | 16 | Backup che non si sa ripristinare | Media | Test di ripristino entro il 25/11 |
 | 17 | Dato personale inviato a provider US | Media (orale) | Ritaglio manuale, schema senza campi di pagamento, redazione sul JSON; flag `VISION_PROVIDER=mistral`; sub-processor e SCC dichiarati |
-| 18 | Flusso completo online troppo tardi | Alta | Fetta verticale entro il 7/12; ultimo deploy di funzionalità il 15/12 |
+| 18 | Flusso completo online troppo tardi | Alta | Fetta verticale entro il 7/12; ultimo deploy di funzionalità il 17/12 |
 | 19 | Demo esaurita o sporcata prima dei docenti | Media | Credenziali nel documento di consegna; quota propria; ripristino da snapshot |
 | 20 | Dati personali o di terzi nel repo pubblico (golden set, cassette) | Media | Solo annotazioni nel repo; cassette su immagini sintetiche |
 | 21 | Offerta della cooperativa o del volantino sbagliato | Media | `Flyer.insegna` e flag `incluso`; insegna Coop di riferimento nelle preferenze |
@@ -376,7 +376,7 @@ La presentazione finale è il 19 dicembre, non il 12. Al 1/12 erano chiusi i tic
 | Chiusura S1 (07, 08, 09) | 1–3 dic | Precision volantini ≥ 70% su 3 volantini reali |
 | S2 | 4–7 dic | Fetta verticale online entro il 7/12 |
 | S3 | 8–11 dic | MVP d'esame end-to-end online |
-| S4 | 12–15 dic | Ultimo deploy di funzionalità il 15/12 sera; `make eval` completo |
-| S5 | 16–19 dic | Deploy automatico spento dal 16/12; presentazione il 19/12 |
+| S4 | 12–17 dic | Ultimo deploy di funzionalità il 17/12 sera (precisazione del 5/12, ADR 0011); `make eval` completo |
+| S5 | 18 dic | Solo hotfix con deploy manuale e backup; deploy automatico spento dal 18/12; presentazione il 19/12 |
 
 Le date nelle appendici A–C e negli ADR precedenti al 1/12 restano quelle originali, come storia.
