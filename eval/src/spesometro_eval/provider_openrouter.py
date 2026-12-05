@@ -6,8 +6,10 @@ produzione un modello di qui richiede un ADR e la dichiarazione del trasferiment
 
 API compatibile con OpenAI (`/chat/completions`) chiamata con `httpx2`, lo stesso client degli
 SDK Anthropic e Mistral: `response_format` `json_schema` strict, timeout di 60 s. Niente
-`temperature`: i modelli con ragionamento la rifiutano e, con `require_parameters`, OpenRouter
-risponderebbe 404. Privacy (SPEC §3.2): `provider.data_collection` `deny` sempre; `zdr` acceso
+`temperature` né `max_tokens`: non tutti gli endpoint li accettano (OpenAI con ragionamento rifiuta
+`temperature`, Google Vertex pure, Azure vuole `max_completion_tokens`) e con
+`require_parameters` OpenRouter li escluderebbe, fino al 404. Privacy (SPEC §3.2):
+`provider.data_collection` `deny` sempre; `zdr` acceso
 salvo `OPENROUTER_ZDR=0`.
 
 Il nome del modello per listino e cartelle è l'id OpenRouter con `/` → `--`
@@ -27,7 +29,6 @@ from spesometro_core.provider.schema import adatta_schema
 
 URL_OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT_S = 60.0
-MAX_TOKEN = 16000
 TENTATIVI = 3  # 429, 5xx e rete: 3 tentativi con attesa di 1 s e 2 s
 PREFERENZE_PRIVACY = {"data_collection": "deny", "zdr": True}
 
@@ -84,7 +85,6 @@ class ProviderOpenRouter:
         corpo = {
             "model": self._id,
             "messages": messaggi(contenuto, turni_precedenti),
-            "max_tokens": MAX_TOKEN,
             "response_format": {
                 "type": "json_schema",
                 "json_schema": {
