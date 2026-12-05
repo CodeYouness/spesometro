@@ -1,4 +1,5 @@
-"""Testi e ordini delle pagine `/magazzino` e `/lista`: funzioni pure, testate senza NiceGUI.
+"""Testi e ordini della pagina `/magazzino`, e il promemoria dell'ultimo acquisto per `/lista`:
+funzioni pure, testate senza NiceGUI.
 
 Le regole sono quelle di `spesometro_core.magazzino` (stato, residuo, quantità in lista,
 arrotondamenti); qui solo come si mostrano. I numeri sono all'italiana, con la virgola.
@@ -9,28 +10,20 @@ from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
-from spesometro_core import Catena, UnitaBase, UnitaDiVendita
+from spesometro_core import UnitaBase, UnitaDiVendita
 from spesometro_core.magazzino import (
     Scorta,
     StatoScorta,
     arrotonda_quantita,
-    da_comprare,
     scorta,
 )
 from spesometro_db.magazzino import UltimoAcquisto, VoceMagazzino
 
-from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA, numero
+from spesometro_web.salvataggio.vista_bozza import numero
 
 TESTO_STIMA_PROVVISORIA = "stima provvisoria"
 TESTO_MAGAZZINO_VUOTO = "Nessun prodotto in magazzino: carica uno scontrino"
 TESTO_MAGAZZINO_NON_DISPONIBILE = "Il magazzino non si può leggere ora: riprova tra poco."
-
-TESTO_CRITERIO = "Divisa per il negozio dell'ultimo acquisto; il confronto tra offerte arriva dopo"
-TESTO_LISTA_VUOTA = "Niente da comprare nei prossimi 7 giorni"
-TESTO_LISTA_NON_DISPONIBILE = "La lista non si può calcolare ora: riprova tra poco."
-TESTO_ALTRO_NEGOZIO = "Altro negozio"
-# Ordine delle sezioni della lista (ticket 07).
-ORDINE_CATENE = (Catena.LIDL, Catena.EUROSPIN, Catena.COOP, Catena.ALTRA)
 
 
 def _numero(valore: Decimal) -> str:
@@ -95,41 +88,6 @@ def voci_in_ordine(
         )
 
     return sorted(con_scorta, key=chiave)
-
-
-type VociDellaSezione = list[tuple[VoceMagazzino, Decimal]]
-
-
-def sezioni_lista(
-    voci: Iterable[VoceMagazzino], *, oggi: date
-) -> list[tuple[Catena, VociDellaSezione]]:
-    """Le voci che entrano in lista `oggi` (`da_comprare` non `None`), con la quantità non
-    arrotondata, divise per catena dell'ultimo acquisto: sezioni in `ORDINE_CATENE`, solo quelle
-    con voci; dentro la sezione per nome del gruppo (decisione 9 del 3/12), poi per id."""
-    per_catena: dict[Catena, VociDellaSezione] = {}
-    for voce in voci:
-        quantita = da_comprare(voce.stima, voce.tipo_durata, oggi=oggi)
-        if quantita is not None:
-            per_catena.setdefault(voce.ultimo_acquisto.catena, []).append((voce, quantita))
-    return [
-        (
-            catena,
-            sorted(
-                per_catena[catena],
-                key=lambda coppia: (coppia[0].nome_gruppo.casefold(), coppia[0].group_id),
-            ),
-        )
-        for catena in ORDINE_CATENE
-        if catena in per_catena
-    ]
-
-
-def nome_sezione(catena: Catena) -> str:
-    """Il titolo della sezione della lista: il nome della catena; per `altra` un testo proprio
-    della lista, «Altro negozio», non «Altra catena» di `NOMI_CATENA` (decisione 9 del 3/12)."""
-    if catena is Catena.ALTRA:
-        return TESTO_ALTRO_NEGOZIO
-    return NOMI_CATENA[catena]
 
 
 def testo_promemoria(ultimo: UltimoAcquisto) -> str:
