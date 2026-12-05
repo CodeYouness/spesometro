@@ -29,7 +29,8 @@ from spesometro_core.provider.schema import adatta_schema
 
 URL_OPENROUTER = "https://openrouter.ai/api/v1/chat/completions"
 TIMEOUT_S = 60.0
-TENTATIVI = 3  # 429, 5xx e rete: 3 tentativi con attesa di 1 s e 2 s
+TENTATIVI = 6  # 429, 5xx e rete; attesa 1, 2, 4… s, ma almeno 15 s dopo un 429
+ATTESA_429_S = 15  # i conti nuovi hanno 20 richieste al minuto per modello
 PREFERENZE_PRIVACY = {"data_collection": "deny", "zdr": True}
 
 _MOTIVI_ARRESTO = {
@@ -63,6 +64,13 @@ class ProviderOpenRouter:
         zdr = os.environ.get("OPENROUTER_ZDR", "1") != "0"
         self._privacy = {**PREFERENZE_PRIVACY, "zdr": zdr}
 
+    def _adatta(self, schema: Mapping[str, Any]) -> dict[str, Any]:
+        """OpenAI in modalità strict vuole in `required` ogni chiave di `properties`: i campi
+        facoltativi dei nostri schemi sono già nullabili o hanno un valore vuoto naturale
+        (`[]`, `"0"`), quindi renderli obbligatori non cambia ciò che il modello può dire."""
+        adattato = adatta_schema(schema)
+        return _tutto_obbligatorio(adattato) if self._id.startswith("openai/") else adattato
+
     @traccia_provider("openrouter")
     async def genera(
         self,
@@ -89,7 +97,7 @@ class ProviderOpenRouter:
                 "type": "json_schema",
                 "json_schema": {
                     "name": "risposta",
-                    "schema": adatta_schema(schema),
+                    "schema": self._adatta(schema),
                     "strict": True,
                 },
             },
@@ -112,6 +120,7 @@ class ProviderOpenRouter:
         async with httpx2.AsyncClient(timeout=TIMEOUT_S) as client:
             for tentativo in range(TENTATIVI):
                 ultimo = tentativo == TENTATIVI - 1
+                attesa = 2**tentativo
                 try:
                     risposta = await client.post(
                         URL_OPENROUTER, json=corpo, headers=self._intestazioni
@@ -130,8 +139,21 @@ class ProviderOpenRouter:
                         raise ErroreOpenRouter(
                             f"{self._id}: HTTP {risposta.status_code}: {risposta.text[:300]}"
                         )
-                await asyncio.sleep(2**tentativo)
+                    elif risposta.status_code == 429:
+                        attesa = max(attesa, ATTESA_429_S)
+                await asyncio.sleep(attesa)
         raise AssertionError("irraggiungibile")
+
+
+def _tutto_obbligatorio(nodo: Any) -> Any:
+    if isinstance(nodo, list):
+        return [_tutto_obbligatorio(elemento) for elemento in nodo]
+    if not isinstance(nodo, dict):
+        return nodo
+    risultato = {chiave: _tutto_obbligatorio(valore) for chiave, valore in nodo.items()}
+    if isinstance(risultato.get("properties"), dict):
+        risultato["required"] = list(risultato["properties"])
+    return risultato
 
 
 URL_MODELLI = "https://openrouter.ai/api/v1/models"

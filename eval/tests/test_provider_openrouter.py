@@ -50,6 +50,23 @@ async def test_la_richiesta_chiede_json_schema_e_niente_raccolta_dati(httpx2_moc
     assert risposta.motivo_arresto is MotivoArresto.COMPLETA
 
 
+async def test_per_openai_ogni_campo_e_obbligatorio(httpx2_mock) -> None:
+    httpx2_mock.add_response(url=URL_OPENROUTER, json=_completamento())
+    httpx2_mock.add_response(url=URL_OPENROUTER, json=_completamento())
+
+    await ProviderOpenRouter("k", "openai/gpt-finto").genera([], "p", json_schema_scontrino())
+    await ProviderOpenRouter("k", "google/gemini-finto").genera([], "p", json_schema_scontrino())
+
+    openai, google = (
+        json.loads(r.content)["response_format"]["json_schema"]["schema"]
+        for r in httpx2_mock.get_requests()
+    )
+    assert set(openai["required"]) == set(openai["properties"])
+    riga = openai["$defs"]["RigaScontrino"]
+    assert set(riga["required"]) == set(riga["properties"])
+    assert "sconti_scontrino" not in google["required"]
+
+
 async def test_un_429_si_riprova_poi_riesce(httpx2_mock, monkeypatch) -> None:
     async def _subito(_: float) -> None:
         return None
