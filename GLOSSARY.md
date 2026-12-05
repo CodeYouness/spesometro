@@ -96,6 +96,17 @@ _Avoid_: prezzo al pezzo dell'offerta (l'offerta ha un'unità sua, €/kg o €/
 **Soglia di viaggio**:
 Risparmio minimo (`risparmio_minimo_per_negozio`) e numero massimo di catene (`max_negozi`) perché una catena in più entri nella lista.
 
+**Catena abituale**:
+La catena dove l'utente fa di solito la spesa: quella scelta nelle preferenze o, se manca, la catena con più giorni di spesa negli ultimi 90 giorni. Nella lista ottimizzata è la catena di partenza (ADR 0026).
+
+**Prezzo in catena**:
+Quanto costa un gruppo in una catena per la lista: l'offerta valida lì, altrimenti l'ultimo prezzo pagato lì, altrimenti il prezzo di riferimento (solo nella catena abituale) (ADR 0026).
+_Avoid_: prezzo medio
+
+**Scorta extra**:
+Quantità in più di un gruppo comprata perché un'offerta è almeno del 20% sotto il prezzo di riferimento, entro un tetto di spesa per lista e solo se la scorta si consuma prima di deteriorarsi (SPEC §2.3, ADR 0026).
+_Avoid_: scorta (da sola è la scorta stimata del magazzino)
+
 ### Magazzino
 
 **`InventoryItem`**:
@@ -113,6 +124,10 @@ _Avoid_: giacenza, quantità reale
 **Lista**:
 Elenco dei gruppi la cui scorta stimata finisce entro 7 giorni, con la quantità per le 2 settimane successive, diviso per catena. Fino all'approvazione nel grafo è una proposta calcolata, non un documento salvato.
 _Avoid_: carrello, lista della spesa approvata (è quella uscita dal grafo)
+
+**Lista approvata**:
+La lista uscita dal grafo dopo l'approvazione dell'utente, salvata con righe, catene e totali in `shopping_list`; si copia come testo.
+_Avoid_: carrello
 
 **`livello`**:
 Grado di affidabilità della stima di un `InventoryItem` (0, 1, 2), che sale da solo con l'accumularsi dei dati.

@@ -40,6 +40,7 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); da provare con un volantino valido: `/offerte` e «non è questo» | S2-11, S2-12 |
 | S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | fatto (5/12): ticket 01–05 e revisione del diff, PR #14 unita; ticket 06 verificato sul deploy col volantino Lidl 3–9/12 (6 offerte abbinate, tutte «storico insufficiente»: ogni gruppo ha un solo acquisto) | S3-1 |
+| S3-3 | Lista ottimizzata: prezzo in catena, soglia di viaggio, scorta extra, grafo LangGraph con approvazione, `/preferenze` | 18 h | spec e ticket 01–08 (5/12), ADR 0026; in corso | S3-2 |
 
 ## Facoltativi
 
