@@ -1,0 +1,200 @@
+"""Verdetto sulle offerte come funzioni pure (SPEC §2.3; ADR 0006, 0024).
+
+Prezzo di riferimento dalle osservazioni degli scontrini, prezzo dell'offerta da confrontare
+(unitario o a confezione), etichetta con lo scarto, «il più basso tra le catene» e «abbinamento
+da confermare». Nessuna query e nessun orologio: i dati li legge il pacchetto del database.
+"""
+
+from collections.abc import Hashable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal
+from enum import StrEnum
+from statistics import median
+
+from spesometro_core.enumerazioni import Catena, CondizioneOfferta, StatoProvenienza, UnitaBase
+
+# `soglie_dati` (SPEC §2.3, grilling del 5/12, ADR 0024): tutte le soglie del verdetto qui.
+# Prezzo di riferimento: mediana delle righe dei 6 acquisti (giorni) più recenti, da 2 acquisti.
+ACQUISTI_PER_PREZZO_DI_RIFERIMENTO = 2
+ACQUISTI_NELLA_MEDIANA = 6
+# Scarto = prezzo dell'offerta / prezzo di riferimento − 1.
+SCARTO_CONVIENE = Decimal("-0.10")  # ≤ −10% → conviene
+SCARTO_NELLA_NORMA = Decimal("0.05")  # ≤ +5% → nella norma; oltre → non conviene
+SCARTO_ANOMALO = Decimal("-0.80")  # ≤ −80% → anomalo, si controlla l'abbinamento
+
+
+class Etichetta(StrEnum):
+    CONVIENE = "conviene"
+    NELLA_NORMA = "nella_norma"
+    NON_CONVIENE = "non_conviene"
+    STORICO_INSUFFICIENTE = "storico_insufficiente"
+    NON_CONFRONTABILE = "non_confrontabile"
+    ANOMALO = "anomalo"
+    # `multi_acquisto` su un gruppo al pezzo: solo lo sconto dichiarato.
+    SOLO_SCONTO = "solo_sconto"
+    # `carta_fedelta` di una catena di cui l'utente non ha dichiarato la carta.
+    SERVE_CARTA = "serve_carta"
+
+
+class Modo(StrEnum):
+    """Come si confronta: prezzo per unità (€/kg, €/L, €/pezzo) o prezzo della confezione."""
+
+    UNITARIO = "unitario"
+    A_CONFEZIONE = "a_confezione"
+
+
+@dataclass(frozen=True, slots=True)
+class Osservazione:
+    """Un prezzo pagato dalla vista `price_observation` (fonte scontrino, senza sconto)."""
+
+    giorno: date
+    prezzo_unitario: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class OffertaDaGiudicare:
+    """I campi dell'`Offer` che servono al verdetto, con la catena del suo `Flyer`."""
+
+    catena: Catena
+    prezzo_unitario: Decimal | None
+    unita: UnitaBase | None
+    prezzo_confezione: Decimal | None
+    condizione: CondizioneOfferta
+    stato: StatoProvenienza
+
+
+@dataclass(frozen=True, slots=True)
+class PrezzoConfrontabile:
+    prezzo: Decimal
+    modo: Modo
+
+
+@dataclass(frozen=True, slots=True)
+class Verdetto:
+    etichetta: Etichetta
+    # Solo per conviene, nella norma, non conviene e anomalo.
+    scarto: Decimal | None
+    prezzo_confrontato: PrezzoConfrontabile | None
+    prezzo_di_riferimento: Decimal | None
+    abbinamento_da_confermare: bool
+
+
+def prezzo_di_riferimento(osservazioni: Iterable[Osservazione]) -> Decimal | None:
+    """Mediana dei prezzi dei 6 giorni d'acquisto più recenti; `None` sotto 2 giorni distinti.
+
+    Un acquisto è un giorno (GLOSSARY): due righe dello stesso giorno entrano entrambe nella
+    mediana ma contano come un acquisto solo. Le righe di reso (prezzo ≤ 0) non sono acquisti
+    (ADR 0022 punto 9).
+    """
+    per_giorno: dict[date, list[Decimal]] = {}
+    for o in osservazioni:
+        if o.prezzo_unitario <= 0:
+            continue
+        per_giorno.setdefault(o.giorno, []).append(o.prezzo_unitario)
+    if len(per_giorno) < ACQUISTI_PER_PREZZO_DI_RIFERIMENTO:
+        return None
+    recenti = sorted(per_giorno, reverse=True)[:ACQUISTI_NELLA_MEDIANA]
+    return median(p for g in recenti for p in per_giorno[g])
+
+
+def prezzo_da_confrontare(
+    offerta: OffertaDaGiudicare, unita_base_gruppo: UnitaBase
+) -> PrezzoConfrontabile | None:
+    """Il prezzo dell'offerta nella stessa misura del prezzo di riferimento; `None` se non c'è.
+
+    Gruppo in kg o L: il `prezzo_unitario` se l'offerta è nella stessa unità. Gruppo al pezzo:
+    il `prezzo_unitario` se l'offerta è a pezzo, altrimenti il `prezzo_confezione` (confronto a
+    confezione, ADR 0024: sullo scontrino una riga senza formato è un articolo venduto).
+    """
+    if unita_base_gruppo is not UnitaBase.PEZZO:
+        if offerta.unita is unita_base_gruppo and offerta.prezzo_unitario is not None:
+            return PrezzoConfrontabile(offerta.prezzo_unitario, Modo.UNITARIO)
+        return None
+    if offerta.unita is UnitaBase.PEZZO and offerta.prezzo_unitario is not None:
+        return PrezzoConfrontabile(offerta.prezzo_unitario, Modo.UNITARIO)
+    if offerta.prezzo_confezione is not None:
+        return PrezzoConfrontabile(offerta.prezzo_confezione, Modo.A_CONFEZIONE)
+    return None
+
+
+def etichetta_per_scarto(scarto: Decimal) -> Etichetta:
+    if scarto <= SCARTO_ANOMALO:
+        return Etichetta.ANOMALO
+    if scarto <= SCARTO_CONVIENE:
+        return Etichetta.CONVIENE
+    if scarto <= SCARTO_NELLA_NORMA:
+        return Etichetta.NELLA_NORMA
+    return Etichetta.NON_CONVIENE
+
+
+def serve_carta(offerta: OffertaDaGiudicare, carte_fedelta: Iterable[Catena]) -> bool:
+    return offerta.condizione is CondizioneOfferta.CARTA_FEDELTA and (
+        offerta.catena not in set(carte_fedelta)
+    )
+
+
+def verdetto(
+    offerta: OffertaDaGiudicare,
+    *,
+    unita_base_gruppo: UnitaBase,
+    riferimento: Decimal | None,
+    carte_fedelta: Iterable[Catena],
+) -> Verdetto:
+    """Il verdetto su un'offerta abbinata a un gruppo, con le regole nell'ordine della spec."""
+    da_confermare = offerta.stato is StatoProvenienza.AUTO
+    confrontabile = prezzo_da_confrontare(offerta, unita_base_gruppo)
+
+    def senza_scarto(etichetta: Etichetta) -> Verdetto:
+        return Verdetto(etichetta, None, confrontabile, riferimento, da_confermare)
+
+    if (
+        offerta.condizione is CondizioneOfferta.MULTI_ACQUISTO
+        and unita_base_gruppo is UnitaBase.PEZZO
+    ):
+        return senza_scarto(Etichetta.SOLO_SCONTO)
+    if serve_carta(offerta, carte_fedelta):
+        return senza_scarto(Etichetta.SERVE_CARTA)
+    if confrontabile is None:
+        return senza_scarto(Etichetta.NON_CONFRONTABILE)
+    if riferimento is None or riferimento <= 0:
+        return senza_scarto(Etichetta.STORICO_INSUFFICIENTE)
+    scarto = confrontabile.prezzo / riferimento - 1
+    return Verdetto(etichetta_per_scarto(scarto), scarto, confrontabile, riferimento, da_confermare)
+
+
+@dataclass(frozen=True, slots=True)
+class OffertaNelConfronto:
+    """Un'offerta valida per il confronto tra catene: chiave libera (di solito l'id)."""
+
+    chiave: Hashable
+    group_id: Hashable
+    catena: Catena
+    prezzo_unitario: Decimal | None
+    unita: UnitaBase | None
+    serve_carta: bool
+
+
+def piu_basse_tra_le_catene(offerte: Sequence[OffertaNelConfronto]) -> set[Hashable]:
+    """Le chiavi delle offerte col `prezzo_unitario` minimo del loro gruppo e della loro unità,
+    solo se nello stesso confronto c'è almeno un'altra catena. Pari merito inclusi; le offerte
+    con carta non dichiarata non partecipano."""
+    confronti: dict[tuple[Hashable, UnitaBase], list[OffertaNelConfronto]] = {}
+    for o in offerte:
+        if o.prezzo_unitario is None or o.unita is None or o.serve_carta:
+            continue
+        confronti.setdefault((o.group_id, o.unita), []).append(o)
+    piu_basse: set[Hashable] = set()
+    for gruppo in confronti.values():
+        if len({o.catena for o in gruppo}) < 2:
+            continue
+        minimo = min(o.prezzo_unitario for o in gruppo if o.prezzo_unitario is not None)
+        piu_basse |= {o.chiave for o in gruppo if o.prezzo_unitario == minimo}
+    return piu_basse
+
+
+def riferimenti_per_gruppo(
+    osservazioni: Mapping[Hashable, Iterable[Osservazione]],
+) -> dict[Hashable, Decimal | None]:
+    """Il prezzo di riferimento di ogni gruppo, dalle sue osservazioni."""
+    return {g: prezzo_di_riferimento(o) for g, o in osservazioni.items()}
