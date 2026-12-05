@@ -1486,6 +1486,7 @@ name = "spesometro-eval"
 version = "0.1.0"
 source = { editable = "eval" }
 dependencies = [
+    { name = "httpx2" },
     { name = "pydantic" },
     { name = "spesometro-core" },
     { name = "spesometro-db" },
@@ -1493,6 +1494,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx2", specifier = "==2.16.2" },
     { name = "pydantic", specifier = "==2.14.3" },
     { name = "spesometro-core", editable = "packages/core" },
     { name = "spesometro-db", editable = "packages/db" },
