@@ -1,17 +1,17 @@
 {
   "righe": [
-    {"riga": 1, "testo_grezzo": "LATTE IT PS NO OGM", "prodotto": "latte-ps-italiano-no-ogm", "gruppo": "latte-parzialmente-scremato", "dubbio": "Fresco o UHT? Se fresco e UHT sono bisogni diversi, il gruppo va precisato."},
+    {"riga": 1, "testo_grezzo": "LATTE IT PS NO OGM", "prodotto": "latte-ps-uht-italiano-no-ogm", "gruppo": "latte-parzialmente-scremato"},
     {"riga": 2, "testo_grezzo": "GRAN TRAMEZZINO", "prodotto": "gran-tramezzino", "gruppo": "tramezzini"},
-    {"riga": 3, "testo_grezzo": "FETT BIO FRUMEN FORM", "prodotto": "fette-biscottate-bio-frumento", "gruppo": "fette-biscottate", "dubbio": "Vedi 09-02 riga 7: abbreviazione incerta."},
+    {"riga": 3, "testo_grezzo": "FETT BIO FRUMEN FORM", "prodotto": "fette-biscottate-bio-frumento", "gruppo": "fette-biscottate"},
     {"riga": 4, "testo_grezzo": "MIX FRUTTA A GUSCIO", "prodotto": "mix-frutta-guscio", "gruppo": "frutta-secca"},
     {"riga": 5, "testo_grezzo": "CARPACCIO BRESAOLA", "prodotto": "carpaccio-bresaola", "gruppo": "bresaola"},
     {"riga": 6, "testo_grezzo": "SCAMORZA AFFUMICATA", "prodotto": "scamorza-affumicata", "gruppo": "scamorza-affumicata"},
     {"riga": 7, "testo_grezzo": "YOGURT GRECO COLATO", "prodotto": "yogurt-greco-colato", "gruppo": "yogurt-greco"},
     {"riga": 8, "testo_grezzo": "BOCCONCINI MELANZANE", "prodotto": "bocconcini-melanzane", "gruppo": "bocconcini-melanzane"},
-    {"riga": 9, "testo_grezzo": "FOCAC.SCA.UV.PIN", "prodotto": "focaccia-scarola-uvetta-pinoli", "gruppo": "focaccia-farcita", "dubbio": "Abbreviazione incerta: «FOCAC.SCA.UV.PIN» letto come focaccia con scarola, uvetta e pinoli."},
+    {"riga": 9, "testo_grezzo": "FOCAC.SCA.UV.PIN", "prodotto": "focaccia-scarola-uvetta-pinoli", "gruppo": "focaccia-farcita"},
     {"riga": 10, "testo_grezzo": "RISOTTO ZAFFER.PORC.", "prodotto": "risotto-zafferano-porcini", "gruppo": "risotto-pronto"},
-    {"riga": 11, "testo_grezzo": "ALI POLLO PICCANTE", "prodotto": "ali-pollo-piccanti", "gruppo": "ali-pollo"},
-    {"riga": 12, "testo_grezzo": "SANT'ANNA ACQUA MIN.", "prodotto": "acqua-minerale-santanna", "gruppo": "acqua-naturale", "dubbio": "Naturale o frizzante? Il testo non lo dice."},
+    {"riga": 11, "testo_grezzo": "ALI POLLO PICCANTE", "prodotto": "ali-pollo-piccanti", "gruppo": "pollo-a-pezzi"},
+    {"riga": 12, "testo_grezzo": "SANT'ANNA ACQUA MIN.", "prodotto": "acqua-minerale-santanna", "gruppo": "acqua-naturale"},
     {"riga": 13, "testo_grezzo": "SHOPPER BIODEGRAD.", "non_prodotto": true}
   ]
 }

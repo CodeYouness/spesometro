@@ -93,7 +93,7 @@ def test_il_golden_set_del_repo_ha_78_righe_e_50_coppie(
 ) -> None:
     assert main(["valida", "--data", str(tmp_path)]) == 0
 
-    assert "matching versione 1, precompilato: 78 righe, 50 coppie" in capsys.readouterr().out
+    assert "matching versione 1: 78 righe, 50 coppie" in capsys.readouterr().out
 
 
 def test_senza_cartella_del_matching_valida_solo_l_estrazione(

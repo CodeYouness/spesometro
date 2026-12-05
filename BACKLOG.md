@@ -26,7 +26,7 @@ Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta ver
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | 10 | Salvataggio scontrino: upload → `Job` → DB con deduplica    | 3 h   | fatto (3/12): PR #8 unita, verificato sul deploy | 02, 03, 08     |
-| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | fatto (3/12): PR #9 unita, verificato sul deploy; calibrazione delle soglie aperta (ticket 21, aspetta il golden set) | 10             |
+| 11 | Matching a catalogo vuoto e coda di revisione               | 43 h  | fatto (3/12): PR #9 unita, verificato sul deploy; golden set verificato (5/12); calibrazione delle soglie aperta (ticket 21) | 10             |
 | 12 | Magazzino ai livelli 0–1, lista per catena, pagine minime   | 15,5 h | fatto (3/12): PR #11 unita, verificato sul deploy | 11             |
 | 04 | Backup settimanale ridotto su Cloudflare R2                 | 1 h   | fatto (1/12)    | 02             |
 

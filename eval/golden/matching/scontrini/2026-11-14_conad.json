@@ -3,8 +3,8 @@
     {"riga": 1, "testo_grezzo": "PATATE PREF.FORNO", "prodotto": "patate-prefritte-forno", "gruppo": "patate-prefritte-surgelate"},
     {"riga": 2, "testo_grezzo": "PATATE PREF.FORNO", "prodotto": "patate-prefritte-forno", "gruppo": "patate-prefritte-surgelate"},
     {"riga": 3, "testo_grezzo": "POLLO ARROSTO S & I", "prodotto": "pollo-arrosto", "gruppo": "pollo-arrosto"},
-    {"riga": 4, "testo_grezzo": "PIZZA ALLA PALA BIAN", "prodotto": "pizza-pala-bianca", "gruppo": "pizza-bianca", "dubbio": "Stesso testo della riga 5 con prezzo diverso (2,51 e 2,15): probabilmente pesata al banco; gruppo diverso dalla pinsa Lidl."},
-    {"riga": 5, "testo_grezzo": "PIZZA ALLA PALA BIAN", "prodotto": "pizza-pala-bianca", "gruppo": "pizza-bianca"},
+    {"riga": 4, "testo_grezzo": "PIZZA ALLA PALA BIAN", "prodotto": "pizza-pala-bianca", "gruppo": "pizza-bianca-pinsa"},
+    {"riga": 5, "testo_grezzo": "PIZZA ALLA PALA BIAN", "prodotto": "pizza-pala-bianca", "gruppo": "pizza-bianca-pinsa"},
     {"riga": 6, "testo_grezzo": "CONAD SPORTINE MEDIE", "non_prodotto": true}
   ]
 }

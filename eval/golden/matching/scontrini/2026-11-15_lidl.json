@@ -1,7 +1,7 @@
 {
   "righe": [
-    {"riga": 1, "testo_grezzo": "FIOCCHI DI AVENA", "prodotto": "fiocchi-di-avena", "gruppo": "fiocchi-avena", "dubbio": "Vedi 08-20 riga 1: prodotto distinto da «FIOCCHI D'AVENA», stesso gruppo."},
+    {"riga": 1, "testo_grezzo": "FIOCCHI DI AVENA", "prodotto": "fiocchi-d-avena", "gruppo": "fiocchi-avena"},
     {"riga": 2, "testo_grezzo": "MUESLI FRUTTA", "prodotto": "muesli-frutta", "gruppo": "muesli"},
-    {"riga": 3, "testo_grezzo": "BOCC.GATTO IN GEL", "prodotto": "bocconcini-gatto-gelatina", "gruppo": "cibo-umido-gatto-bocconcini"}
+    {"riga": 3, "testo_grezzo": "BOCC.GATTO IN GEL", "prodotto": "bocconcini-gatto-gelatina", "gruppo": "cibo-gatto"}
   ]
 }
