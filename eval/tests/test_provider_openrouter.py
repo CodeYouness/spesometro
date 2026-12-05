@@ -5,13 +5,13 @@ from typing import Any
 
 import pytest
 from spesometro_core.provider.base import MotivoArresto
-from spesometro_core.provider.openrouter_provider import (
+from spesometro_core.scontrino import json_schema_scontrino
+from spesometro_eval.provider_openrouter import (
     URL_OPENROUTER,
     ErroreOpenRouter,
     ProviderOpenRouter,
     nome_modello,
 )
-from spesometro_core.scontrino import json_schema_scontrino
 
 JPEG = b"\xff\xd8\xff-finta"
 
@@ -54,7 +54,7 @@ async def test_un_429_si_riprova_poi_riesce(httpx2_mock, monkeypatch) -> None:
     async def _subito(_: float) -> None:
         return None
 
-    monkeypatch.setattr("spesometro_core.provider.openrouter_provider.asyncio.sleep", _subito)
+    monkeypatch.setattr("spesometro_eval.provider_openrouter.asyncio.sleep", _subito)
     httpx2_mock.add_response(url=URL_OPENROUTER, status_code=429, text="lento")
     httpx2_mock.add_response(url=URL_OPENROUTER, json=_completamento())
 

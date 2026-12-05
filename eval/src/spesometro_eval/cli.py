@@ -26,7 +26,6 @@ from spesometro_core.errori_estrazione import ErroreEstrazione
 from spesometro_core.estrazione_pagina_volantino import estrai_pagina_volantino
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import Provider
-from spesometro_core.provider.openrouter_provider import ErroreOpenRouter, ProviderOpenRouter
 from spesometro_core.riduzione_immagine import ErroreImmagine
 
 from spesometro_eval.caricamento import (
@@ -47,6 +46,7 @@ from spesometro_eval.modelli import (
     PredizionePagina,
     PredizioneScontrino,
 )
+from spesometro_eval.provider_openrouter import ErroreOpenRouter, ProviderOpenRouter
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.report_matching import costruisci_report_matching
 from spesometro_eval.rigioco_matching import (
@@ -292,7 +292,8 @@ AIUTO_EFFORT = "solo con anthropic, per i confronti dell'eval: effort al posto d
 def _provider_openrouter(modello: str | None) -> Provider:
     """`--provider openrouter`: solo eval, con `--modello <id OpenRouter>` a listino."""
     from spesometro_core.provider.listino import LISTINO
-    from spesometro_core.provider.openrouter_provider import nome_modello
+
+    from spesometro_eval.provider_openrouter import nome_modello
 
     chiave = os.environ.get("OPENROUTER_API_KEY", "").strip()
     if not chiave:

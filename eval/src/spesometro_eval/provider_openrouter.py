@@ -19,7 +19,6 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 import httpx2
-
 from spesometro_core.provider.base import MotivoArresto, RispostaProvider, Turno
 from spesometro_core.provider.comune import messaggi, traccia_provider
 from spesometro_core.provider.schema import adatta_schema

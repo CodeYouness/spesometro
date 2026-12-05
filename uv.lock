@@ -1218,7 +1218,6 @@ version = "0.1.0"
 source = { editable = "packages/core" }
 dependencies = [
     { name = "anthropic" },
-    { name = "httpx2" },
     { name = "langsmith" },
     { name = "mistralai" },
     { name = "pillow" },
@@ -1230,7 +1229,6 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", specifier = "==2.16.0" },
-    { name = "httpx2", specifier = "==2.16.2" },
     { name = "langsmith", specifier = "==0.16.4" },
     { name = "mistralai", specifier = "==3.10.0" },
     { name = "pillow", specifier = "==13.0.0" },
@@ -1267,6 +1265,7 @@ name = "spesometro-eval"
 version = "0.1.0"
 source = { editable = "eval" }
 dependencies = [
+    { name = "httpx2" },
     { name = "pydantic" },
     { name = "spesometro-core" },
     { name = "spesometro-db" },
@@ -1274,6 +1273,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "httpx2", specifier = "==2.16.2" },
     { name = "pydantic", specifier = "==2.14.3" },
     { name = "spesometro-core", editable = "packages/core" },
     { name = "spesometro-db", editable = "packages/db" },
