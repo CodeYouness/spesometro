@@ -192,11 +192,64 @@ def test_prodotto_senza_gruppo_o_rifiutato_non_compare(migrated: Config, sql: Sq
     assert _osservazioni(sql, uid) == []
 
 
-def test_prodotto_a_pezzo_senza_dimensione_non_compare(migrated: Config, sql: Sql) -> None:
+def test_prodotto_a_pezzo_senza_dimensione_in_un_gruppo_al_litro_non_compare(
+    migrated: Config, sql: Sql
+) -> None:
     uid, gid = _utente_e_gruppo(sql, "L")
     pid = _prodotto(sql, uid, gid, dimensione_base=None)
     _riga_scontrino(sql, uid, pid, "1", "5.34")
     assert _osservazioni(sql, uid) == []
+
+
+def test_pezzo_senza_dimensione_in_un_gruppo_a_pezzo_vale_un_articolo_venduto(
+    migrated: Config, sql: Sql
+) -> None:
+    # ADR 0024: 3 confezioni di pasta a 3,87 € con 0,30 di sconto riga → 1,19 € a confezione.
+    uid, gid = _utente_e_gruppo(sql, "pezzo")
+    pid = _prodotto(sql, uid, gid, dimensione_base=None, unita_base="pezzo")
+    _riga_scontrino(sql, uid, pid, "3", "3.87", sconto="0.30")
+    [riga] = _osservazioni(sql, uid)
+    assert riga["prezzo_unitario"] == Decimal("1.1900")
+    assert (riga["fonte"], riga["promo"], riga["group_id"]) == ("scontrino", True, gid)
+
+
+def test_pezzo_con_dimensione_in_un_gruppo_a_pezzo_vale_il_singolo_pezzo(
+    migrated: Config, sql: Sql
+) -> None:
+    # Invariato da 0004: uova da 6 a 2,40 € → 0,40 € a uovo.
+    uid, gid = _utente_e_gruppo(sql, "pezzo")
+    pid = _prodotto(sql, uid, gid, dimensione_base="6", unita_base="pezzo")
+    _riga_scontrino(sql, uid, pid, "1", "2.40")
+    [riga] = _osservazioni(sql, uid)
+    assert riga["prezzo_unitario"] == Decimal("0.4000")
+
+
+def test_kg_senza_dimensione_in_un_gruppo_a_pezzo_non_compare(migrated: Config, sql: Sql) -> None:
+    uid, gid = _utente_e_gruppo(sql, "pezzo")
+    pid = _prodotto(sql, uid, gid, dimensione_base=None, unita_base="kg")
+    _riga_scontrino(sql, uid, pid, "1", "2.00")
+    assert _osservazioni(sql, uid) == []
+
+
+def test_pezzo_senza_dimensione_ma_stimato_resta_fuori(migrated: Config, sql: Sql) -> None:
+    uid, gid = _utente_e_gruppo(sql, "pezzo")
+    pid = _prodotto(sql, uid, gid, dimensione_base=None, unita_base="pezzo")
+    sql("UPDATE product SET dimensione_stimata = true WHERE id = $1", pid)
+    _riga_scontrino(sql, uid, pid, "1", "1.00")
+    assert _osservazioni(sql, uid) == []
+
+
+def test_downgrade_a_0004_toglie_il_prezzo_a_pezzo_senza_dimensione(
+    migrated: Config, sql: Sql
+) -> None:
+    uid, gid = _utente_e_gruppo(sql, "pezzo")
+    pid = _prodotto(sql, uid, gid, dimensione_base=None, unita_base="pezzo")
+    _riga_scontrino(sql, uid, pid, "1", "1.00")
+    assert len(_osservazioni(sql, uid)) == 1
+    command.downgrade(migrated, "0004")
+    assert _osservazioni(sql, uid) == []
+    command.upgrade(migrated, "head")
+    assert len(_osservazioni(sql, uid)) == 1
 
 
 def test_riga_di_un_prodotto_a_dimensione_stimata_entra_solo_dopo_la_conferma(
