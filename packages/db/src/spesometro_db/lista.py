@@ -10,7 +10,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from statistics import median
 
@@ -18,6 +18,7 @@ from spesometro_core import (
     Attributo,
     Catena,
     CondizioneOfferta,
+    StatoListaSpesa,
     StatoProvenienza,
     TipoDurata,
     TipoEsclusione,
@@ -45,12 +46,20 @@ from spesometro_core.verdetto import (
     misura_pagata,
     prezzo_di_riferimento,
 )
-from sqlalchemy import select
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.magazzino import VoceMagazzino
-from spesometro_db.models import Exclusion, Offer, Product, ProductGroup, Receipt, User
+from spesometro_db.models import (
+    Exclusion,
+    Offer,
+    Product,
+    ProductGroup,
+    Receipt,
+    ShoppingList,
+    User,
+)
 from spesometro_db.verdetti import PRICE_OBSERVATION
 from spesometro_db.volantini import OffertaLetta, offerte_valide
 
@@ -367,4 +376,118 @@ async def leggi_dati_per_la_lista(
             quantita_cambiate=quantita_cambiate,
             tolti=tolti,
         ),
+    )
+
+
+# --- `shopping_list`: proposta aperta, approvazione, scarto -------------------------------
+
+
+async def nuova_proposta(session_factory: FabbricaSessioni, *, user_id: uuid.UUID) -> uuid.UUID:
+    """Una riga `proposta` nuova (il suo id è il `thread_id` del grafo); le proposte aperte
+    dell'utente passano a `scartata`."""
+    async with session_factory() as session, session.begin():
+        await session.execute(
+            update(ShoppingList)
+            .where(
+                ShoppingList.user_id == user_id,
+                ShoppingList.stato == StatoListaSpesa.PROPOSTA.value,
+            )
+            .values(stato=StatoListaSpesa.SCARTATA.value)
+        )
+        return await session.scalar(
+            insert(ShoppingList).values(user_id=user_id).returning(ShoppingList.id)
+        )
+
+
+async def proposta_aperta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID
+) -> uuid.UUID | None:
+    async with session_factory() as session:
+        return await session.scalar(
+            select(ShoppingList.id)
+            .where(
+                ShoppingList.user_id == user_id,
+                ShoppingList.stato == StatoListaSpesa.PROPOSTA.value,
+            )
+            .order_by(ShoppingList.creata_il.desc())
+            .limit(1)
+        )
+
+
+async def chiudi_proposta(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    lista_id: uuid.UUID,
+    approvata: bool,
+    righe: list[dict[str, object]] | None = None,
+    totale: Decimal | None = None,
+    risparmio: Decimal | None = None,
+    spiegazione: list[str] | None = None,
+    testo: str | None = None,
+) -> bool:
+    """Approva (con righe, totali, spiegazione e testo) o scarta la proposta aperta
+    `lista_id` dell'utente. `False` se non è sua o non è più aperta."""
+    valori: dict[str, object] = {
+        "stato": (StatoListaSpesa.APPROVATA if approvata else StatoListaSpesa.SCARTATA).value
+    }
+    if approvata:
+        valori |= {
+            "approvata_il": func.now(),
+            "righe": righe,
+            "totale": totale,
+            "risparmio": risparmio,
+            "spiegazione": spiegazione,
+            "testo": testo,
+        }
+    async with session_factory() as session, session.begin():
+        riga = await session.execute(
+            update(ShoppingList)
+            .where(
+                ShoppingList.id == lista_id,
+                ShoppingList.user_id == user_id,
+                ShoppingList.stato == StatoListaSpesa.PROPOSTA.value,
+            )
+            .values(**valori)
+            .returning(ShoppingList.id)
+        )
+        return riga.scalar_one_or_none() is not None
+
+
+@dataclass(frozen=True, slots=True)
+class ListaApprovata:
+    id: uuid.UUID
+    approvata_il: datetime
+    righe: list[dict[str, object]]
+    totale: Decimal | None
+    risparmio: Decimal | None
+    spiegazione: list[str]
+    testo: str
+
+
+async def ultima_approvata(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID
+) -> ListaApprovata | None:
+    async with session_factory() as session:
+        r = (
+            await session.execute(
+                select(ShoppingList)
+                .where(
+                    ShoppingList.user_id == user_id,
+                    ShoppingList.stato == StatoListaSpesa.APPROVATA.value,
+                )
+                .order_by(ShoppingList.approvata_il.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+    if r is None or r.approvata_il is None:
+        return None
+    return ListaApprovata(
+        id=r.id,
+        approvata_il=r.approvata_il,
+        righe=list(r.righe or []),
+        totale=r.totale,
+        risparmio=r.risparmio,
+        spiegazione=list(r.spiegazione or []),
+        testo=r.testo or "",
     )
