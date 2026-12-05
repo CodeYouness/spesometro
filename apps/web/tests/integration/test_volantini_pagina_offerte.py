@@ -126,3 +126,108 @@ async def test_non_e_questo_stacca_l_offerta_e_la_riprova_non_la_riaggancia(
     assert esito.abbinate == 0
     [riga] = await righe(fabbrica, "SELECT group_id FROM offer WHERE id = :id", id=offerta)
     assert riga["group_id"] is None
+
+
+async def _due_acquisti_a_pezzo(fabbrica: Fabbrica, gruppo: uuid.UUID, prezzo: str) -> None:
+    """Un prodotto al pezzo senza dimensione e due scontrini, a 10 giorni di distanza."""
+    from datetime import datetime
+
+    from sqlalchemy import text
+
+    pid = uuid.uuid4()
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text(
+                "INSERT INTO product (id, user_id, nome, group_id, unita_di_vendita, unita_base,"
+                " fonte) VALUES (:p, :u, 'pasta', :g, 'pezzo', 'pezzo', 'scontrino')"
+            ),
+            {"p": pid, "u": UID, "g": gruppo},
+        )
+        for giorno in (5, 15):
+            rid = uuid.uuid4()
+            await session.execute(
+                text(
+                    "INSERT INTO receipt (id, user_id, data_ora, catena, totale)"
+                    " VALUES (:r, :u, :d, 'lidl', :t)"
+                ),
+                {"r": rid, "u": UID, "d": datetime(2026, 11, giorno, 18), "t": Decimal(prezzo)},
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO receipt_line (id, user_id, receipt_id, testo_grezzo, quantita,"
+                    " prezzo, sconto, product_id, fonte)"
+                    " VALUES (:id, :u, :r, 'PASTA', 1, :p, 0, :pid, 'scontrino')"
+                ),
+                {"id": uuid.uuid4(), "u": UID, "r": rid, "p": Decimal(prezzo), "pid": pid},
+            )
+
+
+async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_da_confermare(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    gruppo = await crea_gruppo(fabbrica, "Pasta di semola", unita_base="pezzo")
+    await _due_acquisti_a_pezzo(fabbrica, gruppo, "1.29")
+    coop = await _offerta(
+        fabbrica,
+        await crea_flyer(fabbrica, UID, catena="coop"),
+        "Spaghetti",
+        group_id=gruppo,
+        prezzo_confezione=Decimal("0.99"),
+        prezzo_unitario=Decimal("1.98"),
+        unita="kg",
+        confezione_quantita=Decimal("0.5"),
+        confezione_unita="kg",
+        sconto_dichiarato=Decimal("23"),
+    )
+    lidl = await _offerta(
+        fabbrica,
+        await crea_flyer(fabbrica, UID, catena="lidl"),
+        "Penne",
+        group_id=gruppo,
+        prezzo_confezione=Decimal("1.10"),
+        prezzo_unitario=Decimal("2.20"),
+        unita="kg",
+        stato="rivisto",
+    )
+
+    await entra(user)
+    await user.open("/offerte")
+    await user.should_see(marker=f"verdetto-{coop}", retries=ATTESA)
+    await user.should_see(
+        "Conviene: −23% rispetto a quanto lo paghi di solito"
+        " (tu paghi di solito 1,29 € a pezzo, confronto a confezione)"
+    )
+    await user.should_see("per 500 g")
+    await user.should_see("sconto dichiarato −23%")
+    await user.should_see(marker=f"piu-bassa-{coop}")
+    await user.should_see(marker=f"da-confermare-{coop}")
+    await user.should_not_see(marker=f"piu-bassa-{lidl}")
+    await user.should_not_see(marker=f"da-confermare-{lidl}")
+    await user.should_see(
+        "Conviene: −15% rispetto a quanto lo paghi di solito"
+        " (tu paghi di solito 1,29 € a pezzo, confronto a confezione)"
+    )
+
+
+async def test_carta_non_dichiarata_e_storico_insufficiente(user: User, fabbrica: Fabbrica) -> None:
+    gruppo = await crea_gruppo(fabbrica, "Latte parzialmente scremato")
+    flyer = await crea_flyer(fabbrica, UID, catena="lidl")
+    con_carta = await _offerta(
+        fabbrica,
+        flyer,
+        "Latte PS",
+        group_id=gruppo,
+        prezzo_unitario=Decimal("0.99"),
+        unita="L",
+        condizione="carta_fedelta",
+    )
+    senza_storico = await _offerta(
+        fabbrica, flyer, "Latte PS 6x1", group_id=gruppo, prezzo_unitario=Decimal("0.89"), unita="L"
+    )
+
+    await entra(user)
+    await user.open("/offerte")
+    await user.should_see(marker=f"verdetto-{con_carta}", retries=ATTESA)
+    await user.should_see("Serve la carta fedeltà")
+    await user.should_see(marker=f"verdetto-{senza_storico}")
+    await user.should_see("Storico insufficiente")
