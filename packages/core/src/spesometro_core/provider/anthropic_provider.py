@@ -35,10 +35,13 @@ _MOTIVI_ARRESTO = {
 class ProviderAnthropic:
     modello = MODELLO_ANTHROPIC
 
-    def __init__(self, api_key: str | None = None, modello: str = MODELLO_ANTHROPIC) -> None:
-        # `modello` diverso dal default serve solo all'eval (confronto tra modelli Claude):
+    def __init__(
+        self, api_key: str | None = None, modello: str = MODELLO_ANTHROPIC, effort: str = EFFORT
+    ) -> None:
+        # `modello` ed `effort` diversi dal default servono solo all'eval (confronti):
         # l'app costruisce sempre il provider col modello pinnato.
         self.modello = modello
+        self.effort = effort
         self.client = AsyncAnthropic(api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRY)
 
     @traccia_provider("anthropic")
@@ -67,7 +70,7 @@ class ProviderAnthropic:
             max_tokens=MAX_TOKEN,
             messages=messaggi(contenuto, turni_precedenti),
             output_config={
-                "effort": EFFORT,
+                "effort": self.effort,
                 "format": {"type": "json_schema", "schema": adatta_schema(schema)},
             },
         )

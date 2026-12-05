@@ -42,7 +42,7 @@ def test_modello_cambia_solo_il_provider_anthropic_e_solo_verso_un_modello_a_lis
     assert _con_modello(anthropic, "claude-sonnet-5-5").modello == "claude-sonnet-5-5"
     with pytest.raises(ErroreRigioco, match="listino"):
         _con_modello(anthropic, "claude-inventato")
-    with pytest.raises(ErroreRigioco, match="solo col provider anthropic"):
+    with pytest.raises(ErroreRigioco, match="valgono solo col provider anthropic"):
         _con_modello(ProviderFinto([]), "claude-opus-5-5")
 
 
@@ -68,3 +68,11 @@ def test_due_giri_perfetti_danno_cento_per_cento_senza_dispersione(tmp_path: Pat
     n = len(golden.scontrini)
     costo = f"{0.01 * n:.4f}".replace(".", ",")
     assert f"| Scontrini: costo per giro (USD) | {costo} ± 0,0000" in report
+
+
+def test_effort_cambia_solo_l_effort_e_tiene_il_modello(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "finta")
+    provider = _con_modello(ProviderAnthropic(api_key="finta"), None, "high")
+
+    assert isinstance(provider, ProviderAnthropic)
+    assert (provider.modello, provider.effort) == (MODELLO_ANTHROPIC, "high")

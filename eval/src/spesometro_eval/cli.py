@@ -139,6 +139,7 @@ def _parser() -> argparse.ArgumentParser:
         help="provider (anthropic, mistral...); se omesso vale VISION_PROVIDER",
     )
     estrai.add_argument("--modello", help=AIUTO_MODELLO)
+    estrai.add_argument("--effort", choices=EFFORT_AMMESSI, help=AIUTO_EFFORT)
 
     matching = sub.add_parser(
         "matching",
@@ -157,6 +158,7 @@ def _parser() -> argparse.ArgumentParser:
         help="modello di testo (anthropic, mistral...); se omesso vale TEXT_PROVIDER",
     )
     matching.add_argument("--modello", help=AIUTO_MODELLO)
+    matching.add_argument("--effort", choices=EFFORT_AMMESSI, help=AIUTO_EFFORT)
     matching.add_argument(
         OPZIONE_DATABASE,
         dest="database_url",
@@ -190,6 +192,9 @@ def _parser() -> argparse.ArgumentParser:
         help="cartelle dei giri; se omesso, tutte le data/ripetizioni/giro-*",
     )
     ripetizioni.add_argument("--out", type=Path, default=REPORTS)
+    ripetizioni.add_argument(
+        "--etichetta", default="", help="suffisso del nome del report (es. effort-high)"
+    )
     return parser
 
 
@@ -270,20 +275,28 @@ AIUTO_MODELLO = (
 )
 
 
-def _con_modello(provider: Provider, modello: str | None) -> Provider:
-    """Il provider col modello chiesto da `--modello`; l'app non passa mai di qui."""
-    if not modello or modello == provider.modello:
+EFFORT_AMMESSI = ["low", "medium", "high", "xhigh", "max"]
+AIUTO_EFFORT = "solo con anthropic, per i confronti dell'eval: effort al posto di quello pinnato"
+
+
+def _con_modello(provider: Provider, modello: str | None, effort: str | None = None) -> Provider:
+    """Il provider col modello e l'effort chiesti da `--modello` ed `--effort`; l'app non passa
+    mai di qui."""
+    if not effort and (not modello or modello == provider.modello):
         return provider
     from spesometro_core.provider.anthropic_provider import ProviderAnthropic
     from spesometro_core.provider.listino import LISTINO
 
     if not isinstance(provider, ProviderAnthropic):
         raise ErroreRigioco(
-            f"--modello vale solo col provider anthropic, non con {provider.modello}"
+            f"--modello ed --effort valgono solo col provider anthropic, non con {provider.modello}"
         )
+    modello = modello or provider.modello
     if modello not in LISTINO:
         raise ErroreRigioco(f"--modello {modello}: manca la voce nel listino dei prezzi")
-    return ProviderAnthropic(os.environ.get("ANTHROPIC_API_KEY"), modello=modello)
+    return ProviderAnthropic(
+        os.environ.get("ANTHROPIC_API_KEY"), modello=modello, effort=effort or provider.effort
+    )
 
 
 def _crea_provider(nome: str | None) -> Provider:
@@ -379,7 +392,8 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
     if scontrini or pagine:
-        provider = _con_modello(provider or _crea_provider(args.provider), args.modello)
+        provider = provider or _crea_provider(args.provider)
+        provider = _con_modello(provider, args.modello, args.effort)
         scritte = asyncio.run(_estrai_tutti(args, scontrini, pagine, provider))
     print(
         f"OK: {scritte} predizioni su {len(scontrini)} scontrini e {len(pagine)} pagine "
@@ -407,7 +421,8 @@ def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
     """Prima i controlli (URL, provider, golden set), poi il rigioco: se falliscono, nulla si
     scrive."""
     url = url_del_database(args.database_url, os.environ)
-    provider = _con_modello(provider or _crea_provider_testo(args.provider), args.modello)
+    provider = provider or _crea_provider_testo(args.provider)
+    provider = _con_modello(provider, args.modello, args.effort)
     scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
     try:
         predizione = rigioca_su_database_nuovo(url, provider, scontrini)
@@ -449,7 +464,9 @@ def _report_ripetizioni(args: argparse.Namespace) -> int:
         raise ErroreGolden(f"{args.data / 'ripetizioni'}: nessun giro")
     per_modello = leggi_giri(giri)
     args.out.mkdir(parents=True, exist_ok=True)
-    destinazione = args.out / f"report-ripetizioni-{golden.testata.versione}-{date.today()}.md"
+    suffisso = f"-{args.etichetta}" if args.etichetta else ""
+    nome = f"report-ripetizioni-{golden.testata.versione}-{date.today()}{suffisso}.md"
+    destinazione = args.out / nome
     destinazione.write_text(costruisci_report_ripetizioni(golden, matching, per_modello))
     print(destinazione)
     return 0
