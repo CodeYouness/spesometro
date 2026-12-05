@@ -68,6 +68,7 @@ async def test_prepara_mostra_la_proposta_per_catena_e_approva(
     await user.should_see(marker=f"riga-{gid}")
     await user.should_see(marker="totale")
     await user.should_see(marker="spiegazione")
+    await user.should_see("l'ultima volta: Latte UHT 1 L")
     await user.should_not_see(marker="approvata")
 
     user.find(marker="approva").click()

@@ -1,5 +1,6 @@
 """Lista ottimizzata (SPEC §2.3, ADR 0026): funzioni pure, casi sintetici."""
 
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 
@@ -451,6 +452,46 @@ def test_scorta_extra_limite_pezzi():
     p = aggiungi_scorta_extra(_base([g]), [g])
     (riga,) = p.righe
     assert riga.scorta_extra == D("1") and riga.quantita == D("3")
+
+
+def test_scorta_extra_limite_pezzi_conta_solo_la_stessa_catena():
+    # Revisione: le uova stanno in Coop (4 pezzi); l'offerta forte è da Lidl con limite 5.
+    # Il limite è per scontrino Lidl, quindi i 4 pezzi di Coop non lo consumano.
+    o = _offerta(LIDL, "1.00", unita=UnitaBase.PEZZO, limite_pezzi=5)
+    g = _gruppo(
+        "uova",
+        quantita="4",
+        unita=UnitaBase.PEZZO,
+        offerte={LIDL: [o]},
+        pagati={COOP: {Misura.PEZZO: D("2.00")}},
+        riferimento="2.00",
+        tipo_durata=TipoDurata.NON_DEPERIBILE,
+        tasso_consumo=D("0.25"),
+        livello_confidenza=LivelloConfidenza.MEDIA,
+    )
+    base = replace(_base([g]), catene=(COOP, LIDL))
+    p = aggiungi_scorta_extra(base, [g])
+    scorta = [r for r in p.righe if r.catena is LIDL]
+    assert [r.quantita for r in scorta] == [D("4")]
+
+
+def test_scorta_extra_salta_i_gruppi_senza_scorta():
+    g = _pasta_in_offerta(quantita="1")
+    p = aggiungi_scorta_extra(_base([g]), [g], senza_scorta=["pasta"])
+    (riga,) = p.righe
+    assert riga.quantita == D("1") and riga.scorta_extra == D("0")
+
+
+def test_un_solo_negozio_lo_dice_nella_spiegazione():
+    p = ottimizza(
+        _latte_e_pasta("0.60", "2.50"),
+        abituale=ABITUALE_COOP,
+        risparmio_minimo=D("3"),
+        max_negozi=1,
+    )
+    assert p.catene == (COOP,)
+    assert "Un solo negozio, come nelle tue preferenze." in p.spiegazione
+    assert not any("Nessun'altra catena" in s for s in p.spiegazione)
 
 
 def test_scorta_extra_budget_salta_chi_sfora_e_sconto_forte_prima():

@@ -36,6 +36,7 @@ from spesometro_db.lista import chiudi_proposta, leggi_dati_per_la_lista
 from spesometro_db.magazzino import VoceMagazzino, voci_magazzino
 
 from spesometro_web.lista import serializza
+from spesometro_web.magazzino.testi import testo_promemoria
 
 # Ricalcolo del magazzino dell'utente (`ricalcolo.ricalcola_magazzino_dopo`): True se riuscito.
 type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID], Awaitable[bool]]
@@ -44,6 +45,7 @@ type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID], Awaitable[bool]]
 class Modifiche(TypedDict):
     tolte: list[str]  # group_id tolti
     quantita: dict[str, str]  # group_id → quantità in `unità_base`
+    senza_scorta: NotRequired[list[str]]  # group_id con la scorta extra tolta
 
 
 class StatoLista(TypedDict):
@@ -55,14 +57,16 @@ class StatoLista(TypedDict):
     lista: NotRequired[dict[str, str]]  # dopo le modifiche
     dati: NotRequired[dict[str, Any]]
     proposta: NotRequired[dict[str, Any]]
-    esito: NotRequired[Literal["approvata", "scartata"]]
+    esito: NotRequired[Literal["approvata", "scartata", "non_salvata"]]
 
 
-def _segni(voci: list[VoceMagazzino]) -> dict[str, dict[str, bool]]:
+def _segni(voci: list[VoceMagazzino]) -> dict[str, dict[str, Any]]:
     return {
         str(v.group_id): {
             "stima_provvisoria": stima_provvisoria(v.stima.livello, v.numero_acquisti),
             "non_rivisto": v.non_rivisto,
+            # Cosa hai comprato l'ultima volta (user story 6 di magazzino-lista).
+            "promemoria": testo_promemoria(v.ultimo_acquisto),
         }
         for v in voci
     }
@@ -78,10 +82,13 @@ def _quantita_valida(testo: str) -> Decimal | None:
 
 def unisci_modifiche(prima: Modifiche | None, risposta: Mapping[str, Any]) -> Modifiche:
     """Le modifiche dell'utente si accumulano: una riga tolta resta tolta; una quantità
-    cambiata sostituisce la precedente; quantità non valide si ignorano, 0 vale «togli»."""
+    cambiata sostituisce la precedente; quantità non valide si ignorano, 0 vale «togli»; una
+    scorta extra tolta resta tolta."""
     tolte = set((prima or {}).get("tolte", []))
     quantita = dict((prima or {}).get("quantita", {}))
+    senza_scorta = set((prima or {}).get("senza_scorta", []))
     tolte |= {str(g) for g in risposta.get("tolte", [])}
+    senza_scorta |= {str(g) for g in risposta.get("senza_scorta", [])}
     for g, q in dict(risposta.get("quantita", {})).items():
         valore = _quantita_valida(str(q))
         if valore is None:
@@ -93,6 +100,7 @@ def unisci_modifiche(prima: Modifiche | None, risposta: Mapping[str, Any]) -> Mo
     return {
         "tolte": sorted(tolte),
         "quantita": {g: q for g, q in quantita.items() if g not in tolte},
+        "senza_scorta": sorted(senza_scorta),
     }
 
 
@@ -161,6 +169,12 @@ def costruisci_grafo(
             "carte_fedelta": preferenze.carte_fedelta,
             "esclusioni": preferenze.esclusioni,
         }
+        # Una quantità scritta dall'utente è quella finale: niente scorta extra sopra.
+        modifiche = stato.get("modifiche") or {}
+        senza_scorta = {
+            uuid.UUID(g)
+            for g in [*modifiche.get("senza_scorta", []), *modifiche.get("quantita", {})]
+        }
         proposta = ottimizza(
             gruppi,
             abituale=abituale,
@@ -174,6 +188,7 @@ def costruisci_grafo(
             sconto_minimo=preferenze.scorta_sconto_minimo,
             budget=preferenze.scorta_budget,
             risparmio_minimo=preferenze.risparmio_minimo_per_negozio,
+            senza_scorta=senza_scorta,
             **regole,
         )
         json = serializza.proposta_a_json(proposta, dati.get("segni"))
@@ -196,7 +211,7 @@ def costruisci_grafo(
 
     async def esporta(stato: StatoLista) -> dict[str, Any]:
         p = stato.get("proposta") or {}
-        await chiudi_proposta(
+        salvata = await chiudi_proposta(
             session_factory,
             user_id=uuid.UUID(stato["user_id"]),
             lista_id=uuid.UUID(stato["lista_id"]),
@@ -207,7 +222,9 @@ def costruisci_grafo(
             spiegazione=p["spiegazione"],
             testo=p["testo"],
         )
-        return {"esito": "approvata"}
+        # Nessuna riga aggiornata: la proposta era già stata sostituita (Prepara in un'altra
+        # scheda). Non si dice «approvata».
+        return {"esito": "approvata" if salvata else "non_salvata"}
 
     async def scarta(stato: StatoLista) -> dict[str, Any]:
         await chiudi_proposta(

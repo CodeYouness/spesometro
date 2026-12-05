@@ -73,3 +73,28 @@ def test_nomi_e_numeri() -> None:
 def test_data_di_approvazione_in_ora_italiana() -> None:
     quando = datetime(2026, 12, 5, 17, 30, tzinfo=UTC)
     assert testi.testo_data_approvazione(quando) == "Approvata il 05/12/2026 alle 18:30"
+
+
+def test_la_riga_di_sola_scorta_ha_una_chiave_propria() -> None:
+    import uuid
+    from decimal import Decimal
+
+    from spesometro_core import Catena, UnitaBase
+    from spesometro_core.lista import Riga
+    from spesometro_web.lista.serializza import riga_a_json
+
+    gid = uuid.uuid4()
+    principale = Riga(gid, "pasta", UnitaBase.KG, Decimal("2"), Catena.LIDL, None, None)
+    scorta = Riga(
+        gid, "pasta", UnitaBase.KG, Decimal("3"), Catena.EUROSPIN, None, None,
+        scorta_extra=Decimal("3"),
+    )  # fmt: skip
+    insieme = Riga(
+        gid, "pasta", UnitaBase.KG, Decimal("5"), Catena.LIDL, None, None,
+        scorta_extra=Decimal("3"),
+    )  # fmt: skip
+
+    assert riga_a_json(principale)["chiave"] == str(gid)
+    assert riga_a_json(scorta)["chiave"] == f"{gid}:scorta"
+    assert riga_a_json(scorta)["sola_scorta"] is True
+    assert riga_a_json(insieme)["chiave"] == str(gid)

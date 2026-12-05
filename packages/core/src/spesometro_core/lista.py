@@ -316,6 +316,7 @@ class Proposta:
     risparmio: Decimal  # somma di `risparmi` più il risparmio della scorta extra
     risparmio_scorta: Decimal = Decimal(0)
     spiegazione: tuple[str, ...] = ()
+    un_solo_negozio: bool = False  # `max_negozi` = 1: nessun'altra catena valutata
 
 
 def _costo(quantita: Decimal, prezzo: PrezzoInCatena) -> Decimal:
@@ -421,6 +422,7 @@ def ottimizza(
         scartata=None if scartata is None or scartata[1] <= 0 else scartata,
         totale=sum((r.costo for r in righe if r.costo is not None), Decimal(0)),
         risparmio=sum(scelta.risparmi.values(), Decimal(0)),
+        un_solo_negozio=max_negozi <= 1,
     )
     return replace(proposta, spiegazione=spiegazione(proposta, risparmio_minimo))
 
@@ -471,13 +473,19 @@ def aggiungi_scorta_extra(
     risparmio_minimo: Decimal = Decimal(0),
     carte_fedelta: Iterable[Catena] = (),
     esclusioni: Iterable[Esclusione] = (),
+    senza_scorta: Iterable[Hashable] = (),
 ) -> Proposta:
     """La scorta extra sulle offerte delle catene già nella lista, con scarto ≤ −`sconto_minimo`
     sul prezzo di riferimento nella stessa misura, entro `budget`; lo sconto più forte prima.
-    Non cambia la scelta delle catene."""
+    Non cambia la scelta delle catene. I gruppi in `senza_scorta` (quantità decisa dall'utente o
+    scorta tolta) restano come sono."""
     carte, escl = list(carte_fedelta), list(esclusioni)
+    esclusi = set(senza_scorta)
+    catena_della_riga = {r.group_id: r.catena for r in proposta.righe}
     candidate: list[_Candidata] = []
     for g in gruppi:
+        if g.group_id in esclusi:
+            continue
         misura = misura_del_gruppo(g, proposta.abituale.catena)
         riferimento = None if misura is None else g.riferimenti.get(misura)
         if misura is None or riferimento is None or riferimento <= 0:
@@ -508,7 +516,9 @@ def aggiungi_scorta_extra(
                     continue
                 quanto = extra
                 if g.unita_base is UnitaBase.PEZZO and o.limite_pezzi is not None:
-                    quanto = min(quanto, Decimal(o.limite_pezzi) - g.quantita)
+                    # Il limite è per scontrino: conta solo ciò che si compra già in quella catena.
+                    gia = g.quantita if catena_della_riga.get(g.group_id) is catena else 0
+                    quanto = min(quanto, Decimal(o.limite_pezzi) - gia)
                 if quanto <= 0 or not _scorta_ammessa(g, quanto):
                     continue
                 pic = PrezzoInCatena(prezzo, misura, FontePrezzo.OFFERTA, o.chiave)
@@ -622,7 +632,10 @@ def spiegazione(proposta: Proposta, risparmio_minimo: Decimal) -> tuple[str, ...
             f"{euro_testo(risparmio_minimo)}: non conviene il viaggio."
         )
     if not proposta.risparmi and proposta.scartata is None:
-        righe.append("Nessun'altra catena ha prezzi più bassi per quello che ti serve.")
+        if proposta.un_solo_negozio:
+            righe.append("Un solo negozio, come nelle tue preferenze.")
+        else:
+            righe.append("Nessun'altra catena ha prezzi più bassi per quello che ti serve.")
     if proposta.risparmio_scorta > 0:
         righe.append(
             "La scorta extra sulle offerte forti ti fa risparmiare "

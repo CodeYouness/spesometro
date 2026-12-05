@@ -19,6 +19,7 @@ TESTO_NESSUNA_PROPOSTA = (
 TESTO_COPIATA = "Lista copiata"
 TESTO_APPROVATA = "Lista approvata"
 TESTO_SCARTATA = "Proposta scartata"
+TESTO_NON_SALVATA = "La proposta era già stata sostituita: guarda quella nuova."
 TESTO_PREZZO_SCONOSCIUTO = "prezzo sconosciuto"
 TESTO_SCORTA_EXTRA = "scorta extra"
 TESTO_DA_VERIFICARE = "offerta da verificare (allergie)"

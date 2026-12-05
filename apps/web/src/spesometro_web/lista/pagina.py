@@ -6,8 +6,9 @@ riga, «Ricalcola», «Approva» e «Scarta»; senza proposta «Prepara la lista
 sessione, mai dall'URL. Col database giù o senza checkpointer un messaggio, non un errore.
 
 Selettori per i test: `lista` (proposta), `lista-vuota`, `lista-non-disponibile`, `prepara`,
-`spiegazione`, `catena-<catena>`, `riga-<group_id>`, `quantita-<group_id>`,
-`togli-<group_id>`, `prezzo-sconosciuto`, `scorta-extra`, `da-verificare`,
+`spiegazione`, `catena-<catena>`, `riga-<chiave>`, `quantita-<chiave>`,
+`togli-<chiave>` (chiave = group_id, `<group_id>:scorta` per la sola scorta extra),
+`promemoria`, `prezzo-sconosciuto`, `scorta-extra`, `da-verificare`,
 `stima-provvisoria`, `non-rivisto`, `totale`, `ricalcola`, `approva`, `scarta`,
 `approvata`, `copia`, `link-home`, `link-preferenze`.
 """
@@ -102,6 +103,48 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
             lista_id, dati = aperta
             _mostra_proposta(lista_id, dati)
 
+        def _mostra_riga(
+            lista_id: uuid.UUID, r: dict[str, Any], campi: dict[str, ui.input]
+        ) -> None:
+            gid, chiave = r["group_id"], r.get("chiave", r["group_id"])
+            sola_scorta = bool(r.get("sola_scorta"))
+            with ui.card().mark(f"riga-{chiave}"):
+                with ui.row().classes("items-center"):
+                    ui.label(r["nome"]).classes("text-bold")
+                    if sola_scorta:
+                        # La scorta extra non si modifica: si tiene o si toglie.
+                        ui.label(f"{testi.numero(Decimal(r['quantita']))} {r['unita_base']}")
+                        togli: dict[str, Any] = {"azione": "modifica", "senza_scorta": [gid]}
+                    else:
+                        campi[gid] = (
+                            ui.input(value=testi.numero(Decimal(r["quantita"])))
+                            .props("dense outlined style=width:6em")
+                            .mark(f"quantita-{chiave}")
+                        )
+                        ui.label(r["unita_base"])
+                        togli = {"azione": "modifica", "tolte": [gid]}
+                    costo = testi.testo_costo(r)
+                    if costo is not None:
+                        ui.label(costo)
+                    ui.button("Togli", on_click=lambda t=togli: rispondi(lista_id, t)).props(
+                        "flat dense"
+                    ).mark(f"togli-{chiave}")
+                with ui.row().classes("items-center"):
+                    if r.get("prezzo") is None:
+                        _badge(testi.TESTO_PREZZO_SCONOSCIUTO, "prezzo-sconosciuto")
+                    else:
+                        ui.label(testi.testo_prezzo(r)).classes("text-caption")
+                    if Decimal(r.get("scorta_extra") or "0") > 0:
+                        _badge(testi.TESTO_SCORTA_EXTRA, "scorta-extra", "positive")
+                    if "da_verificare" in r.get("scarti", []):
+                        _badge(testi.TESTO_DA_VERIFICARE, "da-verificare", "warning")
+                    if r.get("stima_provvisoria"):
+                        _badge("stima provvisoria", "stima-provvisoria")
+                    if r.get("non_rivisto"):
+                        badge_non_rivisto()
+                if r.get("promemoria") and not sola_scorta:
+                    ui.label(r["promemoria"]).classes("text-caption").mark("promemoria")
+
         def _mostra_proposta(lista_id: uuid.UUID, dati: dict[str, Any]) -> None:
             if dati.get("vuota"):
                 ui.label(testi.TESTO_LISTA_VUOTA).mark("lista-vuota")
@@ -110,7 +153,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                         "Scarta", on_click=lambda: rispondi(lista_id, {"azione": "scarta"})
                     ).mark("scarta")
                 return
-            campi: dict[str, ui.input] = {}
+            campi: dict[str, ui.input] = {}  # group_id → quantità, solo righe non di scorta
             with ui.column().mark("lista"):
                 with ui.column().mark("spiegazione"):
                     for frase in dati.get("spiegazione", []):
@@ -121,43 +164,14 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                             f"{testi.nome_catena(catena)} · {testi.totale_catena(righe)}"
                         ).classes("text-lg")
                         for r in righe:
-                            gid = r["group_id"]
-                            with ui.card().mark(f"riga-{gid}"):
-                                with ui.row().classes("items-center"):
-                                    ui.label(r["nome"]).classes("text-bold")
-                                    campi[gid] = (
-                                        ui.input(value=testi.numero(Decimal(r["quantita"])))
-                                        .props("dense outlined style=width:6em")
-                                        .mark(f"quantita-{gid}")
-                                    )
-                                    ui.label(r["unita_base"])
-                                    costo = testi.testo_costo(r)
-                                    if costo is not None:
-                                        ui.label(costo)
-                                    ui.button(
-                                        "Togli",
-                                        on_click=lambda g=gid: rispondi(
-                                            lista_id, {"azione": "modifica", "tolte": [g]}
-                                        ),
-                                    ).props("flat dense").mark(f"togli-{gid}")
-                                with ui.row().classes("items-center"):
-                                    if r.get("prezzo") is None:
-                                        _badge(testi.TESTO_PREZZO_SCONOSCIUTO, "prezzo-sconosciuto")
-                                    else:
-                                        ui.label(testi.testo_prezzo(r)).classes("text-caption")
-                                    if Decimal(r.get("scorta_extra") or "0") > 0:
-                                        _badge(testi.TESTO_SCORTA_EXTRA, "scorta-extra", "positive")
-                                    if "da_verificare" in r.get("scarti", []):
-                                        _badge(
-                                            testi.TESTO_DA_VERIFICARE, "da-verificare", "warning"
-                                        )
-                                    if r.get("stima_provvisoria"):
-                                        _badge("stima provvisoria", "stima-provvisoria")
-                                    if r.get("non_rivisto"):
-                                        badge_non_rivisto()
+                            _mostra_riga(lista_id, r, campi)
                 ui.label(testi.testo_totale(dati)).classes("text-bold").mark("totale")
 
-            iniziali = {r["group_id"]: Decimal(r["quantita"]) for r in dati.get("righe", [])}
+            iniziali = {
+                r["group_id"]: Decimal(r["quantita"])
+                for r in dati.get("righe", [])
+                if not r.get("sola_scorta")
+            }
 
             async def ricalcola() -> None:
                 # Solo le quantità cambiate: le altre restano calcolate (scorta extra compresa).
@@ -215,6 +229,8 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 approvata.refresh()
             elif esito == "scartata":
                 avvisa(testi.TESTO_SCARTATA)
+            elif esito == "non_salvata":
+                avvisa(testi.TESTO_NON_SALVATA, "warning")
             proposta.refresh()
 
         await approvata()

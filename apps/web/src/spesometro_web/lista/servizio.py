@@ -5,6 +5,8 @@ attivo e il pool si apre lì); i test ne passano uno in memoria. Senza checkpoin
 dice «non disponibile».
 """
 
+import asyncio
+import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
@@ -23,6 +25,8 @@ from spesometro_db.lista import ListaApprovata, nuova_proposta, proposta_aperta,
 
 from spesometro_web.lista.grafo import Ricalcolo, costruisci_grafo
 
+log = logging.getLogger(__name__)
+
 
 class ListaNonDisponibile(Exception):
     """Il grafo non ha un checkpointer (avvio non finito) o la proposta non c'è più."""
@@ -33,8 +37,10 @@ class ServizioLista:
         self._session_factory = session_factory
         self._ricalcolo = ricalcolo
         self._grafo: CompiledStateGraph | None = None
+        self._checkpointer: BaseCheckpointSaver | None = None
 
     def imposta_checkpointer(self, checkpointer: BaseCheckpointSaver | None) -> None:
+        self._checkpointer = checkpointer
         self._grafo = (
             None
             if checkpointer is None
@@ -61,7 +67,10 @@ class ServizioLista:
     async def prepara(self, user_id: uuid.UUID, oggi: date) -> dict[str, Any]:
         """Una proposta nuova (quella aperta passa a scartata), fino all'approvazione."""
         grafo = self._grafo_pronto()
+        precedente = await proposta_aperta(self._session_factory, user_id=user_id)
         lista_id = await nuova_proposta(self._session_factory, user_id=user_id)
+        if precedente is not None:
+            await self._dimentica(precedente)
         stato = await grafo.ainvoke(
             {"user_id": str(user_id), "oggi": oggi.isoformat(), "lista_id": str(lista_id)},
             self._config(lista_id),
@@ -87,7 +96,22 @@ class ServizioLista:
         grafo = self._grafo_pronto()
         if await proposta_aperta(self._session_factory, user_id=user_id) != lista_id:
             raise ListaNonDisponibile
-        return await grafo.ainvoke(Command(resume=risposta), self._config(lista_id))
+        stato = await grafo.ainvoke(Command(resume=risposta), self._config(lista_id))
+        if stato.get("esito"):
+            await self._dimentica(lista_id)
+        return stato
+
+    async def _dimentica(self, lista_id: uuid.UUID) -> None:
+        """Cancella i checkpoint di una proposta chiusa: ciò che resta è in `shopping_list`.
+        Un errore qui non annulla l'approvazione: finisce nei log col solo tipo."""
+        if self._checkpointer is None:
+            return
+        try:
+            await self._checkpointer.adelete_thread(str(lista_id))
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Checkpoint della lista non cancellati: %s", type(errore).__name__)
 
     async def approvata(self, user_id: uuid.UUID) -> ListaApprovata | None:
         return await ultima_approvata(self._session_factory, user_id=user_id)

@@ -1,4 +1,5 @@
-"""Testi e ordini della pagina `/magazzino`: funzioni pure, testate senza NiceGUI.
+"""Testi e ordini della pagina `/magazzino`, e il promemoria dell'ultimo acquisto per `/lista`:
+funzioni pure, testate senza NiceGUI.
 
 Le regole sono quelle di `spesometro_core.magazzino` (stato, residuo, quantità in lista,
 arrotondamenti); qui solo come si mostrano. I numeri sono all'italiana, con la virgola.
@@ -9,14 +10,14 @@ from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
-from spesometro_core import UnitaBase
+from spesometro_core import UnitaBase, UnitaDiVendita
 from spesometro_core.magazzino import (
     Scorta,
     StatoScorta,
     arrotonda_quantita,
     scorta,
 )
-from spesometro_db.magazzino import VoceMagazzino
+from spesometro_db.magazzino import UltimoAcquisto, VoceMagazzino
 
 from spesometro_web.salvataggio.vista_bozza import numero
 
@@ -87,3 +88,41 @@ def voci_in_ordine(
         )
 
     return sorted(con_scorta, key=chiave)
+
+
+def testo_promemoria(ultimo: UltimoAcquisto) -> str:
+    """Il prodotto comprato l'ultima volta, come promemoria in lista (user story 6): nome, marca
+    tra parentesi, formato (unità in una forma sola) e pezzi, «l'ultima volta: Latte PS 1 L × 2».
+    A peso variabile il peso, senza «×»: «l'ultima volta: Banane ≈ 0,8 kg» (decisione 6 del
+    3/12)."""
+    prodotto = ultimo.nome_prodotto
+    if ultimo.marca:
+        prodotto += f" ({ultimo.marca})"
+    if ultimo.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE:
+        return f"l'ultima volta: {prodotto} {testo_quantita(ultimo.quantita, UnitaBase.KG)}"
+    quantita, unita = ultimo.dimensione_originale_quantita, ultimo.dimensione_originale_unita
+    if quantita is not None and unita is not None:
+        prodotto += f" {_numero(quantita)} {_unita_del_formato(quantita, unita)}"
+    return f"l'ultima volta: {prodotto} × {_numero(ultimo.quantita)}"
+
+
+# Il formato salvato ha forme diverse: `l`, `g`, `ml` della regex della normalizzazione, `L` e
+# `pezzo` dell'`unita_base` proposta dal modello, `UNITA_FORMATO` della revisione. Nel promemoria
+# una forma sola: «1 L», «500 g», «6 pezzi» / «1 pezzo»; un'unità sconosciuta resta com'è.
+_UNITA_LEGGIBILI = {
+    "g": "g",
+    "gr": "g",
+    "kg": "kg",
+    "ml": "ml",
+    "cl": "cl",
+    "l": "L",
+    "lt": "L",
+}
+_UNITA_A_PEZZI = {"pezzo", "pezzi", "pz"}
+
+
+def _unita_del_formato(quantita: Decimal, unita: str) -> str:
+    chiave = unita.strip().casefold()
+    if chiave in _UNITA_A_PEZZI:
+        return _unita(quantita, UnitaBase.PEZZO)
+    return _UNITA_LEGGIBILI.get(chiave, unita)

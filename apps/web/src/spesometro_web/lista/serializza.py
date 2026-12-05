@@ -159,7 +159,12 @@ def riga_a_json(r: Riga, segni: Json | None = None) -> Json:
     """Una riga della proposta per la pagina e per `shopping_list.righe`; `segni` aggiunge i
     badge del magazzino («stima provvisoria», «non rivisto»)."""
     prezzo = r.prezzo
+    # Una riga di sola scorta extra (anche nella catena dell'offerta, accanto alla riga del
+    # gruppo in un'altra catena) ha una chiave propria: nella pagina non si confonde.
+    sola_scorta = r.scorta_extra > 0 and r.scorta_extra == r.quantita
     return {
+        "chiave": f"{r.group_id}:scorta" if sola_scorta else str(r.group_id),
+        "sola_scorta": sola_scorta,
         "group_id": str(r.group_id),
         "nome": r.nome,
         "unita_base": r.unita_base.value,

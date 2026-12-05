@@ -100,7 +100,8 @@ async def leggi_preferenze(session: AsyncSession, *, user_id: uuid.UUID) -> Pref
 async def giorni_di_spesa(
     session: AsyncSession, *, user_id: uuid.UUID
 ) -> list[tuple[date, Catena]]:
-    """(giorno, catena) di ogni scontrino confermato dell'utente, senza doppioni."""
+    """(giorno, catena) di ogni scontrino confermato dell'utente (`receipt` nasce solo alla
+    conferma della bozza), senza doppioni."""
     righe = await session.execute(
         select(Receipt.data_ora, Receipt.catena).where(Receipt.user_id == user_id).distinct()
     )
@@ -307,7 +308,9 @@ def gruppi_per_lista(
         if v.group_id in tolti:
             continue  # tolto dall'utente: né in lista né scorta extra
         if v.group_id in cambiate:
-            quantita = max(Decimal(0), cambiate[v.group_id])
+            # Arrotondata come la stima: a pezzi un intero (2,5 pezzi → 3), kg e L al decimale.
+            cambiata = max(Decimal(0), cambiate[v.group_id])
+            quantita = cambiata and arrotonda_quantita(cambiata, v.unita_base)
         else:
             grezza = da_comprare(v.stima, v.tipo_durata, oggi=oggi)
             quantita = Decimal(0) if grezza is None else arrotonda_quantita(grezza, v.unita_base)

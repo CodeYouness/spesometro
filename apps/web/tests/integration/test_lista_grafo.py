@@ -9,6 +9,7 @@ import pytest
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.checkpoint.postgres.base import BasePostgresSaver
+from langgraph.types import Command
 from spesometro_db.models import ShoppingList
 from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista, checkpointer_postgres
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
@@ -61,7 +62,7 @@ async def test_proposta_modifica_approva(fabbrica: Fabbrica, checkpointer: Async
     assert letta == proposta
 
     stato = await altro.rispondi(uid, lista_id, {"azione": "modifica", "quantita": {str(gid): "5"}})
-    assert stato["proposta"]["righe"][0]["quantita"] == "5"
+    assert Decimal(stato["proposta"]["righe"][0]["quantita"]) == 5
     assert stato["proposta"]["righe"][0]["costo"] == "5.00"  # 1,00 €/L
 
     await altro.rispondi(uid, lista_id, {"azione": "approva"})
@@ -70,6 +71,27 @@ async def test_proposta_modifica_approva(fabbrica: Fabbrica, checkpointer: Async
     assert approvata.totale == Decimal("5.00")
     assert approvata.testo == "Coop:\n- latte 5 L"
     assert await altro.proposta(uid) is None
+    # Chiusa la proposta, i suoi checkpoint non restano.
+    assert await checkpointer.aget_tuple(altro._config(lista_id)) is None
+
+
+async def test_approvare_una_proposta_sostituita_non_dice_approvata(
+    fabbrica: Fabbrica, checkpointer: AsyncPostgresSaver
+) -> None:
+    # Revisione: Prepara in un'altra scheda scarta la proposta tra il controllo e l'UPDATE.
+    uid, _ = await _latte_da_comprare(fabbrica)
+    servizio = _servizio(fabbrica, checkpointer)
+    await servizio.prepara(uid, OGGI)
+    lista_id, _ = await servizio.proposta(uid)
+    async with fabbrica() as session, session.begin():
+        riga = await session.get(ShoppingList, lista_id)
+        riga.stato = "scartata"
+    grafo = servizio._grafo_pronto()
+
+    stato = await grafo.ainvoke(Command(resume={"azione": "approva"}), servizio._config(lista_id))
+
+    assert stato["esito"] == "non_salvata"
+    assert await servizio.approvata(uid) is None
 
 
 async def test_togli_e_scarta(fabbrica: Fabbrica, checkpointer: AsyncPostgresSaver) -> None:
