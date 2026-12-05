@@ -128,3 +128,24 @@ class ProviderOpenRouter:
                         )
                 await asyncio.sleep(2**tentativo)
         raise AssertionError("irraggiungibile")
+
+
+URL_MODELLI = "https://openrouter.ai/api/v1/models"
+
+
+def registra_prezzo(id_modello: str) -> None:
+    """Mette nel listino il prezzo del modello letto da OpenRouter (elenco pubblico, senza
+    chiave). Solo eval: il listino dell'app resta quello scritto a mano in `core`."""
+    from decimal import Decimal
+
+    from spesometro_core.provider.listino import LISTINO, PrezzoModello
+
+    elenco = httpx2.get(URL_MODELLI, timeout=TIMEOUT_S).raise_for_status().json()["data"]
+    voce = next((m for m in elenco if m["id"] == id_openrouter(id_modello)), None)
+    if voce is None:
+        raise ErroreOpenRouter(f"{id_modello}: modello non trovato su OpenRouter")
+    milione = Decimal(1_000_000)
+    LISTINO[nome_modello(voce["id"])] = PrezzoModello(
+        ingresso_per_mtok=Decimal(voce["pricing"]["prompt"]) * milione,
+        uscita_per_mtok=Decimal(voce["pricing"]["completion"]) * milione,
+    )

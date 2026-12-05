@@ -75,3 +75,27 @@ async def test_un_400_e_un_errore_senza_la_chiave(httpx2_mock) -> None:
 
 def test_il_nome_del_modello_non_ha_sottocartelle() -> None:
     assert nome_modello("google/gemini-x") == "google--gemini-x"
+
+
+def test_il_prezzo_si_legge_dall_elenco_di_openrouter(httpx2_mock) -> None:
+    from decimal import Decimal
+
+    from spesometro_core.provider.listino import LISTINO, costo_usd
+    from spesometro_eval.provider_openrouter import URL_MODELLI, registra_prezzo
+
+    httpx2_mock.add_response(
+        url=URL_MODELLI,
+        json={
+            "data": [
+                {
+                    "id": "google/gemini-finto",
+                    "pricing": {"prompt": "0.0000002", "completion": "0.000001"},
+                }
+            ]
+        },
+    )
+    try:
+        registra_prezzo("google/gemini-finto")
+        assert costo_usd("google--gemini-finto", 1_000_000, 1_000_000) == Decimal("1.2")
+    finally:
+        LISTINO.pop("google--gemini-finto", None)

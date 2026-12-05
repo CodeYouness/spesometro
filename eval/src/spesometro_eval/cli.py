@@ -46,7 +46,11 @@ from spesometro_eval.modelli import (
     PredizionePagina,
     PredizioneScontrino,
 )
-from spesometro_eval.provider_openrouter import ErroreOpenRouter, ProviderOpenRouter
+from spesometro_eval.provider_openrouter import (
+    ErroreOpenRouter,
+    ProviderOpenRouter,
+    registra_prezzo,
+)
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.report_matching import costruisci_report_matching
 from spesometro_eval.rigioco_matching import (
@@ -301,7 +305,7 @@ def _provider_openrouter(modello: str | None) -> Provider:
     if not modello:
         raise ErroreRigioco("--provider openrouter vuole --modello (es. google/gemini-...)")
     if nome_modello(modello) not in LISTINO:
-        raise ErroreRigioco(f"--modello {modello}: manca la voce nel listino dei prezzi")
+        registra_prezzo(modello)
     return ProviderOpenRouter(chiave, modello)
 
 
