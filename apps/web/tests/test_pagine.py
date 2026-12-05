@@ -45,6 +45,7 @@ async def test_login_porta_alla_home_con_email_e_user_id_in_sessione(user: User)
     [
         ("link-magazzino", "/magazzino"),
         ("link-lista", "/lista"),
+        ("link-preferenze", "/preferenze"),
         ("link-volantini", "/volantini"),
         ("link-offerte", "/offerte"),
     ],
@@ -219,6 +220,7 @@ async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
     await user.should_see(marker="link-caricamento")
     await user.should_see(marker="link-magazzino")
     await user.should_see(marker="link-lista")
+    await user.should_see(marker="link-preferenze")
     await user.should_see(marker="link-volantini")
     await user.should_see(marker="link-offerte")
     await user.should_not_see(marker="bozze-aperte")

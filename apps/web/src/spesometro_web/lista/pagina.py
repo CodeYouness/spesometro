@@ -26,12 +26,12 @@ from spesometro_web.badge import badge_non_rivisto
 from spesometro_web.lista import testi
 from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista
 from spesometro_web.orologio import Orologio
+from spesometro_web.preferenze import PERCORSO_PREFERENZE
 from spesometro_web.sessione import utente_corrente_id
 
 log = logging.getLogger(__name__)
 
 PERCORSO_LISTA = "/lista"
-PERCORSO_PREFERENZE = "/preferenze"
 
 
 def _badge(testo: str, marker: str, colore: str = "grey") -> None:
