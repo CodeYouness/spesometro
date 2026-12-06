@@ -147,6 +147,20 @@ async def completa(
     )
 
 
+async def completa_in_sessione(
+    session: AsyncSession, job_id: uuid.UUID, risultato: dict[str, Any]
+) -> bool:
+    """Come `completa`, nella transazione già aperta di chi chiama: il lavoro del `Job` e la sua
+    chiusura vanno insieme (per esempio il ricalcolo del magazzino)."""
+    return await _aggiorna_se_running_in_sessione(
+        session,
+        job_id,
+        stato=StatoJob.DONE.value,
+        risultato=risultato,
+        lease_scade_il=None,
+    )
+
+
 async def fallisci(
     session_factory: FabbricaSessioni,
     job_id: uuid.UUID,
@@ -253,10 +267,16 @@ async def _aggiorna_se_running(
     session_factory: FabbricaSessioni, job_id: uuid.UUID, **valori: Any
 ) -> bool:
     async with session_factory() as session, session.begin():
-        risultato = await session.execute(
-            update(Job)
-            .where(Job.id == job_id, Job.stato == StatoJob.RUNNING.value)
-            .values(**valori)
-            .returning(Job.id)
-        )
-        return risultato.one_or_none() is not None
+        return await _aggiorna_se_running_in_sessione(session, job_id, **valori)
+
+
+async def _aggiorna_se_running_in_sessione(
+    session: AsyncSession, job_id: uuid.UUID, **valori: Any
+) -> bool:
+    risultato = await session.execute(
+        update(Job)
+        .where(Job.id == job_id, Job.stato == StatoJob.RUNNING.value)
+        .values(**valori)
+        .returning(Job.id)
+    )
+    return risultato.one_or_none() is not None

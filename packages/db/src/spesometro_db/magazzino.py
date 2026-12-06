@@ -5,7 +5,8 @@ Spec di magazzino-lista («Database») e di magazzino-completo; ADR 0005, 0014, 
 regole sono quelle pure di `spesometro_core.magazzino`; qui solo le query. Le funzioni ricevono
 la sessione e lavorano dentro la transazione di chi chiama; ogni query filtra per `user_id` e
 nessuna è per gruppo. Le scritture dell'utente (feedback, scadenza, «non lo compro più») stanno
-in fondo al modulo.
+in fondo al modulo, seguite dall'accodamento dei `Job` `ricalcolo_magazzino` (notturno e
+«Ricalcola ora», ADR 0029 punto 6).
 """
 
 import uuid
@@ -20,6 +21,7 @@ from typing import Any
 from spesometro_core import (
     Catena,
     LivelloConfidenza,
+    StatoJob,
     StatoProvenienza,
     TipoDurata,
     TipoFeedback,
@@ -41,17 +43,20 @@ from spesometro_core.magazzino import (
     scorta,
     stima_del_gruppo,
 )
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, exists, func, insert, literal, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spesometro_db.coda import accoda_in_sessione
 from spesometro_db.models import (
     InventoryFeedback,
     InventoryItem,
+    Job,
     Product,
     ProductGroup,
     Receipt,
     ReceiptLine,
+    User,
 )
 
 
@@ -613,3 +618,86 @@ async def non_lo_compro_piu(
         .returning(ProductGroup.id)
     )
     return scritto is not None
+
+
+# Il tipo di `Job` del ricalcolo (notturno e «Ricalcola ora»): chi accoda e chi esegue usano
+# questo nome. Payload `{"giorno": "AAAA-MM-GG"}`: il giorno italiano per cui è stato accodato.
+TIPO_RICALCOLO_MAGAZZINO = "ricalcolo_magazzino"
+CHIAVE_GIORNO = "giorno"
+
+# Classe dei lock di transazione dell'accodamento: per utente («Ricalcola ora», «MACO») e per
+# giorno (pianificazione notturna, «NOTT»), separate da `CLASSE_LOCK_RICALCOLO`.
+CLASSE_LOCK_CODA_RICALCOLO = 0x4D41_434F
+CLASSE_LOCK_NOTTURNO = 0x4E4F_5454
+
+
+def payload_ricalcolo(giorno: date) -> dict[str, Any]:
+    """Il payload del `Job` di ricalcolo: solo il giorno, in ISO."""
+    return {CHIAVE_GIORNO: giorno.isoformat()}
+
+
+async def accoda_ricalcolo(session: AsyncSession, *, user_id: uuid.UUID, giorno: date) -> uuid.UUID:
+    """Accoda un `Job` `ricalcolo_magazzino` dell'utente col payload di `giorno`, nella
+    transazione di chi chiama; restituisce il suo id.
+
+    Se l'utente ha già un `Job` di ricalcolo `pending` o `running` (di qualunque giorno) non ne
+    accoda un altro e restituisce l'id di quello: il ricalcolo riallinea tutto il magazzino, un
+    secondo non aggiungerebbe nulla. Un lock di transazione per utente mette in fila due
+    accodamenti concorrenti (due clic su «Ricalcola ora»): il secondo vede il primo.
+    """
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(CLASSE_LOCK_CODA_RICALCOLO, chiave_lock_ricalcolo(user_id))
+        )
+    )
+    esistente = await session.scalar(
+        select(Job.id)
+        .where(
+            Job.user_id == user_id,
+            Job.tipo == TIPO_RICALCOLO_MAGAZZINO,
+            Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
+        )
+        .order_by(Job.creato_il, Job.id)
+        .limit(1)
+    )
+    if esistente is not None:
+        return esistente
+    return await accoda_in_sessione(
+        session, user_id=user_id, tipo=TIPO_RICALCOLO_MAGAZZINO, payload=payload_ricalcolo(giorno)
+    )
+
+
+async def accoda_ricalcoli_notturni(session: AsyncSession, *, giorno: date) -> int:
+    """Il ricalcolo notturno (ADR 0029 punto 6): un `Job` `ricalcolo_magazzino` col payload di
+    `giorno` per ogni `app_user` che non ne ha già uno con quel giorno (in qualunque stato), nella
+    transazione di chi chiama. Restituisce quanti ne ha accodati.
+
+    Idempotente: una seconda chiamata per lo stesso giorno, anche dopo un riavvio, non accoda
+    nulla; un utente che il giorno ha già un ricalcolo da «Ricalcola ora» non ne riceve un altro.
+    Il lock di transazione del giorno mette in fila due pianificazioni concorrenti. Il lock e un
+    solo `INSERT ... SELECT`, qualunque sia il numero degli utenti.
+    """
+    await session.execute(
+        select(func.pg_advisory_xact_lock(CLASSE_LOCK_NOTTURNO, giorno.toordinal()))
+    )
+    gia_coperto = exists().where(
+        Job.user_id == User.id,
+        Job.tipo == TIPO_RICALCOLO_MAGAZZINO,
+        Job.payload[CHIAVE_GIORNO].astext == giorno.isoformat(),
+    )
+    accodati = await session.scalars(
+        insert(Job)
+        .from_select(
+            ["id", "user_id", "tipo", "payload"],
+            select(
+                # Un id per riga: il default Python di `Job.id` sarebbe uno per tutte.
+                func.gen_random_uuid(),
+                User.id,
+                literal(TIPO_RICALCOLO_MAGAZZINO),
+                literal(payload_ricalcolo(giorno), Job.payload.type),
+            ).where(~gia_coperto),
+            include_defaults=False,
+        )
+        .returning(Job.id)
+    )
+    return len(accodati.all())
