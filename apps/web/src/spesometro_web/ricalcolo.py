@@ -18,6 +18,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import date
 
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.magazzino import ricalcola_magazzino
@@ -25,15 +26,19 @@ from spesometro_db.magazzino import ricalcola_magazzino
 log = logging.getLogger(__name__)
 
 # Come `ricalcola_magazzino_dopo`: True se riuscito; non solleva, salvo `CancelledError`.
-type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID], Awaitable[bool]]
+type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID, date], Awaitable[bool]]
 
 
-async def ricalcola_magazzino_dopo(session_factory: FabbricaSessioni, user_id: uuid.UUID) -> bool:
-    """`ricalcola_magazzino` in una transazione propria; True se riuscito. Ogni errore diverso da
-    `CancelledError` finisce nei log col solo tipo e dà False; `CancelledError` sale sempre."""
+async def ricalcola_magazzino_dopo(
+    session_factory: FabbricaSessioni, user_id: uuid.UUID, oggi: date
+) -> bool:
+    """`ricalcola_magazzino` in una transazione propria, con `oggi` il giorno italiano di chi
+    chiama (`oggi_in_italia(orologio())`, per «probabilmente finito»); True se riuscito. Ogni
+    errore diverso da `CancelledError` finisce nei log col solo tipo e dà False;
+    `CancelledError` sale sempre."""
     try:
         async with session_factory() as session, session.begin():
-            await ricalcola_magazzino(session, user_id=user_id)
+            await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
     except asyncio.CancelledError:
         raise
     except Exception as errore:

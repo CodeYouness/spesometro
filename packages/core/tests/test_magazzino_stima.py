@@ -177,7 +177,10 @@ def test_tre_acquisti_danno_livello_1_col_tasso_della_formula() -> None:
     )
 
 
-def test_quattro_acquisti_restano_al_livello_1() -> None:
+def test_quattro_acquisti_in_almeno_7_giorni_passano_al_livello_2() -> None:
+    # Fino a ADR 0029 restavano al livello 1 (tasso 6/20). Lotti: 1/11, 6/11, 11/11, 21/11 (a 5
+    # e 10 giorni l'uno dall'altro). Consumi osservati 1/5, 2/5, 3/10; media esponenziale:
+    # 0,2 → 0,3 × 0,4 + 0,7 × 0,2 = 0,26 → 0,3 × 0,3 + 0,7 × 0,26 = 0,272.
     acquisti = (
         Acquisto(date(2026, 11, 1), Decimal(1)),
         Acquisto(date(2026, 11, 6), Decimal(2)),
@@ -188,8 +191,8 @@ def test_quattro_acquisti_restano_al_livello_1() -> None:
     stima = stima_del_gruppo(LATTE, acquisti)
 
     assert stima is not None
-    assert (stima.livello, stima.livello_confidenza) == (1, LivelloConfidenza.MEDIA)
-    assert stima.tasso_consumo == Decimal(6) / Decimal(20)
+    assert (stima.livello, stima.livello_confidenza) == (2, LivelloConfidenza.ALTA)
+    assert stima.tasso_consumo == Decimal("0.272")
 
 
 def test_un_non_deperibile_con_due_acquisti_ha_il_tasso() -> None:

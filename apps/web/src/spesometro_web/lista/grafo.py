@@ -32,14 +32,15 @@ from spesometro_core.lista import (
 )
 from spesometro_core.magazzino import arrotonda_quantita, da_comprare, stima_provvisoria
 from spesometro_db.coda import FabbricaSessioni
-from spesometro_db.lista import chiudi_proposta, leggi_dati_per_la_lista
+from spesometro_db.lista import chiudi_proposta, esclusa_dalla_lista, leggi_dati_per_la_lista
 from spesometro_db.magazzino import VoceMagazzino, voci_magazzino
 
 from spesometro_web.lista import serializza
 from spesometro_web.magazzino.testi import testo_promemoria
 
-# Ricalcolo del magazzino dell'utente (`ricalcolo.ricalcola_magazzino_dopo`): True se riuscito.
-type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID], Awaitable[bool]]
+# Ricalcolo del magazzino dell'utente (`ricalcolo.ricalcola_magazzino_dopo`) il giorno dato:
+# True se riuscito.
+type Ricalcolo = Callable[[FabbricaSessioni, uuid.UUID, date], Awaitable[bool]]
 
 
 class Modifiche(TypedDict):
@@ -63,8 +64,14 @@ class StatoLista(TypedDict):
 def _segni(voci: list[VoceMagazzino]) -> dict[str, dict[str, Any]]:
     return {
         str(v.group_id): {
-            "stima_provvisoria": stima_provvisoria(v.stima.livello, v.numero_acquisti),
+            "stima_provvisoria": stima_provvisoria(
+                v.stima.livello, v.numero_acquisti, v.numero_feedback
+            ),
             "non_rivisto": v.non_rivisto,
+            # Un «Ne ho ancora» ora sarebbe il secondo di seguito: la pagina chiede se non lo
+            # compri più (ADR 0029, punto 5). Assente nei checkpoint di prima: la pagina legge
+            # con `.get(..., False)`.
+            "prossimo_e_il_secondo": v.prossimo_e_il_secondo,
             # Cosa hai comprato l'ultima volta (user story 6 di magazzino-lista).
             "promemoria": testo_promemoria(v.ultimo_acquisto),
         }
@@ -116,9 +123,11 @@ def costruisci_grafo(
 
     async def stima_fabbisogno(stato: StatoLista) -> dict[str, Any]:
         user_id, oggi = uuid.UUID(stato["user_id"]), date.fromisoformat(stato["oggi"])
-        await ricalcolo(session_factory, user_id)
+        await ricalcolo(session_factory, user_id, oggi)
         fabbisogno = {}
         for v in await _voci(user_id):
+            if esclusa_dalla_lista(v, oggi=oggi):
+                continue  # «non lo compro più», o «Ne ho ancora» da meno di una settimana
             q = da_comprare(v.stima, v.tipo_durata, oggi=oggi)
             if q is not None:
                 fabbisogno[str(v.group_id)] = str(arrotonda_quantita(q, v.unita_base))

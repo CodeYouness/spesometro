@@ -52,9 +52,11 @@ async def fabbrica(migrated, database_url: str) -> AsyncIterator[Fabbrica]:
         await engine.dispose()
 
 
-async def _ricalcola(fabbrica: Fabbrica, user_id: uuid.UUID) -> None:
+async def _ricalcola(
+    fabbrica: Fabbrica, user_id: uuid.UUID, *, oggi: date = date(2026, 11, 25)
+) -> None:
     async with fabbrica() as session, session.begin():
-        await ricalcola_magazzino(session, user_id=user_id)
+        await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
 
 
 async def _voci(fabbrica: Fabbrica, user_id: uuid.UUID) -> dict[uuid.UUID, VoceMagazzino]:
@@ -258,7 +260,7 @@ async def test_l_altro_utente_non_vede_le_voci_ne_gli_ultimi_acquisti(fabbrica: 
     assert set(await _voci(fabbrica, altro)) == {suo_latte}
 
 
-async def test_la_lettura_fa_due_query_qualunque_sia_il_numero_dei_gruppi(
+async def test_la_lettura_fa_tre_query_qualunque_sia_il_numero_dei_gruppi(
     fabbrica: Fabbrica,
 ) -> None:
     io = await utente(fabbrica)
@@ -285,7 +287,8 @@ async def test_la_lettura_fa_due_query_qualunque_sia_il_numero_dei_gruppi(
         event.remove(motore, "before_cursor_execute", conta)
 
     assert len(voci) == 3
-    assert len(query) == 2
+    # Righe valide, `inventory_item` col gruppo, feedback (ADR 0029).
+    assert len(query) == 3
 
 
 async def test_col_tasso_salvato_a_4_decimali_scorta_e_lista_non_arrotondano_l_errore(

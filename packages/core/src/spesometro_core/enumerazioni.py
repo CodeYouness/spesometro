@@ -79,6 +79,13 @@ class LivelloConfidenza(StrEnum):
     ALTA = "alta"
 
 
+class TipoFeedback(StrEnum):
+    """Feedback dell'utente sul magazzino (ADR 0029): «Ne ho ancora» o «È finito»."""
+
+    NE_HO_ANCORA = "ne_ho_ancora"
+    FINITO = "finito"
+
+
 class StatoJob(StrEnum):
     PENDING = "pending"
     RUNNING = "running"

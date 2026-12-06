@@ -12,15 +12,22 @@ esecutore (per l'estrazione, ticket 09).
 Pulizie (ticket 15): accanto al polling, il worker esegue le `pulizie` ricevute una volta
 all'avvio e poi una ogni ora (`tocca_alla_pulizia`), con l'istante del suo orologio. Un errore
 nella passata non ferma il polling; la passata riprova all'ora dopo.
+
+Pianificazione giornaliera (ADR 0029 punto 6): a ogni giro, passate le `ORA_PIANIFICAZIONE`
+in Italia, il worker chiama una volta la `pianificazione` ricevuta col giorno italiano e ricorda
+il giorno in memoria, così non la richiama a ogni giro. All'avvio la richiama (dopo le 3): la
+pianificazione dev'essere idempotente per giorno, e così un'app spenta alle 3 recupera al primo
+giro. Un errore resta nei log (solo il tipo) e la pianificazione riprova al giro dopo.
 """
 
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
-from datetime import datetime
+from datetime import date, datetime, time
 from typing import NoReturn, Protocol
 
 from spesometro_core import StatoJob
+from spesometro_core.scontrino import FUSO_DEGLI_SCONTRINI
 from spesometro_db import JobInterrotto, JobPreso, interrompi_lease_scaduti, prendi_prossimo
 from spesometro_db.coda import FabbricaSessioni
 
@@ -30,6 +37,8 @@ from spesometro_web.salvataggio.pulizie import tocca_alla_pulizia
 log = logging.getLogger(__name__)
 
 INTERVALLO_POLLING_S = 2.0
+# Dall'ora italiana in poi il giorno si pianifica (il ricalcolo notturno alle 3).
+ORA_PIANIFICAZIONE = time(3, 0)
 
 type Esecutore = Callable[[JobPreso], Awaitable[None]]
 type Chiusura = Callable[[JobInterrotto], Awaitable[None]]
@@ -39,6 +48,22 @@ class Pulizie(Protocol):
     """Una passata di pulizia all'istante `adesso`."""
 
     def __call__(self, *, adesso: datetime) -> Awaitable[None]: ...
+
+
+class Pianificazione(Protocol):
+    """Il lavoro da pianificare una volta per `giorno` italiano; idempotente per giorno."""
+
+    def __call__(self, *, giorno: date) -> Awaitable[None]: ...
+
+
+def giorno_da_pianificare(*, ultimo: date | None, adesso: datetime) -> date | None:
+    """Il giorno italiano da pianificare, o `None`: prima delle `ORA_PIANIFICAZIONE` in Italia
+    nulla; dopo, il giorno, se non è già `ultimo` (l'ultimo pianificato da questo worker)."""
+    in_italia = adesso.astimezone(FUSO_DEGLI_SCONTRINI)
+    giorno = in_italia.date()
+    if in_italia.time() < ORA_PIANIFICAZIONE or giorno == ultimo:
+        return None
+    return giorno
 
 
 class Worker:
@@ -51,6 +76,7 @@ class Worker:
         intervallo_s: float = INTERVALLO_POLLING_S,
         pulizie: Pulizie | None = None,
         chiusure: Mapping[str, Chiusura] | None = None,
+        pianificazione: Pianificazione | None = None,
     ) -> None:
         """`esecutori`: tipo di `Job` → funzione che lo esegue; il worker prende solo quei tipi.
 
@@ -59,6 +85,9 @@ class Worker:
         `chiusure`: tipo di `Job` → reazione a un `Job` di quel tipo chiuso `failed` dal lease
         scaduto (tentativi esauriti), che il suo esecutore non vede: per esempio l'ultima pagina
         di un volantino, che deve accodare il matching di fine volantino.
+
+        `pianificazione`: il lavoro di ogni giorno italiano, dopo le `ORA_PIANIFICAZIONE` (il
+        ricalcolo notturno); `None`, nessuna pianificazione.
         """
         self._session_factory = session_factory
         self._esecutori = dict(esecutori)
@@ -67,6 +96,8 @@ class Worker:
         self._pulizie = pulizie
         self._ultima_pulizia: datetime | None = None
         self._chiusure = dict(chiusure or {})
+        self._pianificazione = pianificazione
+        self._ultimo_giorno_pianificato: date | None = None
 
     async def _pulisci_se_tocca(self) -> bool:
         """Esegue la passata di pulizia se tocca a lei; restituisce `True` se l'ha avviata.
@@ -85,6 +116,29 @@ class Worker:
             raise
         except Exception as errore:
             log.warning("Passata di pulizia non riuscita: %s", type(errore).__name__)
+        return True
+
+    async def _pianifica_se_tocca(self) -> bool:
+        """Chiama la pianificazione se tocca a lei; restituisce `True` se è riuscita.
+
+        Il giorno si ricorda solo se riesce: dopo un errore (solo il tipo nei log) si riprova al
+        giro dopo. `CancelledError` sale.
+        """
+        if self._pianificazione is None:
+            return False
+        giorno = giorno_da_pianificare(
+            ultimo=self._ultimo_giorno_pianificato, adesso=self._orologio()
+        )
+        if giorno is None:
+            return False
+        try:
+            await self._pianificazione(giorno=giorno)
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Pianificazione del %s non riuscita: %s", giorno, type(errore).__name__)
+            return False
+        self._ultimo_giorno_pianificato = giorno
         return True
 
     async def passo(self) -> bool:
@@ -129,6 +183,7 @@ class Worker:
         """Il ciclo: finisce solo con la cancellazione del task (`CancelledError`)."""
         while True:
             await self._pulisci_se_tocca()
+            await self._pianifica_se_tocca()
             try:
                 preso = await self.passo()
             except asyncio.CancelledError:

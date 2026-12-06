@@ -44,6 +44,7 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
         "receipt",
         "receipt_line",
         "shopping_list",
+        "inventory_feedback",
         "checkpoint_migrations",
         "checkpoints",
         "checkpoint_blobs",
@@ -686,3 +687,68 @@ def test_stato_della_lista_vincolato(migrated: Config, sql: Sql) -> None:
             uuid.uuid4(),
             uid,
         )
+
+
+_FEEDBACK = (
+    "INSERT INTO inventory_feedback (id, user_id, group_id, giorno, tipo)"
+    " VALUES ($1, $2, $3, '2026-12-06', $4)"
+)
+
+
+def test_downgrade_a_0006_toglie_feedback_e_date_e_upgrade_le_riporta(
+    migrated: Config, sql: Sql
+) -> None:
+    colonne = (
+        "SELECT table_name, column_name FROM information_schema.columns"
+        " WHERE table_schema = 'public' AND column_name IN"
+        " ('non_lo_compro_piu_dal', 'finito_il', 'in_casa_fino_al')"
+    )
+    tabella = "SELECT 1 FROM pg_tables WHERE tablename = 'inventory_feedback'"
+    command.downgrade(migrated, "0006")
+    assert sql(tabella) == []
+    assert sql(colonne) == []
+    command.upgrade(migrated, "head")
+    assert sql(tabella)
+    assert {(r["table_name"], r["column_name"]) for r in sql(colonne)} == {
+        ("product_group", "non_lo_compro_piu_dal"),
+        ("inventory_item", "finito_il"),
+        ("inventory_item", "in_casa_fino_al"),
+    }
+    command.check(migrated)
+
+
+def test_feedback_con_tipo_vincolato_e_istante_di_creazione(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    gid = _nuovo_gruppo(sql, uid)
+    sql(_FEEDBACK, uuid.uuid4(), uid, gid, "ne_ho_ancora")
+    sql(_FEEDBACK, uuid.uuid4(), uid, gid, "finito")  # più feedback nello stesso giorno ammessi
+    assert all(r["creato_il"] is not None for r in sql("SELECT creato_il FROM inventory_feedback"))
+    with pytest.raises(asyncpg.CheckViolationError):
+        sql(_FEEDBACK, uuid.uuid4(), uid, gid, "boh")
+
+
+def test_feedback_non_puo_puntare_al_gruppo_di_un_altro_utente(migrated: Config, sql: Sql) -> None:
+    a, b = _nuovo_utente(sql), _nuovo_utente(sql)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        sql(_FEEDBACK, uuid.uuid4(), a, _nuovo_gruppo(sql, b), "finito")
+
+
+def test_feedback_cade_col_gruppo_e_con_l_utente(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    gid, altro = _nuovo_gruppo(sql, uid), _nuovo_gruppo(sql, uid)
+    sql(_FEEDBACK, uuid.uuid4(), uid, gid, "finito")
+    sql(_FEEDBACK, uuid.uuid4(), uid, altro, "finito")
+    sql("DELETE FROM product_group WHERE id = $1", gid)
+    assert [r["group_id"] for r in sql("SELECT group_id FROM inventory_feedback")] == [altro]
+    sql("DELETE FROM app_user WHERE id = $1", uid)
+    assert sql("SELECT 1 FROM inventory_feedback") == []
+
+
+def test_date_di_non_lo_compro_piu_e_del_lotto_nulle_di_default(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    gid = _nuovo_gruppo(sql, uid)
+    sql(_INVENTARIO, uuid.uuid4(), uid, gid, 0, "bassa")
+    riga = sql("SELECT finito_il, in_casa_fino_al FROM inventory_item")[0]
+    assert (riga["finito_il"], riga["in_casa_fino_al"]) == (None, None)
+    gruppo = sql("SELECT non_lo_compro_piu_dal FROM product_group WHERE id = $1", gid)[0]
+    assert gruppo["non_lo_compro_piu_dal"] is None

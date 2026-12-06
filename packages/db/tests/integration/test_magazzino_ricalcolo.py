@@ -106,9 +106,13 @@ async def test_non_contano_righe_da_abbinare_non_prodotto_senza_gruppo_o_di_altr
     assert await _acquisti(fabbrica, io) == {latte: (Acquisto(date(2026, 11, 2), Decimal("2")),)}
 
 
-async def _ricalcola(fabbrica: Fabbrica, user_id: uuid.UUID) -> None:
+# Il giorno dei ricalcoli di questi test: prima di ogni fine stimata, nessun gruppo finito.
+OGGI = date(2026, 11, 2)
+
+
+async def _ricalcola(fabbrica: Fabbrica, user_id: uuid.UUID, *, oggi: date = OGGI) -> None:
     async with fabbrica() as session, session.begin():
-        await ricalcola_magazzino(session, user_id=user_id)
+        await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
 
 
 async def _inventario(fabbrica: Fabbrica, user_id: uuid.UUID) -> dict[uuid.UUID, Any]:
@@ -360,22 +364,22 @@ async def test_il_ricalcolo_aspetta_quello_dello_stesso_utente_ancora_aperto(
         await _ricalcola(fabbrica, user_id)
 
     async with fabbrica() as primo, primo.begin():
-        await ricalcola_magazzino(primo, user_id=io)
+        await ricalcola_magazzino(primo, user_id=io, oggi=OGGI)
         async with fabbrica() as secondo:
             with pytest.raises(DBAPIError) as errore:
                 async with secondo.begin():
                     await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
-                    await ricalcola_magazzino(secondo, user_id=io)
+                    await ricalcola_magazzino(secondo, user_id=io, oggi=OGGI)
             assert errore.value.orig is not None
             assert getattr(errore.value.orig, "sqlstate", None) == "55P03"  # lock_not_available
         async with fabbrica() as dell_altro, dell_altro.begin():
             await dell_altro.execute(text("SET LOCAL lock_timeout = '200ms'"))
-            await ricalcola_magazzino(dell_altro, user_id=altro)
+            await ricalcola_magazzino(dell_altro, user_id=altro, oggi=OGGI)
 
     # Chiusa la prima transazione, il secondo ricalcolo procede.
     async with fabbrica() as secondo, secondo.begin():
         await secondo.execute(text("SET LOCAL lock_timeout = '200ms'"))
-        await ricalcola_magazzino(secondo, user_id=io)
+        await ricalcola_magazzino(secondo, user_id=io, oggi=OGGI)
 
 
 async def test_acquisti_a_meno_di_7_giorni_scrivono_il_livello_0_con_la_somma(

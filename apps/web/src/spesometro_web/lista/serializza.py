@@ -97,6 +97,7 @@ def gruppo_a_json(g: GruppoPerLista) -> Json:
         "livello_confidenza": g.livello_confidenza.value,
         "residuo": _d(g.residuo),
         "durata_tipica_giorni": g.durata_tipica_giorni,
+        "giorni_alla_scadenza": g.giorni_alla_scadenza,
     }
 
 
@@ -120,6 +121,8 @@ def gruppo_da_json(j: Json) -> GruppoPerLista:
         livello_confidenza=LivelloConfidenza(j["livello_confidenza"]),
         residuo=_D(j["residuo"]),
         durata_tipica_giorni=j["durata_tipica_giorni"],
+        # Assente nei checkpoint di prima del magazzino completo.
+        giorni_alla_scadenza=j.get("giorni_alla_scadenza"),
     )
 
 
@@ -157,7 +160,8 @@ def giorni_da_json(j: list[list[str]]) -> list[tuple[date, Catena]]:
 
 def riga_a_json(r: Riga, segni: Json | None = None) -> Json:
     """Una riga della proposta per la pagina e per `shopping_list.righe`; `segni` aggiunge i
-    badge del magazzino («stima provvisoria», «non rivisto»)."""
+    badge del magazzino («stima provvisoria», «non rivisto») e `prossimo_e_il_secondo` per «Ne ho
+    ancora»."""
     prezzo = r.prezzo
     # Una riga di sola scorta extra (anche nella catena dell'offerta, accanto alla riga del
     # gruppo in un'altra catena) ha una chiave propria: nella pagina non si confonde.

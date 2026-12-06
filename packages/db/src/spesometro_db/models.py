@@ -15,6 +15,7 @@ from spesometro_core import (
     StatoProvenienza,
     TipoDurata,
     TipoEsclusione,
+    TipoFeedback,
     TipoVolantino,
     UnitaBase,
     UnitaDiVendita,
@@ -147,6 +148,8 @@ class ProductGroup(Base):
     formato_riferimento: Mapped[Decimal | None] = mapped_column(Numeric)
     tipo_durata: Mapped[str] = mapped_column(Text, nullable=False)
     durata_tipica_giorni: Mapped[int | None] = mapped_column()
+    # «Non lo compro più» (ADR 0029): fuori dalla lista finché un acquisto non è più recente.
+    non_lo_compro_piu_dal: Mapped[date | None] = mapped_column(Date)
 
 
 class Product(Provenienza, Base):
@@ -384,6 +387,33 @@ class InventoryItem(Base):
     )
     livello: Mapped[int] = mapped_column(SmallInteger, nullable=False)
     livello_confidenza: Mapped[str] = mapped_column(Text, nullable=False)
+    # «È finito» sul lotto corrente (ADR 0029): probabilmente finito da questo giorno.
+    finito_il: Mapped[date | None] = mapped_column(Date)
+    # «Ne ho ancora» sul lotto corrente + 7 (ADR 0029): in casa e fuori lista fino a questo giorno
+    # escluso.
+    in_casa_fino_al: Mapped[date | None] = mapped_column(Date)
+
+
+class InventoryFeedback(Base):
+    """«Ne ho ancora» o «È finito» su un gruppo (ADR 0029): consumo osservato che sopravvive al
+    ricalcolo del magazzino."""
+
+    __tablename__ = "inventory_feedback"
+    __table_args__ = (
+        fk_stesso_utente("group_id", "product_group"),
+        check_in("tipo", TipoFeedback),
+        Index("ix_inventory_feedback_user_id_group_id_giorno", "user_id", "group_id", "giorno"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    group_id: Mapped[uuid.UUID] = _uuid_ref()
+    # Giorno italiano del feedback.
+    giorno: Mapped[date] = mapped_column(Date, nullable=False)
+    tipo: Mapped[str] = mapped_column(Text, nullable=False)
+    creato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
 
 
 class Job(Base):

@@ -39,6 +39,7 @@ import mistralai.client.errors as mistral_errors
 import sqlalchemy.exc as sqlalchemy_exc
 from spesometro_core.decisione_matching import Passo
 from spesometro_core.provider.base import Provider
+from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.matching import EsitoMatching, abbina_scontrino
@@ -169,7 +170,9 @@ async def esegui_matching(
         log.warning(ESECUZIONE_TARDIVA, job.id)
     # `ricalcola` gestisce da sé gli errori (False, nel log il tipo): qui nessuna seconda
     # protezione; `CancelledError` sale.
-    if ha_scritto(esito) and not await ricalcola(session_factory, job.user_id):
+    if ha_scritto(esito) and not await ricalcola(
+        session_factory, job.user_id, oggi_in_italia(orologio())
+    ):
         log.warning("Job %s: magazzino non ricalcolato", job.id)
 
 
