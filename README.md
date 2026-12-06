@@ -20,6 +20,9 @@ Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il prog
 | Golden set, scorer e report dell'eval | fatto |
 | Backup settimanale cifrato su Cloudflare R2 | fatto |
 | Salvataggio dello scontrino, matching, magazzino, lista | in corso |
+| Account demo con storico sintetico (`python -m spesometro_db.demo`) | fatto |
+
+L'account demo usa uno storico **sintetico**, generato da script (4 mesi di scontrini e tre volantini della settimana, nessun dato reale) e dichiarato da una fascia su ogni pagina. Le credenziali sono nel documento di consegna, non qui.
 
 L'avanzamento ticket per ticket è in [BACKLOG.md](BACKLOG.md).
 

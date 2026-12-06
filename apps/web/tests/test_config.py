@@ -119,3 +119,19 @@ def test_caricamento_volantini_accetta_acceso_e_spento(valore: str, acceso: bool
 def test_un_altro_valore_di_caricamento_volantini_ferma_l_avvio_nominandola(valore: str) -> None:
     with pytest.raises(RuntimeError, match="CARICAMENTO_VOLANTINI"):
         Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_VOLANTINI": valore})
+
+
+def test_demo_user_id_assente_o_vuota_vale_nessun_account_demo() -> None:
+    assert Impostazioni.da_ambiente(COMPLETE).demo_user_id is None
+    assert Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": ""}).demo_user_id is None
+
+
+def test_demo_user_id_valida_e_letta_come_uuid() -> None:
+    valore = "11111111-2222-3333-4444-555555555555"
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": valore})
+    assert str(impostazioni.demo_user_id) == valore
+
+
+def test_demo_user_id_non_valida_ferma_l_avvio_nominandola() -> None:
+    with pytest.raises(RuntimeError, match="DEMO_USER_ID"):
+        Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": "demo"})

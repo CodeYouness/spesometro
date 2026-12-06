@@ -14,6 +14,7 @@ from nicegui import events, ui
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
+from spesometro_web.demo import fascia_demo
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import (
@@ -56,6 +57,7 @@ def registra(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo()
 
         def mostra(messaggio: str) -> None:
             uploader.reset()

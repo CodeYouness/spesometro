@@ -24,6 +24,7 @@ from spesometro_core.scontrino import oggi_in_italia
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
+from spesometro_web.demo import fascia_demo
 from spesometro_web.lista import testi
 from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista
 from spesometro_web.orologio import Orologio
@@ -45,6 +46,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo()
 
         # Le notifiche partono da qui: il bottone premuto può essere già sparito con un refresh.
         avvisi = ui.label("Lista").classes("text-2xl")
