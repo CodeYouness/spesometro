@@ -104,6 +104,8 @@ mount_ui(
     matching_home=matching_home,
     volantini_home=volantini_home,
     servizio_lista=servizio_lista,
+    # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
+    demo_user_id=getattr(app.state, "demo_user_id_di_test", None),
 )
 
 

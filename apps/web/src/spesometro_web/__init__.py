@@ -1,11 +1,14 @@
 """UI NiceGUI di Spesometro."""
 
+import uuid
+
 from fastapi import FastAPI
 from nicegui import app as nicegui_app
 from nicegui import ui
 from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web import lista, magazzino, preferenze, revisione, salvataggio, volantini
+from spesometro_web.demo import imposta_account_demo
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
     LetturaMatchingHome,
@@ -39,6 +42,7 @@ def mount_ui(
     matching_home: LetturaMatchingHome | None = None,
     volantini_home: LetturaVolantiniHome | None = None,
     servizio_lista: ServizioLista | None = None,
+    demo_user_id: uuid.UUID | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -49,9 +53,12 @@ def mount_ui(
     `bozze_aperte` è la lettura dell'elenco nella home: di default quella vera dal database con
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
     i contatori del matching nella home, e per `volantini_home`, i volantini aperti e «le offerte
-    che ti riguardano». `servizio_lista` è il grafo della lista: il checkpointer glielo imposta il
-    `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice «non disponibile».
+    che ti riguardano». `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
+    la fascia «storico sintetico». `servizio_lista` è il grafo della lista: il checkpointer
+    glielo imposta il `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice
+    «non disponibile».
     """
+    imposta_account_demo(demo_user_id)
     registra_pagine(
         accedi=accedi,
         orologio=orologio,

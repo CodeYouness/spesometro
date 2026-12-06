@@ -40,7 +40,8 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); da provare con un volantino valido: `/offerte` e «non è questo» | S2-11, S2-12 |
 | S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | fatto (5/12): ticket 01–05 e revisione del diff, PR #14 unita; ticket 06 verificato sul deploy col volantino Lidl 3–9/12 (6 offerte abbinate, tutte «storico insufficiente»: ogni gruppo ha un solo acquisto) | S3-1 |
-| S3-3 | Lista ottimizzata: prezzo in catena, soglia di viaggio, scorta extra, grafo LangGraph con approvazione, `/preferenze` | 18 h | spec e ticket 01–08 (5/12), ADR 0026; 01–07 fatti (PR 19), 08 dopo il merge | S3-2 |
+| S3-3 | Lista ottimizzata: prezzo in catena, soglia di viaggio, scorta extra, grafo LangGraph con approvazione, `/preferenze` | 18 h | fatto (5/12): ticket 01–07 (PR #19 unita), 08 verificato sul deploy (0006 applicata, proposta e approvazione in produzione) | S3-2 |
+| S3-4 | Account demo: scenario sintetico di 4 mesi, comando `spesometro_db.demo` con guardia `DEMO_USER_ID`, fascia «storico sintetico» | 4 h | spec e ticket 01–05 (6/12, `.scratch/account-demo/`), ADR 0028; 01–04 fatti, 05 (utente demo, variabile e seed in produzione) dopo il merge | S3-3 |
 
 ## Facoltativi
 
@@ -68,4 +69,4 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **`HEAD /health` risponde 404** (verifica di S2-11 sul deploy, 3/12). È servito solo `GET`: un monitor che usa `HEAD` vede l'app giù.
 - **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
 - **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
-
+- **Scorta extra in un'altra catena** (verifica della demo sul deploy, 6/12). Se l'offerta forte è in una catena diversa da quella della riga del gruppo, `aggiungi_scorta_extra` apre una seconda riga dello stesso gruppo (acqua da Lidl e da Eurospin). Nella demo evitato dallo scenario; con dati reali può capitare. Cura possibile: spostare tutta la riga nella catena dell'offerta se conviene, oppure scorta extra solo nella catena della riga.
