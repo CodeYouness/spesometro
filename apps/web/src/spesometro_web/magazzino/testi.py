@@ -5,25 +5,40 @@ Le regole sono quelle di `spesometro_core.magazzino` (stato, residuo, quantità 
 arrotondamenti); qui solo come si mostrano. I numeri sono all'italiana, con la virgola.
 """
 
+import re
 import uuid
 from collections.abc import Iterable
 from datetime import date
 from decimal import Decimal
 
-from spesometro_core import UnitaBase, UnitaDiVendita
+from spesometro_core import LivelloConfidenza, UnitaBase, UnitaDiVendita
 from spesometro_core.magazzino import (
     Scorta,
     StatoScorta,
     arrotonda_quantita,
     scorta,
 )
-from spesometro_db.magazzino import UltimoAcquisto, VoceMagazzino
+from spesometro_db.magazzino import EsitoScadenza, UltimoAcquisto, VoceMagazzino
 
 from spesometro_web.salvataggio.vista_bozza import numero
 
 TESTO_STIMA_PROVVISORIA = "stima provvisoria"
 TESTO_MAGAZZINO_VUOTO = "Nessun prodotto in magazzino: carica uno scontrino"
 TESTO_MAGAZZINO_NON_DISPONIBILE = "Il magazzino non si può leggere ora: riprova tra poco."
+TESTO_NON_LO_COMPRI_PIU = "non lo compri più"
+TESTO_E_FINITO = "È finito"
+TESTO_SCADE_IL = "Scade il"
+TESTO_SALVA = "Salva"
+TESTO_SCADENZA_SALVATA = "Scadenza salvata."
+TESTO_SCADENZA_TOLTA = "Scadenza tolta."
+TESTO_DATA_NON_VALIDA = "Data non valida: scrivila come AAAA-MM-GG o sceglila dal calendario."
+TESTO_NON_SALVATO = "Non sono riuscito a salvarlo: riprova tra poco."
+TESTO_RICALCOLA_ORA = "Ricalcola ora"
+TESTO_RICALCOLO_IN_CORSO = "Ricalcolo in corso…"
+TESTO_RICALCOLO_LENTO = "Il ricalcolo sta impiegando più del solito: ricarica tra poco."
+TESTO_RICALCOLO_NON_ACCODATO = "Non sono riuscito a far partire il ricalcolo: riprova tra poco."
+TESTO_RICALCOLO_FATTO = "Magazzino ricalcolato."
+TESTO_RICALCOLO_FALLITO = "Il ricalcolo non è riuscito: riprova tra poco."
 
 
 def _numero(valore: Decimal) -> str:
@@ -39,11 +54,49 @@ def _unita(quantita: Decimal, unita_base: UnitaBase) -> str:
     return unita_base.value
 
 
-def testo_quantita(quantita: Decimal, unita_base: UnitaBase) -> str:
+def testo_quantita(quantita: Decimal, unita_base: UnitaBase, *, approssimata: bool = True) -> str:
     """La quantità stimata, arrotondata con `arrotonda_quantita` e con «≈»: «≈ 2 L», «≈ 1,5 kg»,
-    «≈ 3 pezzi». Una quantità positiva non si mostra mai come «≈ 0»."""
+    «≈ 3 pezzi». Una quantità positiva non si mostra mai come «≈ 0». Senza «≈» se non
+    `approssimata` (in `/magazzino` al livello 2, `approssimata_al_livello`): «2 L»."""
     arrotondata = arrotonda_quantita(quantita, unita_base)
-    return f"≈ {_numero(arrotondata)} {_unita(arrotondata, unita_base)}"
+    testo = f"{_numero(arrotondata)} {_unita(arrotondata, unita_base)}"
+    return f"≈ {testo}" if approssimata else testo
+
+
+def approssimata_al_livello(livello: int) -> bool:
+    """La quantità in casa si mostra con «≈» sotto il livello 2 (ADR 0029)."""
+    return livello < 2
+
+
+def testo_livello(livello: int, confidenza: LivelloConfidenza) -> str:
+    """Livello e confidenza della stima: «livello 2 · alta»."""
+    return f"livello {livello} · {confidenza.value}"
+
+
+_DATA_ISO = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def data_della_scadenza(testo: str) -> date | None:
+    """La data scritta nel campo «Scade il» (`ui.date_input`, formato AAAA-MM-GG); `None` se il
+    campo è vuoto (NiceGUI 4.0: un input svuotato vale `''`), cioè scadenza da togliere.
+    `ValueError` se il testo non è una data valida in quel formato."""
+    pulito = testo.strip()
+    if not pulito:
+        return None
+    if not _DATA_ISO.fullmatch(pulito):
+        raise ValueError("formato della data non valido")
+    return date.fromisoformat(pulito)
+
+
+def testo_esito_scadenza(esito: EsitoScadenza, ultimo_acquisto: date) -> str:
+    """Il messaggio di un esito di `imposta_scadenza` diverso da `SALVATA`."""
+    if esito is EsitoScadenza.PRIMA_DELL_ACQUISTO:
+        return (
+            f"La scadenza non può essere prima dell'ultimo acquisto ({ultimo_acquisto:%d/%m/%Y})."
+        )
+    if esito is EsitoScadenza.NON_A_SCADENZA:
+        return "La scadenza si inserisce solo per i prodotti a scadenza."
+    return "Questo prodotto non è più in magazzino: ricarica la pagina."
 
 
 _TESTI_STATO = {
