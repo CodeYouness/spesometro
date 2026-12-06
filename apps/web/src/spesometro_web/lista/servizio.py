@@ -20,8 +20,10 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
+from spesometro_core import TipoFeedback
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.lista import ListaApprovata, nuova_proposta, proposta_aperta, ultima_approvata
+from spesometro_db.magazzino import non_lo_compro_piu, segna_feedback
 
 from spesometro_web.lista.grafo import Ricalcolo, costruisci_grafo
 
@@ -112,6 +114,24 @@ class ServizioLista:
             raise
         except Exception as errore:
             log.warning("Checkpoint della lista non cancellati: %s", type(errore).__name__)
+
+    async def ne_ho_ancora(self, user_id: uuid.UUID, group_id: uuid.UUID, oggi: date) -> bool:
+        """«Ne ho ancora» sul gruppo (ADR 0029, punto 1), in una transazione propria; False se il
+        gruppo non è dell'utente. La stima cambia al ricalcolo del grafo dopo «Togli»."""
+        async with self._session_factory() as session, session.begin():
+            return await segna_feedback(
+                session,
+                user_id=user_id,
+                group_id=group_id,
+                tipo=TipoFeedback.NE_HO_ANCORA,
+                oggi=oggi,
+            )
+
+    async def non_lo_compro_piu(self, user_id: uuid.UUID, group_id: uuid.UUID, oggi: date) -> bool:
+        """«Non lo compro più» (ADR 0029, punto 5), senza feedback, in una transazione propria;
+        False se il gruppo non è dell'utente."""
+        async with self._session_factory() as session, session.begin():
+            return await non_lo_compro_piu(session, user_id=user_id, group_id=group_id, oggi=oggi)
 
     async def approvata(self, user_id: uuid.UUID) -> ListaApprovata | None:
         return await ultima_approvata(self._session_factory, user_id=user_id)

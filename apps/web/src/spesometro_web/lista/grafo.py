@@ -68,6 +68,10 @@ def _segni(voci: list[VoceMagazzino]) -> dict[str, dict[str, Any]]:
                 v.stima.livello, v.numero_acquisti, v.numero_feedback
             ),
             "non_rivisto": v.non_rivisto,
+            # Un «Ne ho ancora» ora sarebbe il secondo di seguito: la pagina chiede se non lo
+            # compri più (ADR 0029, punto 5). Assente nei checkpoint di prima: la pagina legge
+            # con `.get(..., False)`.
+            "prossimo_e_il_secondo": v.prossimo_e_il_secondo,
             # Cosa hai comprato l'ultima volta (user story 6 di magazzino-lista).
             "promemoria": testo_promemoria(v.ultimo_acquisto),
         }
