@@ -20,7 +20,8 @@ ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente
 
 Azioni: `conferma_*` (ticket 13; `conferma_formato` per i prodotti da completare);
 `cambia_prodotto` con la ricerca `cerca_prodotti` (14); `cambia_gruppo` e
-`sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo` (15);
+`sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo` (15), che portano
+con sé le offerte del prodotto (`_offerte_seguono_il_prodotto`, ADR 0029 punto 7);
 `correggi_prodotto`, con `leggi_correzione` e `valori_correzione` (16), che vale anche per i
 prodotti `rivisto` da completare; `rifiuta_abbinamento` (17). Fuori dalla coda,
 `righe_messe_da_parte` elenca le righe che la regola ha messo da parte come «non prodotto» e
@@ -63,7 +64,14 @@ from spesometro_db.catalogo import (
     prodotto_in_uso,
     valori_gruppo,
 )
-from spesometro_db.models import Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import (
+    Offer,
+    Product,
+    ProductAlias,
+    ProductGroup,
+    Receipt,
+    ReceiptLine,
+)
 from spesometro_db.volantini import accoda_riprova_offerte
 
 
@@ -489,6 +497,32 @@ def valori_cambio_gruppo(group_id: uuid.UUID) -> dict[str, Any]:
     return {"stato": StatoProvenienza.RIVISTO.value, "group_id": group_id}
 
 
+async def _offerte_seguono_il_prodotto(
+    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, group_id: uuid.UUID
+) -> None:
+    """Le offerte dell'utente abbinate al prodotto (`product_id`, cioè per alias esatto) passano
+    al suo gruppo nuovo `group_id`, nella transazione di chi lo sposta (ADR 0029 punto 7). Tutte,
+    anche scadute, così lo storico di `price_observation` resta coerente. Nessun modello.
+
+    Quelle che il gruppo nuovo l'hanno rifiutato («non è questo», `gruppo_rifiutato_id`)
+    restano senza gruppo, e senza confidenza come ogni offerta non mappata: la riprova delle
+    offerte le rivaluta verso gli altri gruppi. Il `product_id` resta (l'alias esatto vale
+    ancora: se il prodotto cambia di nuovo gruppo, l'offerta lo segue); `stato` e `confidenza`
+    delle offerte spostate restano quelli del matching: l'abbinamento al prodotto non cambia,
+    cambia solo il gruppo che ne deriva."""
+    dell_utente = (Offer.user_id == user_id) & (Offer.product_id == product_id)
+    await session.execute(
+        update(Offer)
+        .where(dell_utente, Offer.gruppo_rifiutato_id.is_distinct_from(group_id))
+        .values(group_id=group_id)
+    )
+    await session.execute(
+        update(Offer)
+        .where(dell_utente, Offer.gruppo_rifiutato_id == group_id)
+        .values(group_id=None, confidenza=None)
+    )
+
+
 async def _unita_base_in_revisione(
     session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
 ) -> tuple[UnitaBase | None, Decimal | None] | None:
@@ -530,6 +564,9 @@ async def cambia_gruppo(
         .where(Product.id == product_id, Product.user_id == user_id)
         .values(**valori_cambio_gruppo(group_id))
     )
+    await _offerte_seguono_il_prodotto(
+        session, user_id=user_id, product_id=product_id, group_id=group_id
+    )
     await accoda_riprova_offerte(session, user_id=user_id)
     return True
 
@@ -555,6 +592,9 @@ async def sposta_in_gruppo_nuovo(
         update(Product)
         .where(Product.id == product_id, Product.user_id == user_id)
         .values(**valori_cambio_gruppo(group_id))
+    )
+    await _offerte_seguono_il_prodotto(
+        session, user_id=user_id, product_id=product_id, group_id=group_id
     )
     await accoda_riprova_offerte(session, user_id=user_id)
     return group_id
