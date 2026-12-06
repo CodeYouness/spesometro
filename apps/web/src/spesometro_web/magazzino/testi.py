@@ -39,6 +39,7 @@ TESTO_RICALCOLO_LENTO = "Il ricalcolo sta impiegando più del solito: ricarica t
 TESTO_RICALCOLO_NON_ACCODATO = "Non sono riuscito a far partire il ricalcolo: riprova tra poco."
 TESTO_RICALCOLO_FATTO = "Magazzino ricalcolato."
 TESTO_RICALCOLO_FALLITO = "Il ricalcolo non è riuscito: riprova tra poco."
+TESTO_RICALCOLO_SPARITO = "Non trovo più il ricalcolo: ricarica la pagina e riprova."
 
 
 def _numero(valore: Decimal) -> str:

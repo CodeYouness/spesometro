@@ -106,8 +106,9 @@ def test_consumi_osservati_da_lotti_e_feedback_in_ordine_di_data() -> None:
     feedback = [
         # «È finito» il 15/11: lotto del 10/11, 2 L in 5 giorni → 2/5.
         Feedback(nov(15), FINITO_FB),
-        # «Ne ho ancora» il 10/11, giorno d'inizio del lotto: g = max(1, 0) = 1 → 2/(1 + 7) = 1/4,
-        # dopo il consumo tra lotti dello stesso giorno.
+        # «Ne ho ancora» il 10/11, giorno d'inizio di un lotto: riguarda la scorta comprata
+        # prima, il lotto del 1/11 (3 L, g = 9) → 3/(9 + 7) = 3/16, dopo il consumo tra lotti
+        # dello stesso giorno.
         Feedback(nov(10), ANCORA),
         # Prima di ogni acquisto: non conta.
         Feedback(date(2026, 10, 31), FINITO_FB),
@@ -115,22 +116,37 @@ def test_consumi_osservati_da_lotti_e_feedback_in_ordine_di_data() -> None:
 
     assert consumi_osservati(acquisti, feedback) == (
         ConsumoOsservato(nov(10), Decimal(3) / Decimal(9)),  # 3 L dal 1/11 al 10/11
-        ConsumoOsservato(nov(10), Decimal("0.25")),
+        ConsumoOsservato(nov(10), Decimal("0.1875")),
         ConsumoOsservato(nov(15), Decimal("0.4")),
         ConsumoOsservato(nov(20), Decimal("0.2")),  # 2 L dal 10/11 al 20/11
     )
 
 
-def test_il_feedback_conta_solo_gli_acquisti_del_lotto_fino_al_suo_giorno() -> None:
-    # Lotto 1/11 + 3/11; «È finito» il 2/11: in casa c'era solo il litro del 1/11, g = 1.
+def test_il_feedback_conta_solo_gli_acquisti_del_lotto_prima_del_suo_giorno() -> None:
+    # Lotto 1/11 + 3/11; «È finito» il 2/11: in casa c'era solo il litro del 1/11, g = 1. Il 3/11
+    # (giorno del secondo acquisto del lotto) vale lo stesso: la spesa del 3/11 viene dopo.
     acquisti = [acquisto(nov(1), "1"), acquisto(nov(3), "1")]
 
     assert consumi_osservati(acquisti, [Feedback(nov(2), FINITO_FB)]) == (
         ConsumoOsservato(nov(2), Decimal(1)),
     )
+    assert consumi_osservati(acquisti, [Feedback(nov(3), FINITO_FB)]) == (
+        ConsumoOsservato(nov(3), Decimal("0.5")),
+    )
 
 
-def test_feedback_contabili_solo_con_un_acquisto_prima_o_lo_stesso_giorno() -> None:
+def test_un_feedback_il_giorno_di_un_lotto_nuovo_riguarda_il_lotto_prima() -> None:
+    # Lotti 1/11 (2 L) e 8/11 (1 L). «È finito» l'8/11 (la mattina, poi la spesa): 2 L in 7
+    # giorni, come il consumo tra i due lotti, non 1 L in 1 giorno.
+    acquisti = [acquisto(nov(1), "2"), acquisto(nov(8), "1")]
+
+    assert consumi_osservati(acquisti, [Feedback(nov(8), FINITO_FB)]) == (
+        ConsumoOsservato(nov(8), Decimal(2) / Decimal(7)),
+        ConsumoOsservato(nov(8), Decimal(2) / Decimal(7)),
+    )
+
+
+def test_feedback_contabili_solo_con_un_acquisto_in_un_giorno_prima() -> None:
     acquisti = [acquisto(nov(10), "1")]
     prima, stesso, dopo = (
         Feedback(nov(9), FINITO_FB),
@@ -138,7 +154,8 @@ def test_feedback_contabili_solo_con_un_acquisto_prima_o_lo_stesso_giorno() -> N
         Feedback(nov(12), FINITO_FB),
     )
 
-    assert feedback_contabili(acquisti, [prima, stesso, dopo]) == (stesso, dopo)
+    # Lo stesso giorno del primo acquisto non conta: riguarda una scorta mai comprata.
+    assert feedback_contabili(acquisti, [prima, stesso, dopo]) == (dopo,)
     assert feedback_contabili([], [stesso]) == ()
 
 
@@ -272,7 +289,13 @@ def test_un_feedback_senza_acquisti_prima_non_conta_nemmeno_per_il_livello() -> 
             id="vince il più recente: ne ho ancora",
         ),
         pytest.param(
-            [Feedback(dic(1), ANCORA)], None, dic(8), id="lo stesso giorno dell'acquisto conta"
+            [Feedback(dic(1), ANCORA)], None, None, id="lo stesso giorno dell'acquisto: niente"
+        ),
+        pytest.param(
+            [Feedback(dic(1), FINITO_FB)],
+            None,
+            None,
+            id="è finito la mattina e spesa la sera: il lotto nuovo non è finito",
         ),
         pytest.param(
             [Feedback(nov(25), FINITO_FB)], None, None, id="prima dell'ultimo acquisto: niente"
@@ -286,6 +309,22 @@ def test_effetto_del_feedback_sul_lotto_corrente(
 
     assert stima is not None
     assert (stima.finito_il, stima.in_casa_fino_al) == (finito_il, in_casa_fino_al)
+
+
+def test_e_finito_e_acquisto_lo_stesso_giorno_non_lasciano_finito_il_lotto_nuovo() -> None:
+    # 1 L il 20/11 e il 1/12; il 1/12 «È finito» la mattina e la spesa la sera. Il feedback
+    # riguarda il litro del 20/11 (1/11 L al giorno, come il tasso dagli acquisti) e il litro
+    # nuovo resta in casa: nessun `finito_il`, non in lista.
+    stima = stima_del_gruppo(
+        LATTE, [acquisto(nov(20), "1"), acquisto(dic(1), "1")], [Feedback(dic(1), FINITO_FB)]
+    )
+
+    assert stima is not None
+    assert (stima.livello, stima.finito_il, stima.in_casa_fino_al) == (1, None, None)
+    assert stima.tasso_consumo is not None
+    assert abs(stima.tasso_consumo - Decimal(1) / Decimal(11)) < Decimal("1E-20")
+    assert scorta(stima, STIMATA, oggi=dic(1)).stato is IN_CASA
+    assert da_comprare(stima, STIMATA, oggi=dic(1)) is None
 
 
 def stima_1(
@@ -333,7 +372,7 @@ def test_e_finito_su_un_non_deperibile_al_livello_0_da_una_fine() -> None:
 
 
 def test_ne_ho_ancora_tiene_in_casa_e_fuori_lista_fino_al_giorno_escluso() -> None:
-    # 1 L a 0,3 L al giorno: finito dal 5/12 per il tasso. «Ne ho ancora» il 1/12 → fino all'8/12.
+    # 1 L a 0,3 L al giorno: finito dal 5/12 per il tasso. «Ne ho ancora» → in casa fino all'8/12.
     stima = stima_1("1", "0.3", in_casa_fino_al=dic(8))
 
     # In casa anche se il tasso lo darebbe finito: il residuo non si sa.
@@ -355,7 +394,7 @@ def test_ne_ho_ancora_non_accorcia_una_scorta_che_dura_di_piu() -> None:
 
 def test_ne_ho_ancora_toglie_dalla_lista_anche_un_gruppo_che_ci_sarebbe() -> None:
     # 1 L a 0,1 L al giorno: il 5/12 resta 0,6 L ≤ 0,7 L di una settimana → in lista; dopo
-    # «Ne ho ancora» il 1/12 no, fino all'8/12 escluso.
+    # «Ne ho ancora» no, fino all'8/12 escluso.
     assert da_comprare(stima_1("1", "0.1"), STIMATA, oggi=dic(5)) is not None
     assert da_comprare(stima_1("1", "0.1", in_casa_fino_al=dic(8)), STIMATA, oggi=dic(5)) is None
 
@@ -421,7 +460,7 @@ def test_una_scadenza_lontana_non_allunga_la_stima() -> None:
     [
         pytest.param([], dic(1), False, id="nessun feedback"),
         pytest.param([Feedback(dic(3), ANCORA)], dic(1), True, id="ne ho ancora dopo l'acquisto"),
-        pytest.param([Feedback(dic(1), ANCORA)], dic(1), True, id="lo stesso giorno"),
+        pytest.param([Feedback(dic(1), ANCORA)], dic(1), False, id="spesa lo stesso giorno, dopo"),
         pytest.param(
             [Feedback(nov(28), ANCORA)], dic(1), False, id="ricomprato dopo il ne ho ancora"
         ),

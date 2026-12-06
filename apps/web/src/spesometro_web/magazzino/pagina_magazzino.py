@@ -11,18 +11,21 @@ errore.
 
 Azioni (ADR 0029), ognuna in una transazione propria, poi ricalcolo e ridisegno del contenuto
 (`ui.refreshable`); col database giù un avviso e la pagina resta com'è:
-- «È finito» sulle voci «in casa» o «consumo non ancora stimabile»: `segna_feedback` `FINITO`.
+- «È finito» sulle voci «in casa» o «consumo non ancora stimabile», tranne quelle comprate oggi
+  (un feedback del giorno dell'ultimo acquisto riguarda la scorta di prima e non toccherebbe
+  quella nuova: ADR 0029, precisazione del 6/12): `segna_feedback` `FINITO`.
 - «Scade il» (`ui.date_input`, AAAA-MM-GG) e «Salva» sui gruppi `scadenza_reale`:
   `imposta_scadenza`; vuoto (`''` in NiceGUI 4.0) la toglie, una data non valida non scrive.
 - «Ricalcola ora» in alto: `accoda_ricalcolo` (un solo `Job` aperto per utente); un timer rilegge
-  lo stato del `Job` e a `Job` chiuso ridisegna; dopo `ATTESA_MASSIMA_RICALCOLO_S` si ferma e
-  dice di ricaricare tra poco.
+  lo stato del `Job` (`stato_del_job`) e a `Job` chiuso ridisegna; dopo
+  `ATTESA_MASSIMA_RICALCOLO_S` si ferma e dice di ricaricare tra poco. Se il `Job` non si trova
+  più si ferma con un errore.
 
 Selettori per i test: `magazzino` (contenitore, figli in ordine), `magazzino-vuoto`,
 `magazzino-non-disponibile`, `gruppo-<id>`, `stato-<id>`, `livello-<id>`, `e-finito-<id>`,
 `scadenza-<id>`, `salva-scadenza-<id>` (id del gruppo), `stima-provvisoria`, `non-rivisto`
 (badge), `non-lo-compri-piu`, `ricalcola-ora`, `ricalcolo-in-corso`, `ricalcolo-lento`,
-`link-home`.
+`ricalcolo-sparito`, `link-home`.
 """
 
 import logging
@@ -35,7 +38,7 @@ from nicegui import ui
 from spesometro_core import StatoJob, TipoDurata, TipoFeedback
 from spesometro_core.magazzino import Scorta, StatoScorta, stima_provvisoria
 from spesometro_core.scontrino import oggi_in_italia
-from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.coda import FabbricaSessioni, stato_del_job
 from spesometro_db.magazzino import (
     EsitoScadenza,
     VoceMagazzino,
@@ -44,8 +47,6 @@ from spesometro_db.magazzino import (
     segna_feedback,
     voci_magazzino,
 )
-from spesometro_db.models import Job
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
@@ -70,7 +71,7 @@ _ERRORI_DEL_DATABASE = (SQLAlchemyError, OSError)
 # «Ricalcola ora»: ogni quanto si rilegge il `Job` e dopo quanto si smette di aspettarlo.
 INTERVALLO_RICALCOLO_S = 1.0
 ATTESA_MASSIMA_RICALCOLO_S = 15.0
-_IN_CORSO = frozenset({StatoJob.PENDING.value, StatoJob.RUNNING.value})
+_IN_CORSO = frozenset({StatoJob.PENDING, StatoJob.RUNNING})
 
 # Le voci su cui ha senso «È finito»: non quelle già «probabilmente finito».
 _STATI_CON_E_FINITO = frozenset({StatoScorta.IN_CASA, StatoScorta.NON_STIMABILE})
@@ -110,14 +111,10 @@ def badge_stima_provvisoria(voce: VoceMagazzino) -> None:
         )
 
 
-async def _stato_del_job(
-    session_factory: FabbricaSessioni, user_id: uuid.UUID, job_id: uuid.UUID
-) -> str | None:
-    """Lo stato del `Job` dell'utente, o `None` se non c'è (mai quello di un altro utente)."""
-    async with session_factory() as session:
-        return await session.scalar(
-            select(Job.stato).where(Job.id == job_id, Job.user_id == user_id)
-        )
+def con_e_finito(adesso: Scorta, data_ultimo_acquisto: date, *, oggi: date) -> bool:
+    """Vero se la voce mostra «È finito»: «in casa» o «consumo non ancora stimabile», e non
+    comprata oggi (il feedback riguarderebbe la scorta di prima, senza effetto su questa)."""
+    return adesso.stato in _STATI_CON_E_FINITO and data_ultimo_acquisto < oggi
 
 
 def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
@@ -156,11 +153,11 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             elif righe:
                 with ui.column().mark("magazzino"):
                     for voce, adesso in righe:
-                        mostra_voce(voce, adesso)
+                        mostra_voce(voce, adesso, oggi=oggi)
             else:
                 ui.label(testi.TESTO_MAGAZZINO_VUOTO).mark("magazzino-vuoto")
 
-        def mostra_voce(voce: VoceMagazzino, adesso: Scorta) -> None:
+        def mostra_voce(voce: VoceMagazzino, adesso: Scorta, *, oggi: date) -> None:
             gruppo = voce.group_id
             with ui.card().mark(f"gruppo-{gruppo}"):
                 with ui.row().classes("items-center"):
@@ -188,7 +185,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                     "text-caption"
                 )
                 with ui.row().classes("items-center"):
-                    if adesso.stato in _STATI_CON_E_FINITO:
+                    if con_e_finito(adesso, voce.stima.data_ultimo_acquisto, oggi=oggi):
                         ui.button(
                             testi.TESTO_E_FINITO, on_click=lambda g=gruppo: e_finito(g)
                         ).props("flat dense").mark(f"e-finito-{gruppo}")
@@ -280,11 +277,19 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
 
             async def controlla() -> None:
                 # Solo il database giù: `CancelledError` (pagina chiusa) sale sempre.
+                stato: StatoJob | None
                 try:
-                    stato = await _stato_del_job(session_factory, user_id, job_id)
+                    async with session_factory() as session:
+                        stato = await stato_del_job(session, job_id=job_id, user_id=user_id)
                 except _ERRORI_DEL_DATABASE as errore:
                     log.warning("Stato del ricalcolo non letto: %s", type(errore).__name__)
-                    stato = StatoJob.PENDING.value  # si riprova al prossimo giro
+                    stato = StatoJob.PENDING  # si riprova al prossimo giro
+                if stato is None:
+                    # `Job` sparito (o non dell'utente): niente da aspettare, e nulla è fatto.
+                    questo.cancel()
+                    mostra_stato_ricalcolo(testi.TESTO_RICALCOLO_SPARITO, "ricalcolo-sparito")
+                    avvisa(testi.TESTO_RICALCOLO_SPARITO, "negative")
+                    return
                 if stato in _IN_CORSO:
                     if time.monotonic() - inizio >= ATTESA_MASSIMA_RICALCOLO_S:
                         questo.cancel()
@@ -292,7 +297,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                     return
                 questo.cancel()
                 mostra_stato_ricalcolo(None)
-                if stato == StatoJob.FAILED.value:
+                if stato is StatoJob.FAILED:
                     avvisa(testi.TESTO_RICALCOLO_FALLITO, "negative")
                 else:
                     avvisa(testi.TESTO_RICALCOLO_FATTO, "positive")

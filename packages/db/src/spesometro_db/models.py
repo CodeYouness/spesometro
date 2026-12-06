@@ -15,11 +15,11 @@ from spesometro_core import (
     StatoProvenienza,
     TipoDurata,
     TipoEsclusione,
+    TipoFeedback,
     TipoVolantino,
     UnitaBase,
     UnitaDiVendita,
 )
-from spesometro_core.enumerazioni import TipoFeedback
 from sqlalchemy import (
     Boolean,
     CheckConstraint,

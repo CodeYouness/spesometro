@@ -43,7 +43,7 @@ from spesometro_core.magazzino import (
     scorta,
     stima_del_gruppo,
 )
-from sqlalchemy import delete, exists, func, insert, literal, select, update
+from sqlalchemy import delete, exists, func, insert, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -282,11 +282,14 @@ def chiave_lock_ricalcolo(user_id: uuid.UUID) -> int:
     return int.from_bytes(user_id.bytes[:4], "big", signed=True)
 
 
+async def _lock_di_transazione(session: AsyncSession, classe: int, chiave: int) -> None:
+    """`pg_advisory_xact_lock(classe, chiave)`: si libera al commit o al rollback."""
+    await session.execute(select(func.pg_advisory_xact_lock(classe, chiave)))
+
+
 async def _lock_del_magazzino(session: AsyncSession, user_id: uuid.UUID) -> None:
     """Il lock di transazione del magazzino dell'utente; si libera al commit o al rollback."""
-    await session.execute(
-        select(func.pg_advisory_xact_lock(CLASSE_LOCK_RICALCOLO, chiave_lock_ricalcolo(user_id)))
-    )
+    await _lock_di_transazione(session, CLASSE_LOCK_RICALCOLO, chiave_lock_ricalcolo(user_id))
 
 
 async def ricalcola_magazzino(session: AsyncSession, *, user_id: uuid.UUID, oggi: date) -> None:
@@ -631,6 +634,10 @@ CLASSE_LOCK_CODA_RICALCOLO = 0x4D41_434F
 CLASSE_LOCK_NOTTURNO = 0x4E4F_5454
 
 
+# Un `Job` di ricalcolo ancora da fare o in corso: un altro non aggiungerebbe nulla.
+_STATI_APERTI = (StatoJob.PENDING.value, StatoJob.RUNNING.value)
+
+
 def payload_ricalcolo(giorno: date) -> dict[str, Any]:
     """Il payload del `Job` di ricalcolo: solo il giorno, in ISO."""
     return {CHIAVE_GIORNO: giorno.isoformat()}
@@ -645,17 +652,13 @@ async def accoda_ricalcolo(session: AsyncSession, *, user_id: uuid.UUID, giorno:
     secondo non aggiungerebbe nulla. Un lock di transazione per utente mette in fila due
     accodamenti concorrenti (due clic su «Ricalcola ora»): il secondo vede il primo.
     """
-    await session.execute(
-        select(
-            func.pg_advisory_xact_lock(CLASSE_LOCK_CODA_RICALCOLO, chiave_lock_ricalcolo(user_id))
-        )
-    )
+    await _lock_di_transazione(session, CLASSE_LOCK_CODA_RICALCOLO, chiave_lock_ricalcolo(user_id))
     esistente = await session.scalar(
         select(Job.id)
         .where(
             Job.user_id == user_id,
             Job.tipo == TIPO_RICALCOLO_MAGAZZINO,
-            Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
+            Job.stato.in_(_STATI_APERTI),
         )
         .order_by(Job.creato_il, Job.id)
         .limit(1)
@@ -669,21 +672,25 @@ async def accoda_ricalcolo(session: AsyncSession, *, user_id: uuid.UUID, giorno:
 
 async def accoda_ricalcoli_notturni(session: AsyncSession, *, giorno: date) -> int:
     """Il ricalcolo notturno (ADR 0029 punto 6): un `Job` `ricalcolo_magazzino` col payload di
-    `giorno` per ogni `app_user` che non ne ha già uno con quel giorno (in qualunque stato), nella
-    transazione di chi chiama. Restituisce quanti ne ha accodati.
+    `giorno` per ogni `app_user` che non ne ha già uno con quel giorno (in qualunque stato) né un
+    ricalcolo `pending` o `running` di qualunque giorno, nella transazione di chi chiama.
+    Restituisce quanti ne ha accodati.
 
     Idempotente: una seconda chiamata per lo stesso giorno, anche dopo un riavvio, non accoda
-    nulla; un utente che il giorno ha già un ricalcolo da «Ricalcola ora» non ne riceve un altro.
+    nulla; un utente che il giorno ha già un ricalcolo da «Ricalcola ora», o che ne ha uno
+    ancora aperto (per esempio accodato da «Ricalcola ora» prima di mezzanotte), non ne riceve
+    un altro: come in `accoda_ricalcolo`, un solo ricalcolo aperto per utente.
     Il lock di transazione del giorno mette in fila due pianificazioni concorrenti. Il lock e un
     solo `INSERT ... SELECT`, qualunque sia il numero degli utenti.
     """
-    await session.execute(
-        select(func.pg_advisory_xact_lock(CLASSE_LOCK_NOTTURNO, giorno.toordinal()))
-    )
+    await _lock_di_transazione(session, CLASSE_LOCK_NOTTURNO, giorno.toordinal())
     gia_coperto = exists().where(
         Job.user_id == User.id,
         Job.tipo == TIPO_RICALCOLO_MAGAZZINO,
-        Job.payload[CHIAVE_GIORNO].astext == giorno.isoformat(),
+        or_(
+            Job.payload[CHIAVE_GIORNO].astext == giorno.isoformat(),
+            Job.stato.in_(_STATI_APERTI),
+        ),
     )
     accodati = await session.scalars(
         insert(Job)

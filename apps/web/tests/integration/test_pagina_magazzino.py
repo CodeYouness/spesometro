@@ -29,7 +29,7 @@ from spesometro_db.models import (
     Receipt,
     ReceiptLine,
 )
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
@@ -382,6 +382,23 @@ async def test_e_finito_non_c_e_sulle_voci_gia_finite(user: User, fabbrica: Fabb
     await user.should_not_see(marker=f"e-finito-{pane}")
 
 
+async def test_e_finito_non_c_e_sulle_voci_comprate_oggi(user: User, fabbrica: Fabbrica) -> None:
+    # Oggi è il 25/11: un «È finito» oggi riguarderebbe la scorta di prima, non il latte nuovo.
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-25")
+    sale = await _gruppo(fabbrica, "sale", tipo_durata="non_deperibile", unita_base="kg")
+    await _acquisto(
+        fabbrica, await _prodotto(fabbrica, sale, nome="Sale", unita_base="kg"), "2026-11-24"
+    )
+    await _entra(user)
+
+    await user.open(PERCORSO)
+
+    await user.should_see(marker=f"e-finito-{sale}")
+    assert _testo(user, f"stato-{latte}") == "in casa"
+    assert not _nella_riga(user, latte, f"e-finito-{latte}")
+
+
 async def test_la_scadenza_si_salva_e_si_toglie(user: User, fabbrica: Fabbrica) -> None:
     carne = await _carne(fabbrica)
     await _entra(user)
@@ -536,6 +553,24 @@ async def test_ricalcola_ora_smette_di_aspettare_dopo_il_tempo_massimo(
     await user.should_see(marker="ricalcolo-lento", retries=60)
     await user.should_not_see(marker="ricalcolo-in-corso")
     assert len(await _ricalcoli(fabbrica)) == 1
+
+
+async def test_ricalcola_ora_col_job_sparito_si_ferma_con_un_errore(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker="ricalcola-ora").click()
+    await user.should_see(marker="ricalcolo-in-corso")
+    (job,) = await _ricalcoli(fabbrica)
+    async with fabbrica() as session, session.begin():
+        await session.execute(delete(Job).where(Job.id == job.id))
+
+    await user.should_see(marker="ricalcolo-sparito", retries=60)
+    await user.should_see("Non trovo più il ricalcolo: ricarica la pagina e riprova.")
+    await user.should_not_see(marker="ricalcolo-in-corso")
+    await user.should_not_see("Magazzino ricalcolato.")
 
 
 async def test_col_database_giu_e_finito_avvisa_e_la_pagina_resta(

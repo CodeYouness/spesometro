@@ -15,6 +15,7 @@ from spesometro_db.coda import (
     libera_lease_scaduti,
     prendi_prossimo,
     rimetti_in_coda,
+    stato_del_job,
 )
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -363,3 +364,20 @@ async def test_un_job_non_piu_running_non_si_rimette_in_coda(
 
     assert await _job(fabbrica, job_id) == prima
     assert stato is None
+
+
+async def test_stato_del_job_solo_dell_utente(fabbrica: Fabbrica, utente: uuid.UUID) -> None:
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    job_id = await accoda(fabbrica, user_id=utente, tipo=RICALCOLO, payload=None)
+
+    async with fabbrica() as session:
+        assert await stato_del_job(session, job_id=job_id, user_id=utente) is StatoJob.PENDING
+        # Di un altro utente o inesistente: `None`, mai lo stato di un `Job` altrui.
+        assert await stato_del_job(session, job_id=job_id, user_id=altro) is None
+        assert await stato_del_job(session, job_id=uuid.uuid4(), user_id=utente) is None
+
+    await prendi_prossimo(fabbrica, [RICALCOLO], adesso=ADESSO)
+    await completa(fabbrica, job_id, {})
+    async with fabbrica() as session:
+        assert await stato_del_job(session, job_id=job_id, user_id=utente) is StatoJob.DONE

@@ -75,9 +75,17 @@ async def test_un_job_notturno_per_utente_e_nessun_doppione(fabbrica: Fabbrica) 
     assert len(await _job(fabbrica, io, altro)) == 2
 
 
+async def _chiudi(fabbrica: Fabbrica, user_id: uuid.UUID) -> None:
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            update(Job).where(Job.user_id == user_id).values(stato=StatoJob.DONE.value)
+        )
+
+
 async def test_il_giorno_dopo_si_accoda_di_nuovo(fabbrica: Fabbrica) -> None:
     io = await utente(fabbrica)
     await _notturni(fabbrica, OGGI)
+    await _chiudi(fabbrica, io)
 
     assert await _notturni(fabbrica, DOMANI) >= 1
     assert [p["giorno"] for _, _, p, _ in await _job(fabbrica, io)] == [
@@ -97,6 +105,35 @@ async def test_recupera_gli_utenti_senza_job_del_giorno(fabbrica: Fabbrica) -> N
     assert await _notturni(fabbrica, OGGI) == 1
     assert len(await _job(fabbrica, io)) == 1
     assert len(await _job(fabbrica, nuovo)) == 1
+
+
+@pytest.mark.parametrize("stato", [StatoJob.PENDING, StatoJob.RUNNING])
+async def test_chi_ha_un_ricalcolo_aperto_di_un_altro_giorno_non_ne_riceve_un_altro(
+    fabbrica: Fabbrica, stato: StatoJob
+) -> None:
+    """«Ricalcola ora» prima di mezzanotte (payload di ieri) ancora aperto alle 3: il notturno
+    salta l'utente, come farebbe `accoda_ricalcolo`. Chiuso quello, il giro dopo lo accoda."""
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    aperto = await _ricalcolo(fabbrica, io, OGGI)
+    async with fabbrica() as session, session.begin():
+        await session.execute(update(Job).where(Job.id == aperto).values(stato=stato.value))
+
+    await _notturni(fabbrica, DOMANI)
+
+    assert [(p, s) for _, _, p, s in await _job(fabbrica, io)] == [
+        ({"giorno": "2026-12-06"}, stato.value)
+    ]
+    assert len(await _job(fabbrica, altro)) == 1
+    # Ricalcola ora ritrova quello aperto: sempre un solo ricalcolo aperto per utente.
+    assert await _ricalcolo(fabbrica, io, DOMANI) == aperto
+
+    await _chiudi(fabbrica, io)
+    await _notturni(fabbrica, DOMANI)
+
+    assert [(p, s) for _, _, p, s in await _job(fabbrica, io)] == [
+        ({"giorno": "2026-12-06"}, "done"),
+        ({"giorno": "2026-12-07"}, "pending"),
+    ]
 
 
 async def test_due_pianificazioni_concorrenti_non_fanno_doppioni(fabbrica: Fabbrica) -> None:

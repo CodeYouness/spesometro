@@ -86,6 +86,15 @@ async def accoda_in_sessione(
     )
 
 
+async def stato_del_job(
+    session: AsyncSession, *, job_id: uuid.UUID, user_id: uuid.UUID
+) -> StatoJob | None:
+    """Lo stato del `Job` `job_id` dell'utente; `None` se non esiste o è di un altro utente
+    (filtro `user_id`: mai lo stato del `Job` di un altro)."""
+    stato = await session.scalar(select(Job.stato).where(Job.id == job_id, Job.user_id == user_id))
+    return None if stato is None else StatoJob(stato)
+
+
 async def prendi_prossimo(
     session_factory: FabbricaSessioni, tipi: Collection[str], *, adesso: datetime
 ) -> JobPreso | None:

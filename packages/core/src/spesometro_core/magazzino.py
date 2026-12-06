@@ -170,9 +170,9 @@ class Lotto:
     def quantita(self) -> Decimal:
         return sum((a.quantita for a in self.acquisti), Decimal(0))
 
-    def quantita_fino_al(self, giorno: date) -> Decimal:
-        """Quantità degli acquisti del lotto con giorno ≤ `giorno`."""
-        return sum((a.quantita for a in self.acquisti if a.giorno <= giorno), Decimal(0))
+    def quantita_prima_del(self, giorno: date) -> Decimal:
+        """Quantità degli acquisti del lotto con giorno < `giorno`."""
+        return sum((a.quantita for a in self.acquisti if a.giorno < giorno), Decimal(0))
 
 
 def lotti(acquisti: Sequence[Acquisto]) -> tuple[Lotto, ...]:
@@ -200,10 +200,11 @@ class ConsumoOsservato:
 
 
 def _lotto_del_feedback(lotti_: Sequence[Lotto], giorno: date) -> Lotto | None:
-    """L'ultimo lotto col primo giorno ≤ `giorno`; `None` se il feedback precede ogni acquisto."""
+    """L'ultimo lotto col primo giorno < `giorno`; `None` se nessun acquisto precede il feedback
+    (un acquisto lo stesso giorno non conta: il feedback riguarda la scorta comprata prima)."""
     trovato = None
     for lotto in lotti_:
-        if lotto.primo_giorno > giorno:
+        if lotto.primo_giorno >= giorno:
             break
         trovato = lotto
     return trovato
@@ -212,31 +213,34 @@ def _lotto_del_feedback(lotti_: Sequence[Lotto], giorno: date) -> Lotto | None:
 def _consumo_del_feedback(lotti_: Sequence[Lotto], feedback: Feedback) -> ConsumoOsservato | None:
     """Consumo osservato da un feedback, o `None` se non conta (nessun acquisto prima).
 
-    *P* = l'ultimo lotto col primo giorno ≤ *d* (il giorno del feedback), *q* = quantità dei
-    suoi acquisti fino a *d* compreso (un acquisto dello stesso lotto dopo il feedback non era
-    ancora in casa), *g* = max(1, *d* − primo giorno di *P*): i giorni si contano dal primo
-    giorno del lotto come tra due lotti, così sabato + lunedì finiti il sabato dopo valgono
+    Un feedback del giorno *d* riguarda la scorta comprata *prima* di *d* (ADR 0029,
+    precisazione del 6/12): un «È finito» la mattina e la spesa la sera parlano del lotto
+    vecchio. *P* = l'ultimo lotto col primo giorno < *d*, *q* = quantità dei suoi acquisti con
+    giorno < *d* (un acquisto dello stesso lotto il giorno *d* o dopo non era ancora in casa),
+    *g* = *d* − primo giorno di *P* (sempre ≥ 1): i giorni si contano dal primo giorno del
+    lotto come tra due lotti, così sabato + lunedì finiti il sabato dopo valgono
     q / 7, come se il lotto successivo fosse comprato quel giorno. «È finito» → *q*/*g*; «Ne ho
     ancora» → *q*/(*g* + `GIORNI_DI_NE_HO_ANCORA`).
     """
     lotto = _lotto_del_feedback(lotti_, feedback.giorno)
     if lotto is None:
         return None
-    giorni = max(1, (feedback.giorno - lotto.primo_giorno).days)
+    giorni = (feedback.giorno - lotto.primo_giorno).days
     if feedback.tipo is TipoFeedback.NE_HO_ANCORA:
         giorni += GIORNI_DI_NE_HO_ANCORA
-    return ConsumoOsservato(feedback.giorno, lotto.quantita_fino_al(feedback.giorno) / giorni)
+    return ConsumoOsservato(feedback.giorno, lotto.quantita_prima_del(feedback.giorno) / giorni)
 
 
 def feedback_contabili(
     acquisti: Sequence[Acquisto], feedback: Iterable[Feedback]
 ) -> tuple[Feedback, ...]:
-    """I feedback con almeno un acquisto il giorno stesso o prima, nell'ordine dato: gli altri
-    non contano né come consumo osservato né per il livello."""
+    """I feedback con almeno un acquisto in un giorno precedente, nell'ordine dato: gli altri
+    (anche quelli del giorno del primo acquisto) non contano né come consumo osservato né per
+    il livello."""
     if not acquisti:
         return ()
     primo = acquisti[0].giorno
-    return tuple(f for f in feedback if f.giorno >= primo)
+    return tuple(f for f in feedback if f.giorno > primo)
 
 
 def consumi_osservati(
@@ -246,8 +250,9 @@ def consumi_osservati(
 
     Uno per ogni coppia di lotti consecutivi (quantità del primo / giorni tra i primi giorni dei
     due, datato al primo giorno del secondo) e uno per ogni feedback contabile
-    (`_consumo_del_feedback`, datato al suo giorno). A parità di giorno gli acquisti vengono
-    prima dei feedback; feedback dello stesso giorno restano nell'ordine dato.
+    (`_consumo_del_feedback`, datato al suo giorno). A parità di giorno i consumi tra lotti
+    vengono prima dei feedback (l'ordine non cambia cosa misurano: entrambi riguardano il lotto
+    comprato prima di quel giorno); feedback dello stesso giorno restano nell'ordine dato.
     """
     lotti_ = lotti(acquisti)
     datati: list[tuple[date, int, int, ConsumoOsservato]] = []
@@ -289,7 +294,7 @@ class Stima:
     tasso_consumo: Decimal | None  # `unità_base`/giorno; None al livello 0
     # Durata usata al livello 0; None per `non_deperibile` e ai livelli 1 e 2.
     durata_stimata_giorni: int | None
-    # Dal feedback più recente sul lotto corrente (giorno ≥ ultimo acquisto); al più uno dei due.
+    # Dal feedback più recente sul lotto corrente (giorno > ultimo acquisto); al più uno dei due.
     finito_il: date | None = None  # «È finito»: probabilmente finito da questo giorno
     in_casa_fino_al: date | None = None  # «Ne ho ancora» + 7: in casa e fuori lista fino ad allora
     # Scadenza inserita a mano per l'ultimo acquisto, solo `scadenza_reale` (ADR 0029, punto 4).
@@ -299,9 +304,11 @@ class Stima:
 def _effetto_sul_lotto_corrente(
     feedback: Sequence[Feedback], data_ultimo_acquisto: date
 ) -> tuple[date | None, date | None]:
-    """(`finito_il`, `in_casa_fino_al`) dal feedback più recente con giorno ≥ ultimo acquisto
-    (a parità di giorno, l'ultimo nell'ordine dato): l'altro è `None`."""
-    correnti = [f for f in feedback if f.giorno >= data_ultimo_acquisto]
+    """(`finito_il`, `in_casa_fino_al`) dal feedback più recente con giorno *dopo* l'ultimo
+    acquisto (a parità di giorno, l'ultimo nell'ordine dato): l'altro è `None`. Un feedback del
+    giorno dell'ultimo acquisto riguarda la scorta di prima: «È finito» la mattina e la spesa la
+    sera non lasciano finito il lotto nuovo."""
+    correnti = [f for f in feedback if f.giorno > data_ultimo_acquisto]
     if not correnti:
         return None, None
     ultimo = max(enumerate(correnti), key=lambda c: (c[1].giorno, c[0]))[1]
@@ -319,7 +326,8 @@ def stima_del_gruppo(
 ) -> Stima | None:
     """Stima da acquisti di `acquisti_per_giorno` (giorni distinti, in ordine) e feedback.
 
-    Contano solo i feedback con un acquisto prima (`feedback_contabili`). Livelli:
+    Contano solo i feedback con un acquisto in un giorno precedente (`feedback_contabili`).
+    Livelli:
 
     - **2** (`alta`): ≥ `ACQUISTI_PER_IL_LIVELLO_2` acquisti con almeno
       `GIORNI_MINIMI_PER_IL_TASSO` giorni tra il primo e l'ultimo, oppure ≥
@@ -529,16 +537,17 @@ def sarebbe_il_secondo(feedback: Sequence[Feedback], data_ultimo_acquisto: date 
     «Non ti serve o non lo vuoi più?» (ADR 0029, punto 5).
 
     Cioè: l'ultimo feedback esistente (il giorno più recente; a parità, l'ultimo nell'ordine
-    dato) è un «Ne ho ancora» con giorno ≥ ultimo acquisto, senza acquisti in mezzo. Un acquisto
-    lo stesso giorno di quel feedback viene prima (come nei consumi osservati), quindi non lo
-    interrompe. Senza acquisti (`None`) basta che l'ultimo sia un «Ne ho ancora».
+    dato) è un «Ne ho ancora» con giorno dopo l'ultimo acquisto, senza acquisti in mezzo. Un
+    acquisto lo stesso giorno di quel feedback viene dopo (il feedback riguarda la scorta di
+    prima), quindi lo interrompe. Senza acquisti (`None`) basta che l'ultimo sia un «Ne ho
+    ancora».
     """
     if not feedback:
         return False
     ultimo = max(enumerate(feedback), key=lambda c: (c[1].giorno, c[0]))[1]
     if ultimo.tipo is not TipoFeedback.NE_HO_ANCORA:
         return False
-    return data_ultimo_acquisto is None or ultimo.giorno >= data_ultimo_acquisto
+    return data_ultimo_acquisto is None or ultimo.giorno > data_ultimo_acquisto
 
 
 def fuori_dalla_lista(
@@ -579,7 +588,8 @@ def stima_provvisoria(livello: int, numero_acquisti: int, numero_feedback: int =
     senza feedback contabili, mai al livello 2 (ADR 0029).
 
     Acquisti e feedback non sono in `Stima` né in `InventoryItem`: li conta la lettura del
-    database (per i feedback, quelli con un acquisto prima: `feedback_contabili`).
+    database (per i feedback, quelli con un acquisto in un giorno precedente:
+    `feedback_contabili`).
     """
     if livello >= 2:
         return False
