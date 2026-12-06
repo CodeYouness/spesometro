@@ -65,7 +65,8 @@ def acquisti_minimi(intervallo: int) -> int:
 
 def ogni(quantita: int, intervallo: int, *, acquisti: int | None = None) -> Stima:
     """`acquisti` acquisti uguali di `quantita`, uno ogni `intervallo` giorni dal 1/11; di
-    default quanti bastano per il livello 1."""
+    default quanti bastano per il livello 1. Con 4 o più acquisti il livello è 2 (ADR 0029):
+    consumi osservati tutti uguali, quindi lo stesso tasso (anche coi lotti a meno di 3 giorni)."""
     if acquisti is None:
         acquisti = acquisti_minimi(intervallo)
     stima = stima_del_gruppo(
@@ -76,7 +77,7 @@ def ogni(quantita: int, intervallo: int, *, acquisti: int | None = None) -> Stim
         ],
     )
     assert stima is not None
-    assert stima.livello == 1
+    assert stima.livello == (1 if acquisti < 4 else 2)
     return stima
 
 
