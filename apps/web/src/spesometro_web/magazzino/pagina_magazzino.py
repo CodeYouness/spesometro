@@ -16,6 +16,7 @@ Selettori per i test: `magazzino` (contenitore, figli in ordine), `magazzino-vuo
 import logging
 import uuid
 from collections.abc import Callable
+from datetime import date
 
 from nicegui import ui
 from spesometro_core.magazzino import Scorta, StatoScorta, stima_provvisoria
@@ -46,6 +47,8 @@ async def calcola_dalle_voci[T](
     session_factory: FabbricaSessioni,
     user_id: uuid.UUID,
     calcola: Callable[[list[VoceMagazzino]], T],
+    *,
+    oggi: date,
 ) -> T | None:
     """Ricalcolo, lettura e calcolo puro di una pagina del magazzino, nella stessa protezione.
 
@@ -54,7 +57,7 @@ async def calcola_dalle_voci[T](
     c'è. Poi le voci (`voci_magazzino`) e `calcola` su di esse. `None` col database giù o con un
     errore sui dati: la pagina dice «non disponibile» (nel log solo il tipo).
     """
-    await ricalcola_magazzino_dopo(session_factory, user_id)
+    await ricalcola_magazzino_dopo(session_factory, user_id, oggi)
     try:
         async with session_factory() as session:
             voci = await voci_magazzino(session, user_id=user_id)
@@ -68,7 +71,7 @@ async def calcola_dalle_voci[T](
 def badge_stima_provvisoria(voce: VoceMagazzino) -> None:
     """Il badge «stima provvisoria», nel contenitore corrente, al livello 0 o sotto i 3
     acquisti del gruppo (`stima_provvisoria`)."""
-    if stima_provvisoria(voce.stima.livello, voce.numero_acquisti):
+    if stima_provvisoria(voce.stima.livello, voce.numero_acquisti, voce.numero_feedback):
         ui.badge(testi.TESTO_STIMA_PROVVISORIA, color="grey").props("outline").mark(
             "stima-provvisoria"
         )
@@ -101,7 +104,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         ui.link("Home", "/").mark("link-home")
         oggi = oggi_in_italia(orologio())
         righe = await calcola_dalle_voci(
-            session_factory, user_id, lambda voci: testi.voci_in_ordine(voci, oggi=oggi)
+            session_factory, user_id, lambda voci: testi.voci_in_ordine(voci, oggi=oggi), oggi=oggi
         )
         if righe is None:
             ui.label(testi.TESTO_MAGAZZINO_NON_DISPONIBILE).mark("magazzino-non-disponibile")

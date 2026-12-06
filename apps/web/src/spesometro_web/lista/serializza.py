@@ -97,6 +97,7 @@ def gruppo_a_json(g: GruppoPerLista) -> Json:
         "livello_confidenza": g.livello_confidenza.value,
         "residuo": _d(g.residuo),
         "durata_tipica_giorni": g.durata_tipica_giorni,
+        "giorni_alla_scadenza": g.giorni_alla_scadenza,
     }
 
 
@@ -120,6 +121,8 @@ def gruppo_da_json(j: Json) -> GruppoPerLista:
         livello_confidenza=LivelloConfidenza(j["livello_confidenza"]),
         residuo=_D(j["residuo"]),
         durata_tipica_giorni=j["durata_tipica_giorni"],
+        # Assente nei checkpoint di prima del magazzino completo.
+        giorni_alla_scadenza=j.get("giorni_alla_scadenza"),
     )
 
 

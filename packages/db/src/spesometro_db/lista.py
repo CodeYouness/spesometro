@@ -273,6 +273,14 @@ async def durate_dei_gruppi(
     }
 
 
+def esclusa_dalla_lista(voce: VoceMagazzino, *, oggi: date) -> bool:
+    """Vero se la voce oggi resta fuori dalla lista e dalla scorta extra (ADR 0029): «non lo
+    compro più» senza acquisti dopo, o in casa per «Ne ho ancora» fino a `in_casa_fino_al`
+    escluso."""
+    fino_al = voce.stima.in_casa_fino_al
+    return voce.non_lo_compri_piu or (fino_al is not None and oggi < fino_al)
+
+
 def gruppi_per_lista(
     voci: Sequence[VoceMagazzino],
     *,
@@ -288,7 +296,8 @@ def gruppi_per_lista(
 ) -> list[GruppoPerLista]:
     """Un `GruppoPerLista` per ogni voce del magazzino: quantità da comprare oggi (0 se non in
     lista), arrotondata, con le modifiche dell'utente: una quantità cambiata sostituisce la
-    stima; un gruppo tolto non c'è (né in lista né nella scorta extra)."""
+    stima; un gruppo tolto non c'è (né in lista né nella scorta extra), come uno escluso dai
+    feedback (`esclusa_dalla_lista`)."""
     cambiate = quantita_cambiate or {}
     tolti = set(tolti)
     per_gruppo: dict[uuid.UUID, dict[Catena, list[OffertaPerLista]]] = defaultdict(
@@ -305,8 +314,8 @@ def gruppi_per_lista(
         )
     risultato = []
     for v in voci:
-        if v.group_id in tolti:
-            continue  # tolto dall'utente: né in lista né scorta extra
+        if v.group_id in tolti or esclusa_dalla_lista(v, oggi=oggi):
+            continue  # tolto dall'utente o escluso dai feedback: né in lista né scorta extra
         if v.group_id in cambiate:
             # Arrotondata come la stima: a pezzi un intero (2,5 pezzi → 3), kg e L al decimale.
             cambiata = max(Decimal(0), cambiate[v.group_id])
@@ -329,9 +338,19 @@ def gruppi_per_lista(
                 livello_confidenza=v.stima.livello_confidenza,
                 residuo=adesso.residuo,
                 durata_tipica_giorni=durate.get(v.group_id),
+                giorni_alla_scadenza=_giorni_alla_scadenza(v, oggi),
             )
         )
     return risultato
+
+
+def _giorni_alla_scadenza(voce: VoceMagazzino, oggi: date) -> int | None:
+    """Giorni da oggi alla scadenza inserita a mano compresa (`scadenza_reale`, ADR 0029); None
+    senza scadenza o per gli altri `tipo_durata`."""
+    scadenza = voce.stima.scadenza_reale
+    if voce.tipo_durata is not TipoDurata.SCADENZA_REALE or scadenza is None:
+        return None
+    return max(0, (scadenza - oggi).days + 1)
 
 
 @dataclass(frozen=True, slots=True)

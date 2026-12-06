@@ -1,17 +1,20 @@
 """Magazzino nel database: acquisti per gruppo, ricalcolo di `inventory_item` e lettura per le
 pagine.
 
-Spec di magazzino-lista («Database»), ADR 0005, 0014 e 0022. Le regole sono quelle pure di
-`spesometro_core.magazzino`; qui solo le query. Le funzioni ricevono la sessione e lavorano
-dentro la transazione di chi chiama; ogni query filtra per `user_id` e nessuna è per gruppo.
+Spec di magazzino-lista («Database») e di magazzino-completo; ADR 0005, 0014, 0022 e 0029. Le
+regole sono quelle pure di `spesometro_core.magazzino`; qui solo le query. Le funzioni ricevono
+la sessione e lavorano dentro la transazione di chi chiama; ogni query filtra per `user_id` e
+nessuna è per gruppo. Le scritture dell'utente (feedback, scadenza, «non lo compro più») stanno
+in fondo al modulo.
 """
 
 import uuid
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
-from datetime import datetime
+from dataclasses import dataclass, replace
+from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
+from enum import StrEnum
 from typing import Any
 
 from spesometro_core import (
@@ -19,23 +22,37 @@ from spesometro_core import (
     LivelloConfidenza,
     StatoProvenienza,
     TipoDurata,
+    TipoFeedback,
     UnitaBase,
     UnitaDiVendita,
 )
 from spesometro_core.magazzino import (
     Acquisto,
+    Feedback,
     GruppoDaStimare,
     RigaAcquistata,
+    StatoScorta,
     Stima,
     acquisti_per_giorno,
+    feedback_contabili,
+    fuori_dalla_lista,
     quantita_in_unita_base,
+    sarebbe_il_secondo,
+    scorta,
     stima_del_gruppo,
 )
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_db.models import InventoryItem, Product, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import (
+    InventoryFeedback,
+    InventoryItem,
+    Product,
+    ProductGroup,
+    Receipt,
+    ReceiptLine,
+)
 
 
 async def acquisti_dei_gruppi(
@@ -170,6 +187,22 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
     return valide
 
 
+async def feedback_dei_gruppi(
+    session: AsyncSession, *, user_id: uuid.UUID
+) -> dict[uuid.UUID, tuple[Feedback, ...]]:
+    """I feedback dell'utente per gruppo (`inventory_feedback`), in una sola query, in ordine di
+    giorno e, nello stesso giorno, di inserimento: l'ordine che le regole pure si aspettano."""
+    righe = await session.execute(
+        select(InventoryFeedback.group_id, InventoryFeedback.giorno, InventoryFeedback.tipo)
+        .where(InventoryFeedback.user_id == user_id)
+        .order_by(InventoryFeedback.giorno, InventoryFeedback.creato_il, InventoryFeedback.id)
+    )
+    per_gruppo: defaultdict[uuid.UUID, list[Feedback]] = defaultdict(list)
+    for r in righe:
+        per_gruppo[r.group_id].append(Feedback(r.giorno, TipoFeedback(r.tipo)))
+    return {g: tuple(f) for g, f in per_gruppo.items()}
+
+
 # Scale delle colonne di `inventory_item`: `quantita_ultimo_acquisto` `numeric(10,3)`,
 # `tasso_consumo` `numeric(10,4)`.
 _SCALA_QUANTITA = Decimal("0.001")
@@ -181,11 +214,16 @@ _COLONNE_DELLA_STIMA = (
     "durata_stimata_giorni",
     "livello",
     "livello_confidenza",
+    "finito_il",
+    "in_casa_fino_al",
 )
+# Scritte dal ricalcolo ma non lette per ricostruire la `Stima`: la scadenza (conservata o
+# azzerata) e «probabilmente finito» a `oggi`.
+_COLONNE_DEL_RICALCOLO = (*_COLONNE_DELLA_STIMA, "scadenza_reale", "probabilmente_finito")
 
 
-def _colonne_della_stima() -> list[Any]:
-    return [getattr(InventoryItem, colonna) for colonna in _COLONNE_DELLA_STIMA]
+def _colonne(nomi: Iterable[str]) -> list[Any]:
+    return [getattr(InventoryItem, colonna) for colonna in nomi]
 
 
 def _alla_scala(valore: Decimal, scala: Decimal) -> Decimal:
@@ -194,18 +232,36 @@ def _alla_scala(valore: Decimal, scala: Decimal) -> Decimal:
     return max(valore.quantize(scala, rounding=ROUND_HALF_UP), scala)
 
 
-def _valori_della_stima(stima: Stima) -> dict[str, Any]:
+def _valori_della_stima(
+    stima: Stima, tipo_durata: TipoDurata, *, scadenza_reale: date | None, oggi: date
+) -> dict[str, Any]:
     """Le colonne di `inventory_item` scritte dal ricalcolo, alle scale delle colonne.
-    `probabilmente_finito` e `scadenza_reale` non ci sono: restano al default (ADR 0022)."""
-    return {
-        "data_ultimo_acquisto": stima.data_ultimo_acquisto,
-        "quantita_ultimo_acquisto": _alla_scala(stima.quantita_ultimo_acquisto, _SCALA_QUANTITA),
-        "tasso_consumo": (
+
+    `probabilmente_finito` è lo stato di `scorta` a `oggi` sulla stima alle scale delle colonne,
+    la stessa che `voci_magazzino` ricostruisce: pagina e colonna non si contraddicono.
+    `scadenza_reale` è quella da scrivere (conservata o azzerata da chi chiama), anche se la
+    stima la ignora (gruppo non più `scadenza_reale`).
+    """
+    salvata = replace(
+        stima,
+        quantita_ultimo_acquisto=_alla_scala(stima.quantita_ultimo_acquisto, _SCALA_QUANTITA),
+        tasso_consumo=(
             None if stima.tasso_consumo is None else _alla_scala(stima.tasso_consumo, _SCALA_TASSO)
         ),
-        "durata_stimata_giorni": stima.durata_stimata_giorni,
-        "livello": stima.livello,
-        "livello_confidenza": stima.livello_confidenza.value,
+    )
+    return {
+        "data_ultimo_acquisto": salvata.data_ultimo_acquisto,
+        "quantita_ultimo_acquisto": salvata.quantita_ultimo_acquisto,
+        "tasso_consumo": salvata.tasso_consumo,
+        "durata_stimata_giorni": salvata.durata_stimata_giorni,
+        "livello": salvata.livello,
+        "livello_confidenza": salvata.livello_confidenza.value,
+        "finito_il": salvata.finito_il,
+        "in_casa_fino_al": salvata.in_casa_fino_al,
+        "scadenza_reale": scadenza_reale,
+        "probabilmente_finito": (
+            scorta(salvata, tipo_durata, oggi=oggi).stato is StatoScorta.PROBABILMENTE_FINITO
+        ),
     }
 
 
@@ -221,31 +277,42 @@ def chiave_lock_ricalcolo(user_id: uuid.UUID) -> int:
     return int.from_bytes(user_id.bytes[:4], "big", signed=True)
 
 
-async def ricalcola_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> None:
-    """Allinea `inventory_item` agli acquisti dell'utente: una riga per gruppo comprato, con la
-    stima di `stima_del_gruppo`.
-
-    Prima istruzione: il lock di transazione dell'utente (`pg_advisory_xact_lock`), così due
-    ricalcoli dello stesso utente si mettono in fila e il secondo legge quanto ha scritto il
-    primo, invece di sovrascriverlo con una lettura vecchia. Si libera al commit o al rollback.
-
-    Upsert su (`user_id`, `group_id`) delle sole righe nuove o con valori cambiati, confrontati
-    alle scale delle colonne: rieseguita senza cambi non scrive nulla. Le righe dei gruppi senza
-    più acquisti si eliminano. Il lock, tre letture (acquisti, gruppi, `inventory_item`) e al
-    più due scritture, qualunque sia il numero dei gruppi.
-    """
+async def _lock_del_magazzino(session: AsyncSession, user_id: uuid.UUID) -> None:
+    """Il lock di transazione del magazzino dell'utente; si libera al commit o al rollback."""
     await session.execute(
         select(func.pg_advisory_xact_lock(CLASSE_LOCK_RICALCOLO, chiave_lock_ricalcolo(user_id)))
     )
-    stime = await _stime_dei_gruppi(session, user_id=user_id)
+
+
+async def ricalcola_magazzino(session: AsyncSession, *, user_id: uuid.UUID, oggi: date) -> None:
+    """Allinea `inventory_item` ad acquisti e feedback dell'utente: una riga per gruppo
+    comprato, con la stima di `stima_del_gruppo` e «probabilmente finito» il giorno `oggi`
+    (giorno italiano, passato da chi chiama).
+
+    Prima istruzione: il lock di transazione dell'utente (`pg_advisory_xact_lock`), così due
+    ricalcoli dello stesso utente si mettono in fila e il secondo legge quanto ha scritto il
+    primo, invece di sovrascriverlo con una lettura vecchia. Lo prende anche `imposta_scadenza`,
+    perché il ricalcolo riscrive la scadenza che ha letto. Si libera al commit o al rollback.
+
+    La scadenza inserita a mano vale per l'ultimo acquisto (ADR 0029, punto 4): resta finché
+    `data_ultimo_acquisto` non cambia, poi diventa NULL e la stima si calcola senza.
+
+    Upsert su (`user_id`, `group_id`) delle sole righe nuove o con valori cambiati, confrontati
+    alle scale delle colonne: rieseguita senza cambi (né di acquisti, né di feedback, né di
+    giorno che sposti «probabilmente finito») non scrive nulla. Le righe dei gruppi senza più
+    acquisti si eliminano. Il lock, quattro letture (`inventory_item`, acquisti, gruppi,
+    feedback) e al più due scritture, qualunque sia il numero dei gruppi.
+    """
+    await _lock_del_magazzino(session, user_id)
     attuali = {
-        r.group_id: {colonna: getattr(r, colonna) for colonna in _COLONNE_DELLA_STIMA}
+        r.group_id: {colonna: getattr(r, colonna) for colonna in _COLONNE_DEL_RICALCOLO}
         for r in await session.execute(
-            select(InventoryItem.group_id, *_colonne_della_stima()).where(
+            select(InventoryItem.group_id, *_colonne(_COLONNE_DEL_RICALCOLO)).where(
                 InventoryItem.user_id == user_id
             )
         )
     }
+    stime = await _stime_dei_gruppi(session, user_id=user_id, oggi=oggi, attuali=attuali)
     senza_acquisti = attuali.keys() - stime.keys()
     if senza_acquisti:
         await session.execute(
@@ -263,15 +330,22 @@ async def ricalcola_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> N
         await session.execute(
             inserisci.on_conflict_do_update(
                 index_elements=[InventoryItem.user_id, InventoryItem.group_id],
-                set_={colonna: inserisci.excluded[colonna] for colonna in _COLONNE_DELLA_STIMA},
+                set_={colonna: inserisci.excluded[colonna] for colonna in _COLONNE_DEL_RICALCOLO},
             )
         )
 
 
 async def _stime_dei_gruppi(
-    session: AsyncSession, *, user_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    oggi: date,
+    attuali: dict[uuid.UUID, dict[str, Any]],
 ) -> dict[uuid.UUID, dict[str, Any]]:
-    """Per ogni gruppo dell'utente con acquisti, i valori della sua stima per `inventory_item`."""
+    """Per ogni gruppo dell'utente con acquisti, i valori della sua stima per `inventory_item`.
+
+    La scadenza di `attuali` si conserva se l'ultimo acquisto è lo stesso, altrimenti si azzera.
+    """
     acquisti = await acquisti_dei_gruppi(session, user_id=user_id)
     if not acquisti:
         return {}
@@ -283,14 +357,24 @@ async def _stime_dei_gruppi(
             ProductGroup.categoria,
         ).where(ProductGroup.user_id == user_id, ProductGroup.id.in_(list(acquisti)))
     )
+    feedback = await feedback_dei_gruppi(session, user_id=user_id)
     stime = {}
     for g in gruppi:
+        tipo_durata = TipoDurata(g.tipo_durata)
+        attuale = attuali.get(g.id)
+        scadenza = None
+        if attuale is not None and attuale["data_ultimo_acquisto"] == acquisti[g.id][-1].giorno:
+            scadenza = attuale["scadenza_reale"]
         stima = stima_del_gruppo(
-            GruppoDaStimare(TipoDurata(g.tipo_durata), g.durata_tipica_giorni, g.categoria),
+            GruppoDaStimare(tipo_durata, g.durata_tipica_giorni, g.categoria),
             acquisti[g.id],
+            feedback.get(g.id, ()),
+            scadenza_reale=scadenza,
         )
         if stima is not None:
-            stime[g.id] = _valori_della_stima(stima)
+            stime[g.id] = _valori_della_stima(
+                stima, tipo_durata, scadenza_reale=scadenza, oggi=oggi
+            )
     return stime
 
 
@@ -321,16 +405,25 @@ class VoceMagazzino:
     numero_acquisti: int
     ultimo_acquisto: UltimoAcquisto
     non_rivisto: bool
+    # Feedback contabili (`feedback_contabili`): con livello e acquisti, per `stima_provvisoria`.
+    numero_feedback: int = 0
+    # Un nuovo «Ne ho ancora» sarebbe il secondo di seguito: il pulsante apre il dialogo «Non ti
+    # serve o non lo vuoi più?» (`sarebbe_il_secondo`).
+    prossimo_e_il_secondo: bool = False
+    # «Non lo compro più» senza acquisti dopo (`fuori_dalla_lista`): fuori dalla lista, anche
+    # dalla scorta extra.
+    non_lo_compri_piu: bool = False
 
 
 async def voci_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> list[VoceMagazzino]:
-    """Gli `InventoryItem` dell'utente col loro gruppo, l'ultimo acquisto e il segno «non
-    rivisto», in ordine qualunque (lo decidono le pagine).
+    """Gli `InventoryItem` dell'utente col loro gruppo, l'ultimo acquisto, il segno «non
+    rivisto» e quanto serve dei feedback, in ordine qualunque (lo decidono le pagine).
 
-    Due query, qualunque sia il numero dei gruppi: le righe valide (`_righe_valide`) e
-    `inventory_item` col gruppo. Un `InventoryItem` senza righe valide (rimasto da un ricalcolo
-    fallito) non si restituisce: il prossimo ricalcolo lo elimina. «Non rivisto» si legge dai
-    prodotti al momento, non da `inventory_item`: dopo una conferma cambia senza ricalcolo.
+    Tre query, qualunque sia il numero dei gruppi: le righe valide (`_righe_valide`),
+    `inventory_item` col gruppo e i feedback (`feedback_dei_gruppi`). Un `InventoryItem` senza
+    righe valide (rimasto da un ricalcolo fallito) non si restituisce: il prossimo ricalcolo lo
+    elimina. «Non rivisto» si legge dai prodotti al momento, non da `inventory_item`: dopo una
+    conferma cambia senza ricalcolo; lo stesso per «non lo compri più», dal gruppo.
     """
     righe_per_gruppo = _per_gruppo(await _righe_valide(session, user_id=user_id))
     if not righe_per_gruppo:
@@ -341,7 +434,9 @@ async def voci_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> list[V
             ProductGroup.nome,
             ProductGroup.unita_base,
             ProductGroup.tipo_durata,
-            *_colonne_della_stima(),
+            ProductGroup.non_lo_compro_piu_dal,
+            InventoryItem.scadenza_reale,
+            *_colonne(_COLONNE_DELLA_STIMA),
         )
         .join(
             ProductGroup,
@@ -356,27 +451,40 @@ async def voci_magazzino(session: AsyncSession, *, user_id: uuid.UUID) -> list[V
             InventoryItem.quantita_ultimo_acquisto.is_not(None),
         )
     )
-    return [
-        VoceMagazzino(
-            group_id=v.group_id,
-            nome_gruppo=v.nome,
-            unita_base=UnitaBase(v.unita_base),
-            tipo_durata=TipoDurata(v.tipo_durata),
-            stima=Stima(
-                livello=v.livello,
-                livello_confidenza=LivelloConfidenza(v.livello_confidenza),
-                data_ultimo_acquisto=v.data_ultimo_acquisto,
-                quantita_ultimo_acquisto=v.quantita_ultimo_acquisto,
-                tasso_consumo=v.tasso_consumo,
-                durata_stimata_giorni=v.durata_stimata_giorni,
-            ),
-            numero_acquisti=len(_acquisti(righe_per_gruppo[v.group_id])),
-            ultimo_acquisto=_ultimo_acquisto(righe_per_gruppo[v.group_id]),
-            # Solo i prodotti, non gli alias (decisione 4 del 3/12).
-            non_rivisto=any(r.prodotto_non_rivisto for r in righe_per_gruppo[v.group_id]),
+    feedback = await feedback_dei_gruppi(session, user_id=user_id)
+    risultato = []
+    for v in voci:
+        acquisti = _acquisti(righe_per_gruppo[v.group_id])
+        del_gruppo = feedback.get(v.group_id, ())
+        risultato.append(
+            VoceMagazzino(
+                group_id=v.group_id,
+                nome_gruppo=v.nome,
+                unita_base=UnitaBase(v.unita_base),
+                tipo_durata=TipoDurata(v.tipo_durata),
+                stima=Stima(
+                    livello=v.livello,
+                    livello_confidenza=LivelloConfidenza(v.livello_confidenza),
+                    data_ultimo_acquisto=v.data_ultimo_acquisto,
+                    quantita_ultimo_acquisto=v.quantita_ultimo_acquisto,
+                    tasso_consumo=v.tasso_consumo,
+                    durata_stimata_giorni=v.durata_stimata_giorni,
+                    finito_il=v.finito_il,
+                    in_casa_fino_al=v.in_casa_fino_al,
+                    scadenza_reale=v.scadenza_reale,
+                ),
+                numero_acquisti=len(acquisti),
+                ultimo_acquisto=_ultimo_acquisto(righe_per_gruppo[v.group_id]),
+                # Solo i prodotti, non gli alias (decisione 4 del 3/12).
+                non_rivisto=any(r.prodotto_non_rivisto for r in righe_per_gruppo[v.group_id]),
+                numero_feedback=len(feedback_contabili(acquisti, del_gruppo)),
+                prossimo_e_il_secondo=sarebbe_il_secondo(del_gruppo, v.data_ultimo_acquisto),
+                non_lo_compri_piu=fuori_dalla_lista(
+                    v.non_lo_compro_piu_dal, v.data_ultimo_acquisto
+                ),
+            )
         )
-        for v in voci
-    ]
+    return risultato
 
 
 def _ultimo_acquisto(righe: Sequence[_RigaValida]) -> UltimoAcquisto:
@@ -406,3 +514,102 @@ def _ultimo_acquisto(righe: Sequence[_RigaValida]) -> UltimoAcquisto:
         unita_di_vendita=r.unita_di_vendita,
         quantita=sum((r.quantita for r in del_prodotto), Decimal(0)),
     )
+
+
+# --- Scritture dell'utente: feedback, scadenza, «non lo compro più» (ADR 0029) -------------
+
+
+async def _gruppo_dell_utente(
+    session: AsyncSession, *, user_id: uuid.UUID, group_id: uuid.UUID
+) -> bool:
+    trovato = await session.scalar(
+        select(ProductGroup.id).where(ProductGroup.user_id == user_id, ProductGroup.id == group_id)
+    )
+    return trovato is not None
+
+
+async def segna_feedback(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    group_id: uuid.UUID,
+    tipo: TipoFeedback,
+    oggi: date,
+) -> bool:
+    """Salva «Ne ho ancora» o «È finito» sul gruppo, col giorno `oggi` (italiano); False se il
+    gruppo non è dell'utente. Il magazzino non cambia finché chi chiama non ricalcola."""
+    if not await _gruppo_dell_utente(session, user_id=user_id, group_id=group_id):
+        return False
+    await session.execute(
+        insert(InventoryFeedback).values(
+            user_id=user_id, group_id=group_id, giorno=oggi, tipo=tipo.value
+        )
+    )
+    return True
+
+
+class EsitoScadenza(StrEnum):
+    """Esito di `imposta_scadenza`."""
+
+    SALVATA = "salvata"  # scritta, o tolta con `None`
+    GRUPPO_SCONOSCIUTO = "gruppo_sconosciuto"  # non è un gruppo dell'utente
+    NON_A_SCADENZA = "non_a_scadenza"  # il gruppo non è `scadenza_reale`
+    SENZA_ACQUISTI = "senza_acquisti"  # nessun `inventory_item`: nessun ultimo acquisto
+    PRIMA_DELL_ACQUISTO = "prima_dell_acquisto"  # la data precede l'ultimo acquisto
+
+
+async def imposta_scadenza(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    group_id: uuid.UUID,
+    scadenza: date | None,
+) -> EsitoScadenza:
+    """Scrive la scadenza dell'ultimo acquisto del gruppo (`inventory_item.scadenza_reale`, ADR
+    0029 punto 4); `None` la toglie. Solo per i gruppi `scadenza_reale` con un `inventory_item`;
+    una data prima di `data_ultimo_acquisto` è di una confezione vecchia e si rifiuta.
+
+    Prende il lock del ricalcolo dell'utente: un ricalcolo in corso, che riscrive la scadenza
+    letta, non la sovrascrive. Le altre colonne cambiano al prossimo ricalcolo di chi chiama.
+    """
+    await _lock_del_magazzino(session, user_id)
+    riga = (
+        await session.execute(
+            select(ProductGroup.tipo_durata, InventoryItem.id, InventoryItem.data_ultimo_acquisto)
+            .outerjoin(
+                InventoryItem,
+                (InventoryItem.user_id == ProductGroup.user_id)
+                & (InventoryItem.group_id == ProductGroup.id),
+            )
+            .where(ProductGroup.user_id == user_id, ProductGroup.id == group_id)
+        )
+    ).one_or_none()
+    if riga is None:
+        return EsitoScadenza.GRUPPO_SCONOSCIUTO
+    if riga.tipo_durata != TipoDurata.SCADENZA_REALE.value:
+        return EsitoScadenza.NON_A_SCADENZA
+    if riga.id is None or riga.data_ultimo_acquisto is None:
+        return EsitoScadenza.SENZA_ACQUISTI
+    if scadenza is not None and scadenza < riga.data_ultimo_acquisto:
+        return EsitoScadenza.PRIMA_DELL_ACQUISTO
+    await session.execute(
+        update(InventoryItem)
+        .where(InventoryItem.user_id == user_id, InventoryItem.id == riga.id)
+        .values(scadenza_reale=scadenza)
+    )
+    return EsitoScadenza.SALVATA
+
+
+async def non_lo_compro_piu(
+    session: AsyncSession, *, user_id: uuid.UUID, group_id: uuid.UUID, oggi: date
+) -> bool:
+    """«Non lo compro più» (ADR 0029, punto 5): `product_group.non_lo_compro_piu_dal = oggi`. Il
+    gruppo resta fuori dalla lista finché un acquisto non è più recente (`fuori_dalla_lista`).
+    False se il gruppo non è dell'utente."""
+    scritto = await session.scalar(
+        update(ProductGroup)
+        .where(ProductGroup.user_id == user_id, ProductGroup.id == group_id)
+        .values(non_lo_compro_piu_dal=oggi)
+        .returning(ProductGroup.id)
+    )
+    return scritto is not None

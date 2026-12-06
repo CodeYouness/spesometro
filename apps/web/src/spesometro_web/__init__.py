@@ -72,7 +72,7 @@ def mount_ui(
         orologio=orologio,
         caricamento_acceso=caricamento_volantini_acceso,
     )
-    revisione.registra_pagine(session_factory=session_factory)
+    revisione.registra_pagine(session_factory=session_factory, orologio=orologio)
     magazzino.registra_pagine(session_factory=session_factory, orologio=orologio)
     lista.registra_pagine(
         servizio=servizio_lista

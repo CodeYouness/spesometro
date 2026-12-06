@@ -42,10 +42,10 @@ in `dialoghi.py`.
 
 import logging
 from decimal import Decimal
-from functools import partial
 
 from nicegui import ui
 from spesometro_core import Catena, UnitaDiVendita
+from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.revisione import (
     AbbinamentoInRevisione,
@@ -64,6 +64,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
+from spesometro_web.orologio import Orologio
 from spesometro_web.revisione.dialoghi import (
     ContestoRevisione,
     pulsante_cambia_gruppo,
@@ -272,7 +273,7 @@ def _mostra_messa_da_parte(riga: RigaMessaDaParte, contesto: ContestoRevisione) 
         )
 
 
-def registra(*, session_factory: FabbricaSessioni) -> None:
+def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
     @ui.page(PERCORSO_REVISIONE)
     async def pagina_revisione() -> RedirectResponse | None:
         # Dalla sessione, mai dall'URL; senza sessione il middleware ha già mandato al login.
@@ -315,11 +316,17 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
         async def aggiorna() -> None:
             await elenco.refresh()
 
+        async def ricalcola() -> bool:
+            # Il giorno al momento dell'azione, non all'apertura della pagina.
+            return await ricalcola_magazzino_dopo(
+                session_factory, user_id, oggi_in_italia(orologio())
+            )
+
         contesto = ContestoRevisione(
             session_factory=session_factory,
             user_id=user_id,
             aggiorna=aggiorna,
-            ricalcola=partial(ricalcola_magazzino_dopo, session_factory, user_id),
+            ricalcola=ricalcola,
         )
         ui.label("Coda di revisione").classes("text-2xl")
         ui.label(

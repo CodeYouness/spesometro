@@ -10,7 +10,7 @@ login finto (`UID`). Gli aiuti di `packages/db` (`dati_magazzino`) non si import
 
 import json
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -231,7 +231,7 @@ async def _latte_comprato(fabbrica: Fabbrica, **altri: Any) -> tuple[uuid.UUID, 
     latte = await _gruppo(fabbrica, "latte")
     uht = await _prodotto(fabbrica, latte, **altri)
     await _acquisto(fabbrica, uht, data_ora=GIORNO)
-    assert await ricalcola_magazzino_dopo(fabbrica, UID) is True
+    assert await ricalcola_magazzino_dopo(fabbrica, UID, date(2026, 11, 25)) is True
     assert await _gruppi_in_magazzino(fabbrica) == {latte}
     return latte, uht
 
@@ -252,6 +252,12 @@ async def test_dopo_cambia_gruppo_il_magazzino_passa_al_gruppo_nuovo(
 
     await user.should_not_see(marker=f"elemento-{uht}")
     assert await _gruppi_in_magazzino(fabbrica) == {fresco}
+    # Il ricalcolo usa il giorno dell'orologio dell'app (25/11): il latte del 2/11, 7 giorni,
+    # è «probabilmente finito».
+    async with fabbrica() as session:
+        assert await session.scalar(
+            select(InventoryItem.probabilmente_finito).where(InventoryItem.group_id == fresco)
+        )
 
 
 async def _alias(fabbrica: Fabbrica, product_id: uuid.UUID) -> uuid.UUID:

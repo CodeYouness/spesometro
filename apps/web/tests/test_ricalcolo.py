@@ -5,7 +5,7 @@ sale sempre."""
 import asyncio
 import uuid
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -19,6 +19,7 @@ from spesometro_web.matching import TIPO_MATCHING, esecuzione, payload_matching
 from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
 
 UTENTE = uuid.uuid4()
+OGGI = date(2026, 11, 25)
 
 
 def _database_giu() -> object:
@@ -28,7 +29,7 @@ def _database_giu() -> object:
 async def test_un_errore_del_database_da_false_e_finisce_nei_log_col_solo_tipo(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    riuscito = await ricalcola_magazzino_dopo(_database_giu, UTENTE)  # type: ignore[arg-type]
+    riuscito = await ricalcola_magazzino_dopo(_database_giu, UTENTE, OGGI)  # type: ignore[arg-type]
 
     assert riuscito is False
     assert "OperationalError" in caplog.text
@@ -41,7 +42,7 @@ def _cancellato() -> object:
 
 async def test_la_cancellazione_sale_sempre() -> None:
     with pytest.raises(asyncio.CancelledError):
-        await ricalcola_magazzino_dopo(_cancellato, UTENTE)  # type: ignore[arg-type]
+        await ricalcola_magazzino_dopo(_cancellato, UTENTE, OGGI)  # type: ignore[arg-type]
 
 
 # Dopo il `Job` di matching: `abbina_scontrino`, `completa` e `fallisci` finti (niente database).
@@ -135,10 +136,10 @@ async def test_il_ricalcolo_non_si_chiama_se_nessuna_riga_e_stata_trattata(
 ) -> None:
     # Righe tutte rimaste da abbinare, o nessuna riga (matching rieseguito): nulla di scritto.
     _abbina(monkeypatch, _esito(None, None))
-    chiamate: list[uuid.UUID] = []
+    chiamate: list[tuple[uuid.UUID, date]] = []
 
-    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
-        chiamate.append(user_id)
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID, oggi: date) -> bool:
+        chiamate.append((user_id, oggi))
         return True
 
     job = _job()
@@ -154,15 +155,16 @@ async def test_una_riga_messa_da_parte_basta_per_ricalcolare(
     coda: _Coda, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _abbina(monkeypatch, _esito(Passo.NON_PRODOTTO, None))
-    chiamate: list[uuid.UUID] = []
+    chiamate: list[tuple[uuid.UUID, date]] = []
 
-    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
-        chiamate.append(user_id)
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID, oggi: date) -> bool:
+        chiamate.append((user_id, oggi))
         return True
 
     await _esegui(ricalcolo, _job())  # type: ignore[arg-type]
 
-    assert chiamate == [UTENTE]
+    # Il giorno italiano dell'orologio del `Job`.
+    assert chiamate == [(UTENTE, OGGI)]
 
 
 async def test_la_cancellazione_durante_il_ricalcolo_sale(
@@ -170,7 +172,7 @@ async def test_la_cancellazione_durante_il_ricalcolo_sale(
 ) -> None:
     _abbina(monkeypatch, _esito(Passo.ALIAS))
 
-    async def ricalcolo(session_factory: object, user_id: uuid.UUID) -> bool:
+    async def ricalcolo(session_factory: object, user_id: uuid.UUID, oggi: date) -> bool:
         raise asyncio.CancelledError
 
     with pytest.raises(asyncio.CancelledError):

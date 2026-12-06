@@ -10,7 +10,7 @@ importano: i test di `apps` si raccolgono prima e il modulo non sarebbe ancora n
 import itertools
 import sys
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -112,7 +112,7 @@ async def _acquisto(
 
 async def _ricalcola(fabbrica: Fabbrica, user_id: uuid.UUID = UID) -> None:
     async with fabbrica() as session, session.begin():
-        await ricalcola_magazzino(session, user_id=user_id)
+        await ricalcola_magazzino(session, user_id=user_id, oggi=date(2026, 11, 25))
 
 
 def _ordine(user: User, *ids: uuid.UUID) -> list[uuid.UUID]:

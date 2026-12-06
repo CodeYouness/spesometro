@@ -218,6 +218,8 @@ class GruppoPerLista:
     livello_confidenza: LivelloConfidenza = LivelloConfidenza.BASSA
     residuo: Decimal | None = None
     durata_tipica_giorni: int | None = None
+    # `scadenza_reale`: giorni da oggi alla scadenza inserita a mano compresa; None senza data.
+    giorni_alla_scadenza: int | None = None
 
 
 def misura_del_gruppo(gruppo: GruppoPerLista, abituale: Catena) -> Misura | None:
@@ -439,17 +441,25 @@ def _in_ordine(righe: Iterable[Riga], catene: Sequence[Catena]) -> list[Riga]:
 
 
 def _scorta_ammessa(g: GruppoPerLista, extra: Decimal) -> bool:
-    """Regole per `tipo_durata` (SPEC §2.3, ADR 0026 punto 4)."""
+    """Regole per `tipo_durata` (SPEC §2.3, ADR 0026 punto 4, ADR 0029).
+
+    `non_deperibile`: sempre. `durata_stimata`: confidenza almeno media (`media` o `alta`) e la
+    durata tipica copre il consumo di quanto sarà in casa con margine del 50%. `scadenza_reale`:
+    solo con la scadenza inserita a mano, se i giorni fino alla scadenza compresa coprono il
+    consumo (senza margine); senza data nessuna scorta extra.
+    """
     if g.tasso_consumo is None or g.tasso_consumo <= 0:
         return False
     if g.tipo_durata is TipoDurata.NON_DEPERIBILE:
         return True
-    if g.tipo_durata is TipoDurata.SCADENZA_REALE:
-        return False  # finché non c'è la scadenza inserita a mano
-    if g.livello_confidenza is LivelloConfidenza.BASSA or g.durata_tipica_giorni is None:
-        return False
     in_casa = (g.residuo or Decimal(0)) + g.quantita + extra
     giorni_per_consumare = in_casa / g.tasso_consumo
+    if g.tipo_durata is TipoDurata.SCADENZA_REALE:
+        if g.giorni_alla_scadenza is None:
+            return False
+        return Decimal(g.giorni_alla_scadenza) >= giorni_per_consumare
+    if g.livello_confidenza is LivelloConfidenza.BASSA or g.durata_tipica_giorni is None:
+        return False
     return Decimal(g.durata_tipica_giorni) >= SCORTA_MARGINE_DURATA * giorni_per_consumare
 
 

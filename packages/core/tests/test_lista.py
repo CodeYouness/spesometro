@@ -436,6 +436,24 @@ def test_scorta_extra_regole_per_tipo_durata():
     assert len(aggiungi_scorta_extra(_base([lunga]), [lunga]).righe) == 1
 
 
+def test_scorta_extra_alla_confidenza_alta_come_alla_media():
+    # Livello 2 (ADR 0029): la regola vuole confidenza ≥ media, quindi anche `alta`.
+    alta = _pasta_in_offerta(
+        tipo_durata=TipoDurata.DURATA_STIMATA,
+        livello_confidenza=LivelloConfidenza.ALTA,
+        durata_tipica_giorni=21,
+    )
+    assert len(aggiungi_scorta_extra(_base([alta]), [alta]).righe) == 1
+
+
+def test_scorta_extra_scadenza_reale_solo_se_la_scadenza_copre_il_consumo():
+    # 1,4 kg a 0,1 al giorno = 14 giorni: la scadenza inserita deve coprirli, senza margine.
+    corta = _pasta_in_offerta(tipo_durata=TipoDurata.SCADENZA_REALE, giorni_alla_scadenza=13)
+    assert aggiungi_scorta_extra(_base([corta]), [corta]).righe == ()
+    giusta = _pasta_in_offerta(tipo_durata=TipoDurata.SCADENZA_REALE, giorni_alla_scadenza=14)
+    assert len(aggiungi_scorta_extra(_base([giusta]), [giusta]).righe) == 1
+
+
 def test_scorta_extra_limite_pezzi():
     o = _offerta(COOP, "1.00", unita=UnitaBase.PEZZO, limite_pezzi=3)
     g = _gruppo(
