@@ -9,8 +9,6 @@ import uuid
 
 from nicegui import ui
 
-from spesometro_web.sessione import utente_corrente_id
-
 TESTO_FASCIA = "Account demo: storico sintetico generato da script"
 
 _demo_user_id: uuid.UUID | None = None
@@ -26,9 +24,9 @@ def e_account_demo(user_id: uuid.UUID | None) -> bool:
     return user_id is not None and user_id == _demo_user_id
 
 
-def fascia_demo() -> None:
-    """La fascia in cima alla pagina, solo per l'account demo."""
-    if e_account_demo(utente_corrente_id()):
+def fascia_demo(user_id: uuid.UUID) -> None:
+    """La fascia in cima alla pagina, solo per l'account demo (`user_id` dalla sessione)."""
+    if e_account_demo(user_id):
         ui.label(TESTO_FASCIA).classes("w-full bg-amber-100 text-amber-900 px-3 py-1 rounded").mark(
             "fascia-demo"
         )

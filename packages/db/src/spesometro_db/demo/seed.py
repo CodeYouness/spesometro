@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
-from spesometro_core import Fonte, StatoProvenienza
+from spesometro_core import Fonte, StatoProvenienza, TipoVolantino
 from spesometro_core.magazzino import da_comprare
 from sqlalchemy import delete, func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -189,7 +189,7 @@ async def _scrivi(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> Non
                     "insegna": v.insegna,
                     "validita_da": v.validita_da,
                     "validita_a": v.validita_a,
-                    "tipo": "settimanale",
+                    "tipo": TipoVolantino.SETTIMANALE.value,
                     "numero_pagine": 1,
                     "url_origine": None,
                     "sha256": v.sha256,

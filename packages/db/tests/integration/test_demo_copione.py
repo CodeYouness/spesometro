@@ -34,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 Fabbrica = async_sessionmaker[AsyncSession]
 DEMO = uuid.UUID("0de70de7-0000-4000-8000-000000000002")
 MERCOLEDI = date(2026, 12, 16)
+VENERDI = date(2026, 12, 18)  # il giorno dell'ultimo seed in produzione
 DOMENICA = date(2026, 12, 20)
 
 
@@ -92,7 +93,9 @@ def _etichette(verdetti: list[OffertaConVerdetto]) -> dict[Etichetta, list[str]]
     return per_etichetta
 
 
-@pytest.mark.parametrize("oggi", [MERCOLEDI, DOMENICA], ids=["mercoledi", "domenica"])
+@pytest.mark.parametrize(
+    "oggi", [MERCOLEDI, VENERDI, DOMENICA], ids=["mercoledi", "venerdi", "domenica"]
+)
 async def test_copione_delle_offerte(fabbrica: Fabbrica, oggi: date) -> None:
     demo = await _demo(fabbrica, oggi)
     etichette = _etichette(demo.verdetti)
@@ -135,7 +138,9 @@ async def test_copione_delle_offerte(fabbrica: Fabbrica, oggi: date) -> None:
     }
 
 
-@pytest.mark.parametrize("oggi", [MERCOLEDI, DOMENICA], ids=["mercoledi", "domenica"])
+@pytest.mark.parametrize(
+    "oggi", [MERCOLEDI, VENERDI, DOMENICA], ids=["mercoledi", "venerdi", "domenica"]
+)
 async def test_copione_del_magazzino(fabbrica: Fabbrica, oggi: date) -> None:
     demo = await _demo(fabbrica, oggi)
     livelli = {v.stima.livello for v in demo.voci}
@@ -150,7 +155,9 @@ async def test_copione_del_magazzino(fabbrica: Fabbrica, oggi: date) -> None:
     assert 12 <= len(da_prendere) <= 18, da_prendere
 
 
-@pytest.mark.parametrize("oggi", [MERCOLEDI, DOMENICA], ids=["mercoledi", "domenica"])
+@pytest.mark.parametrize(
+    "oggi", [MERCOLEDI, VENERDI, DOMENICA], ids=["mercoledi", "venerdi", "domenica"]
+)
 async def test_copione_della_lista(fabbrica: Fabbrica, oggi: date) -> None:
     demo = await _demo(fabbrica, oggi)
     p = demo.proposta

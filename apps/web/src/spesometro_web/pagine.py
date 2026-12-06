@@ -163,7 +163,7 @@ def registra_pagine(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo()
+        fascia_demo(user_id)
 
         def esci() -> None:
             app.storage.user.clear()

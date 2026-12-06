@@ -84,7 +84,8 @@ VARIABILE_DEMO = "DEMO_USER_ID"
 
 def _demo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
     """Mancante o vuota: nessun account demo; un valore che non è un UUID ferma l'avvio."""
-    valore = ambiente.get(VARIABILE_DEMO, "")
+    # Spazi tolti come fa il comando `spesometro_db.demo`: stesso valore, stesso esito.
+    valore = ambiente.get(VARIABILE_DEMO, "").strip()
     if not valore:
         return None
     try:

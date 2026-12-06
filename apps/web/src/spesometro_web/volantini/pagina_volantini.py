@@ -42,7 +42,7 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo()
+        fascia_demo(user_id)
         ui.label("Volantini").classes("text-2xl")
         with ui.row():
             ui.link("Home", "/").mark("link-home")

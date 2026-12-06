@@ -520,11 +520,11 @@ def _scontrini(oggi: date) -> list[Scontrino]:
 
 
 def validita_dei_volantini(oggi: date) -> tuple[date, date]:
-    """Da lunedì a domenica della settimana di `oggi`; il sabato e la domenica fino alla
-    domenica della settimana dopo, così la demo resta valida almeno 3 giorni."""
+    """Da lunedì a domenica della settimana di `oggi`; da venerdì a domenica fino alla
+    domenica della settimana dopo, così la demo resta valida almeno 3 giorni dopo il seed."""
     lunedi = oggi - timedelta(days=oggi.weekday())
     domenica = lunedi + timedelta(days=6)
-    if oggi.weekday() >= 5:
+    if oggi.weekday() >= 4:
         domenica += timedelta(days=7)
     return lunedi, domenica
 
@@ -563,7 +563,9 @@ def _offerta(
         chiave=chiave,
         testo_grezzo=testo,
         group_id=None if gruppo is None else id_demo(f"gruppo/{gruppo}"),
-        product_id=None if gruppo is None else id_demo(f"prodotto/{gruppo}"),
+        # Abbinata per gruppo (ADR 0023): il testo del volantino non è un alias esatto di uno
+        # scontrino, quindi nessun prodotto; gli attributi vengono dai prodotti del gruppo.
+        product_id=None,
         prezzo_confezione=D(prezzo_confezione),
         prezzo_unitario=unitario,
         unita=unita,
