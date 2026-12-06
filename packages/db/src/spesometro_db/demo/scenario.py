@@ -309,8 +309,8 @@ VOCI: tuple[_Voce, ...] = (
           {L: "INSALATA MISTA BUSTA"}),
     _Voce("pomodori", "Pomodori", K.VERDURA, UnitaBase.KG,
           "Pomodori", None,
-          "B0", (0, 1, 2, 3, 4), (), D("0.8"), D("2.49"),
-          {L: "POMODORI", E: "POMODORO KG"}, peso_variabile=True),
+          "B0", (), (), D("0.8"), D("2.49"),
+          {L: "POMODORI"}, peso_variabile=True),
     _Voce("patate", "Patate", K.VERDURA, UnitaBase.KG,
           "Patate a pasta gialla 2 kg", (D(2), "kg", D(2)),
           "M0", (), (), D(1), D("1.79"),
@@ -337,8 +337,8 @@ VOCI: tuple[_Voce, ...] = (
           {L: "TONNO OLIO OLIVA 3X80G"}, attributi=(A.PESCE,)),
     _Voce("zucchine", "Zucchine", K.VERDURA, UnitaBase.KG,
           "Zucchine", None,
-          "B0", (), (0, 1, 2, 3), D("0.7"), D("1.99"),
-          {L: "ZUCCHINE", C: "ZUCCHINE SCURE KG"}, peso_variabile=True),
+          "B0", (), (), D("0.7"), D("1.99"),
+          {L: "ZUCCHINE"}, peso_variabile=True),
     _Voce("carote", "Carote", K.VERDURA, UnitaBase.KG,
           "Carote 1 kg", (D(1), "kg", D(1)),
           "M2", (), (), D(1), D("0.99"),
@@ -580,6 +580,8 @@ def _offerta(
 KG, LT, PZ = UnitaBase.KG, UnitaBase.L, UnitaBase.PEZZO
 
 
+# Le «conviene» sono 9 in tutto: la home ne mostra al più 10 (`OFFERTE_IN_HOME`), così sotto
+# resta posto per una «storico insufficiente». Le offerte di contorno stanno nella norma.
 # fmt: off
 def _offerte_lidl() -> tuple[Offerta, ...]:
     o = _offerta
@@ -604,13 +606,13 @@ def _offerte_lidl() -> tuple[Offerta, ...]:
         # Senza gruppo: resta in `/offerte` come non abbinata.
         o(L, "padella", "Padella antiaderente 28 cm", "9.99", gruppo=None),
         o(L, "riso", "Riso carnaroli 1 kg", "2.39", gruppo="riso", confezione=("1", KG)),
-        o(L, "tonno", "Tonno all'olio di oliva 3x80 g", "2.45", gruppo="tonno",
-          confezione=("0.24", KG), barrato="2.79", sconto=12),
+        o(L, "tonno", "Tonno all'olio di oliva 3x80 g", "2.59", gruppo="tonno",
+          confezione=("0.24", KG), barrato="2.79", sconto=7),
         o(L, "mele", "Mele golden al kg", "1.89", gruppo="mele", confezione=("1", KG)),
         o(L, "insalata", "Insalata mista in busta", "0.89", gruppo="insalata",
           confezione=("1", PZ), barrato="0.99", sconto=10),
-        o(L, "detersivo", "Detersivo per piatti al limone", "1.09", gruppo="detersivo",
-          confezione=("1", PZ), barrato="1.29", sconto=15),
+        o(L, "detersivo", "Detersivo per piatti al limone", "1.19", gruppo="detersivo",
+          confezione=("1", PZ), barrato="1.29", sconto=8),
     )
 
 
@@ -640,7 +642,7 @@ def _offerte_eurospin() -> tuple[Offerta, ...]:
           confezione=("0.7", KG)),
         o(E, "riso", "Riso carnaroli 1 kg", "2.69", gruppo="riso", confezione=("1", KG)),
         o(E, "succo", "Succo di pesca 1 L", "1.15", gruppo="succo", confezione=("1", LT)),
-        o(E, "zucchine", "Zucchine al kg", "1.79", gruppo="zucchine", confezione=("1", KG)),
+        o(E, "zucchine", "Zucchine al kg", "1.89", gruppo="zucchine", confezione=("1", KG)),
         o(E, "piselli", "Piselli fini surgelati 450 g", "1.39", gruppo="piselli",
           confezione=("0.45", KG)),
     )
@@ -668,11 +670,11 @@ def _offerte_coop() -> tuple[Offerta, ...]:
           confezione=("1", LT)),
         o(C, "caffe", "Caffè macinato per moka 250 g", "3.49", gruppo="caffe",
           confezione=("0.25", KG)),
-        o(C, "arance", "Arance da tavola al kg", "1.69", gruppo="arance",
-          confezione=("1", KG), barrato="1.99", sconto=15),
+        o(C, "arance", "Arance da tavola al kg", "1.79", gruppo="arance",
+          confezione=("1", KG), barrato="1.99", sconto=10),
         o(C, "mele", "Mele golden al kg", "2.49", gruppo="mele", confezione=("1", KG)),
-        o(C, "dentifricio", "Dentifricio al fluoro 75 ml", "1.29", gruppo="dentifricio",
-          confezione=("1", PZ), barrato="1.49", sconto=13),
+        o(C, "dentifricio", "Dentifricio al fluoro 75 ml", "1.39", gruppo="dentifricio",
+          confezione=("1", PZ), barrato="1.49", sconto=7),
         o(C, "burro", "Burro 250 g", "2.49", gruppo="burro", confezione=("0.25", KG)),
     )
 
