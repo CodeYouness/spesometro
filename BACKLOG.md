@@ -69,4 +69,4 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **`HEAD /health` risponde 404** (verifica di S2-11 sul deploy, 3/12). È servito solo `GET`: un monitor che usa `HEAD` vede l'app giù.
 - **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
 - **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
-
+- **Scorta extra in un'altra catena** (verifica della demo sul deploy, 6/12). Se l'offerta forte è in una catena diversa da quella della riga del gruppo, `aggiungi_scorta_extra` apre una seconda riga dello stesso gruppo (acqua da Lidl e da Eurospin). Nella demo evitato dallo scenario; con dati reali può capitare. Cura possibile: spostare tutta la riga nella catena dell'offerta se conviene, oppure scorta extra solo nella catena della riga.

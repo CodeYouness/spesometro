@@ -175,3 +175,9 @@ async def test_copione_della_lista(fabbrica: Fabbrica, oggi: date) -> None:
     assert any(r.prezzo is None for r in righe), "nessuna riga «prezzo sconosciuto»"
     assert any(MotivoScarto.DA_VERIFICARE in r.scarti for r in righe), "nessun «da verificare»"
     assert any(MotivoScarto.SERVE_CARTA in r.scarti for r in righe)
+    # Un gruppo, una riga: la scorta extra non apre una seconda riga in un'altra catena.
+    gruppi = [r.group_id for r in righe]
+    assert len(gruppi) == len(set(gruppi)), [(r.nome, r.catena) for r in righe]
+    # Quantità plausibili per una coppia (il pane fresco non si compra a 5 filoni).
+    pane = next(r for r in righe if r.nome == "Pane fresco")
+    assert pane.quantita <= 3, pane
