@@ -141,7 +141,7 @@ async def test_contenuto_a_blocchi_viene_unito(httpx2_mock) -> None:
         ("length", MotivoArresto.TRONCATA),
         ("model_length", MotivoArresto.TRONCATA),
         ("error", MotivoArresto.ALTRO),
-        ("tool_calls", MotivoArresto.ALTRO),
+        ("tool_calls", MotivoArresto.ALTRO),  # solo `conversa` lo distingue
     ],
 )
 async def test_il_motivo_di_arresto_e_normalizzato(

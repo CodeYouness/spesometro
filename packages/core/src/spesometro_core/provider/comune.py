@@ -4,7 +4,7 @@ Le differenze tra gli SDK (formato delle immagini, parametri) restano in ciascun
 """
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from langsmith import traceable
 
@@ -16,10 +16,13 @@ def _senza_dati(_: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def traccia_provider(nome: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-    """Decoratore di `genera`: una traccia LLM `provider.<nome>` con ingressi e uscite vuoti."""
+def traccia_provider(
+    nome: str, run_type: Literal["llm", "embedding"] = "llm"
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Decoratore delle chiamate ai provider (`genera`, `conversa`, `incorpora`): una traccia
+    `provider.<nome>` con ingressi e uscite vuoti."""
     return traceable(
-        run_type="llm",
+        run_type=run_type,
         name=f"provider.{nome}",
         process_inputs=_senza_dati,
         process_outputs=_senza_dati,

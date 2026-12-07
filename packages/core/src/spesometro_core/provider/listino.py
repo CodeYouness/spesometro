@@ -44,6 +44,17 @@ LISTINO: dict[str, PrezzoModello] = {
         ingresso_per_mtok=Decimal("0.15"),
         uscita_per_mtok=Decimal("0.60"),
     ),
+    # Embedding della chat (ADR 0031): solo ingresso, 0,10 $ per milione di token (pagina prezzi
+    # di Mistral verificata il 7/12/2026). La risposta può nominare il modello senza la data:
+    # stessa voce per i due nomi.
+    "mistral-embed-2312": PrezzoModello(
+        ingresso_per_mtok=Decimal("0.10"),
+        uscita_per_mtok=Decimal("0"),
+    ),
+    "mistral-embed": PrezzoModello(
+        ingresso_per_mtok=Decimal("0.10"),
+        uscita_per_mtok=Decimal("0"),
+    ),
 }
 
 
