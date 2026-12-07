@@ -25,6 +25,7 @@ MODULI_PURI = [
     "rasterizzazione",
     "verdetto",
     "lista",
+    "guardrail",
 ]
 
 
