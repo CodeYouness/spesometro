@@ -1,0 +1,232 @@
+"""Pagina `/chat` (ADR 0031): la conversazione aperta dell'utente con la chat sui dati.
+
+Utente dalla sessione, mai dall'URL. Messaggi della conversazione aperta (domanda a destra,
+risposta a sinistra con la riga «Fonti» in piccolo, errori in grigio), campo di testo (al più
+`LUNGHEZZA_MASSIMA_DOMANDA` caratteri, controllati anche lato server) con invio da tastiera e
+«Chiedi», «Nuova conversazione». A conversazione vuota, tre domande d'esempio cliccabili. Durante
+la risposta campo e pulsanti disabilitati e «Sto cercando…»; nessuno streaming.
+
+La risposta (`rispondi`) gira in un task di NiceGUI (`background_tasks`) atteso con
+`asyncio.shield`: se l'utente lascia la pagina, la risposta si calcola e si salva comunque; la
+ritrova alla prossima apertura. `CancelledError` sale sempre. Col database giù un messaggio, non
+un errore. Senza provider (manca `MISTRAL_API_KEY`) la pagina dice «Chat non configurata».
+
+Selettori per i test: `chat-messaggi` (contenitore, figli in ordine), `messaggio-utente`,
+`messaggio-risposta`, `messaggio-errore`, `fonti`, `chat-vuota`, `esempio-0`..`esempio-2`,
+`domanda`, `chiedi`, `nuova-conversazione`, `sto-cercando`, `chat-non-configurata`,
+`chat-non-disponibile`, `link-home`.
+"""
+
+import asyncio
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import date
+
+from nicegui import background_tasks, ui
+from spesometro_core import RuoloChat
+from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA
+from spesometro_core.provider.chat import Incorporatore, ProviderChat
+from spesometro_core.scontrino import oggi_in_italia
+from spesometro_db.chat import MessaggioSalvato, archivia_conversazione, messaggi_aperti
+from spesometro_db.chat_risposta import (
+    DomandaNonValida,
+    Rifiutata,
+    Risposto,
+    StrumentiChat,
+    rispondi,
+)
+from spesometro_db.coda import FabbricaSessioni
+from sqlalchemy.exc import SQLAlchemyError
+from starlette.responses import RedirectResponse
+
+from spesometro_web.chat import testi
+from spesometro_web.demo import fascia_demo
+from spesometro_web.orologio import Orologio
+from spesometro_web.sessione import utente_corrente_id
+
+log = logging.getLogger(__name__)
+
+PERCORSO_CHAT = "/chat"
+
+# Database giù. Non `Exception`: `CancelledError` e gli errori di programma salgono.
+_ERRORI_DEL_DATABASE = (SQLAlchemyError, OSError)
+
+
+@dataclass(frozen=True, slots=True)
+class _Avviso:
+    testo: str
+    tipo: str
+
+
+def mostra_messaggio(messaggio: MessaggioSalvato) -> None:
+    """Un messaggio nel contenitore corrente: domanda a destra, risposta a sinistra con le
+    fonti, errori in grigio."""
+    if messaggio.ruolo is RuoloChat.UTENTE:
+        with ui.chat_message(sent=True).mark("messaggio-utente"):
+            ui.label(messaggio.testo)
+        return
+    if messaggio.errore:
+        with (
+            ui.chat_message(sent=False)
+            .props("bg-color=grey-3 text-color=grey-8")
+            .mark("messaggio-errore")
+        ):
+            ui.label(messaggio.testo)
+        return
+    with ui.chat_message(sent=False).mark("messaggio-risposta"):
+        ui.label(messaggio.testo).style("white-space: pre-wrap")
+        ui.label(testi.riga_delle_fonti(messaggio.fonti)).classes("text-caption").mark("fonti")
+
+
+def registra(
+    *,
+    session_factory: FabbricaSessioni,
+    orologio: Orologio,
+    provider: ProviderChat | None,
+    incorporatore: Incorporatore | None,
+) -> None:
+    @ui.page(PERCORSO_CHAT)
+    async def pagina_chat() -> RedirectResponse | None:
+        user_id = utente_corrente_id()
+        if user_id is None:
+            return RedirectResponse("/login")
+        fascia_demo(user_id)
+
+        # Le notifiche partono da qui: i bottoni possono sparire col ridisegno.
+        avvisi = ui.label(testi.TITOLO).classes("text-2xl")
+
+        def avvisa(testo: str, tipo: str | None = None) -> None:
+            with avvisi:
+                ui.notify(testo, type=tipo)
+
+        ui.link("Home", "/").mark("link-home")
+        if provider is None:
+            ui.label(testi.TESTO_NON_CONFIGURATA).mark("chat-non-configurata")
+            return None
+        ui.label(testi.TESTO_SOLA_LETTURA).classes("text-caption")
+
+        try:
+            async with session_factory() as session:
+                messaggi = await messaggi_aperti(session, user_id=user_id)
+        except _ERRORI_DEL_DATABASE as errore:
+            log.warning("Chat non letta: %s", type(errore).__name__)
+            ui.label(testi.TESTO_NON_DISPONIBILE).mark("chat-non-disponibile")
+            return None
+
+        elenco = ui.column().classes("w-full max-w-2xl").mark("chat-messaggi")
+        esempi = ui.column().mark("chat-vuota")
+
+        def mostra_esempi() -> None:
+            esempi.clear()
+            with esempi:
+                ui.label(testi.TESTO_CONVERSAZIONE_VUOTA)
+                for i, esempio in enumerate(testi.DOMANDE_DI_ESEMPIO):
+                    ui.button(esempio, on_click=lambda e=esempio: chiedi(e)).props(
+                        "flat no-caps"
+                    ).mark(f"esempio-{i}")
+
+        with elenco:
+            for messaggio in messaggi:
+                mostra_messaggio(messaggio)
+        if not messaggi:
+            mostra_esempi()
+
+        attesa = ui.row().classes("items-center")
+        with ui.row().classes("items-center w-full max-w-2xl"):
+            campo = (
+                ui.input(placeholder=testi.TESTO_SEGNAPOSTO)
+                .props(f"maxlength={LUNGHEZZA_MASSIMA_DOMANDA} counter")
+                .classes("grow")
+                .on("keydown.enter", lambda: chiedi(campo.value))
+                .mark("domanda")
+            )
+            pulsante = ui.button(testi.TESTO_CHIEDI, on_click=lambda: chiedi(campo.value)).mark(
+                "chiedi"
+            )
+        nuova = (
+            ui.button(testi.TESTO_NUOVA_CONVERSAZIONE, on_click=lambda: nuova_conversazione())
+            .props("flat")
+            .mark("nuova-conversazione")
+        )
+        in_corso = False
+
+        def occupato(si: bool) -> None:
+            nonlocal in_corso
+            in_corso = si
+            for elemento in (campo, pulsante, nuova, *esempi.descendants()):
+                if isinstance(elemento, ui.input | ui.button):
+                    elemento.set_enabled(not si)
+            attesa.clear()
+            if si:
+                with attesa:
+                    ui.spinner(size="sm")
+                    ui.label(testi.TESTO_STO_CERCANDO).mark("sto-cercando")
+
+        async def chiedi(testo: str) -> None:
+            # Input svuotato = '' in NiceGUI 4.0, mai `None`.
+            domanda = (testo or "").strip()
+            if in_corso or not domanda:
+                return
+            if len(domanda) > LUNGHEZZA_MASSIMA_DOMANDA:
+                avvisa(testi.TESTO_TROPPO_LUNGA, "warning")
+                return
+            occupato(True)
+            oggi = oggi_in_italia(orologio())
+            # Un task di NiceGUI, non legato al client: se l'utente lascia la pagina la risposta
+            # si salva lo stesso. `shield`: la cancellazione di questo handler non lo ferma.
+            lavoro = background_tasks.create(
+                _rispondi(domanda, user_id=user_id, oggi=oggi), name="chat"
+            )
+            try:
+                esito = await asyncio.shield(lavoro)
+            finally:
+                occupato(False)
+            if isinstance(esito, _Avviso):
+                avvisa(esito.testo, esito.tipo)
+                return
+            campo.set_value("")
+            esempi.clear()
+            with elenco:
+                mostra_messaggio(esito.domanda)
+                mostra_messaggio(esito.risposta)
+
+        async def _rispondi(domanda: str, *, user_id: uuid.UUID, oggi: date) -> Risposto | _Avviso:
+            """`rispondi`, con gli errori attesi resi come avvisi: il task non solleva mai per
+            loro, anche se nessuno lo aspetta più (pagina lasciata)."""
+            assert provider is not None
+            try:
+                esito = await rispondi(
+                    session_factory,
+                    user_id=user_id,
+                    domanda=domanda,
+                    provider=provider,
+                    strumenti=StrumentiChat(
+                        session_factory, user_id=user_id, oggi=oggi, incorporatore=incorporatore
+                    ),
+                    orologio=orologio,
+                    oggi=oggi,
+                )
+            except DomandaNonValida:
+                return _Avviso(testi.TESTO_TROPPO_LUNGA, "warning")
+            except _ERRORI_DEL_DATABASE as errore:
+                log.warning("Domanda non salvata: %s", type(errore).__name__)
+                return _Avviso(testi.TESTO_NON_SALVATA, "negative")
+            if isinstance(esito, Rifiutata):
+                return _Avviso(esito.messaggio, "warning")
+            return esito
+
+        async def nuova_conversazione() -> None:
+            if in_corso:
+                return
+            try:
+                async with session_factory() as session, session.begin():
+                    await archivia_conversazione(session, user_id=user_id, adesso=orologio())
+            except _ERRORI_DEL_DATABASE as errore:
+                log.warning("Conversazione non archiviata: %s", type(errore).__name__)
+                avvisa(testi.TESTO_NON_ARCHIVIATA, "negative")
+                return
+            elenco.clear()
+            mostra_esempi()
+
+        return None

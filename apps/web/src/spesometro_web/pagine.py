@@ -11,6 +11,7 @@ from nicegui import app, ui
 from spesometro_core import StatoJob
 from starlette.responses import RedirectResponse
 
+from spesometro_web.chat import PERCORSO_CHAT
 from spesometro_web.demo import fascia_demo
 from spesometro_web.esiti import (
     CredenzialiErrate,
@@ -178,6 +179,7 @@ def registra_pagine(
         ui.link("Preferenze", PERCORSO_PREFERENZE).mark("link-preferenze")
         ui.link("Volantini", "/volantini").mark("link-volantini")
         ui.link("Offerte", "/offerte").mark("link-offerte")
+        ui.link("Chat", PERCORSO_CHAT).mark("link-chat")
         ui.button("Esci", on_click=esci).mark("esci")
         try:
             bozze = await bozze_aperte(user_id)
