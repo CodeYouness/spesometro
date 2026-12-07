@@ -45,6 +45,8 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
         "receipt_line",
         "shopping_list",
         "inventory_feedback",
+        "chat_conversation",
+        "chat_message",
         "checkpoint_migrations",
         "checkpoints",
         "checkpoint_blobs",
@@ -56,6 +58,30 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
 def test_downgrade_lascia_pg_trgm(migrated: Config, sql: Sql) -> None:
     command.downgrade(migrated, "base")
     assert sql("SELECT 1 FROM pg_extension WHERE extname = 'pg_trgm'")
+
+
+def test_downgrade_lascia_vector(migrated: Config, sql: Sql) -> None:
+    command.downgrade(migrated, "base")
+    assert sql("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
+
+
+def test_vector_attiva_nello_schema_extensions(migrated: Config, sql: Sql) -> None:
+    righe = sql(
+        "SELECT n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace"
+        " WHERE e.extname = 'vector'"
+    )
+    assert [r["nspname"] for r in righe] == ["extensions"]
+
+
+def test_downgrade_a_0007_toglie_chat_ed_embedding(migrated: Config, sql: Sql) -> None:
+    command.downgrade(migrated, "0007")
+    tabelle = {r["tablename"] for r in sql("SELECT tablename FROM pg_tables")}
+    assert not {"chat_conversation", "chat_message"} & tabelle
+    assert not sql(
+        "SELECT 1 FROM information_schema.columns"
+        " WHERE table_name = 'offer' AND column_name = 'embedding'"
+    )
+    command.upgrade(migrated, "head")
 
 
 SCHEMA_PG_TRGM = (
@@ -752,3 +778,74 @@ def test_date_di_non_lo_compro_piu_e_del_lotto_nulle_di_default(migrated: Config
     assert (riga["finito_il"], riga["in_casa_fino_al"]) == (None, None)
     gruppo = sql("SELECT non_lo_compro_piu_dal FROM product_group WHERE id = $1", gid)[0]
     assert gruppo["non_lo_compro_piu_dal"] is None
+
+
+def _conversazione(sql: Sql, uid: uuid.UUID, *, archiviata: bool = False) -> uuid.UUID:
+    return sql(
+        "INSERT INTO chat_conversation (id, user_id, archiviata_il)"
+        " VALUES ($1, $2, CASE WHEN $3 THEN now() END) RETURNING id",
+        uuid.uuid4(),
+        uid,
+        archiviata,
+    )[0]["id"]
+
+
+def test_una_sola_conversazione_aperta_per_utente(migrated: Config, sql: Sql) -> None:
+    uid, altro = _nuovo_utente(sql), _nuovo_utente(sql)
+    _conversazione(sql, uid)
+    _conversazione(sql, uid, archiviata=True)
+    _conversazione(sql, uid, archiviata=True)
+    _conversazione(sql, altro)
+    with pytest.raises(asyncpg.UniqueViolationError):
+        _conversazione(sql, uid)
+
+
+def test_messaggio_su_conversazione_di_un_altro_utente_respinto(migrated: Config, sql: Sql) -> None:
+    uid, altro = _nuovo_utente(sql), _nuovo_utente(sql)
+    conversazione = _conversazione(sql, altro)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        sql(
+            "INSERT INTO chat_message (id, user_id, conversation_id, ruolo, testo)"
+            " VALUES ($1, $2, $3, 'utente', 'ciao')",
+            uuid.uuid4(),
+            uid,
+            conversazione,
+        )
+
+
+def test_ruolo_del_messaggio_fuori_dall_insieme_respinto(migrated: Config, sql: Sql) -> None:
+    uid = _nuovo_utente(sql)
+    conversazione = _conversazione(sql, uid)
+    with pytest.raises(asyncpg.CheckViolationError):
+        sql(
+            "INSERT INTO chat_message (id, user_id, conversation_id, ruolo, testo)"
+            " VALUES ($1, $2, $3, 'sistema', 'ciao')",
+            uuid.uuid4(),
+            uid,
+            conversazione,
+        )
+
+
+def test_cancellazione_dell_utente_porta_via_conversazioni_e_messaggi(
+    migrated: Config, sql: Sql
+) -> None:
+    uid = _nuovo_utente(sql)
+    conversazione = _conversazione(sql, uid)
+    sql(
+        "INSERT INTO chat_message (id, user_id, conversation_id, ruolo, testo, fonti, costo_usd)"
+        " VALUES ($1, $2, $3, 'assistente', 'ok', '[]'::jsonb, 0.0012)",
+        uuid.uuid4(),
+        uid,
+        conversazione,
+    )
+    sql("DELETE FROM app_user WHERE id = $1", uid)
+    assert sql("SELECT 1 FROM chat_conversation") == []
+    assert sql("SELECT 1 FROM chat_message") == []
+
+
+def test_embedding_dell_offerta_a_1024_dimensioni(migrated: Config, sql: Sql) -> None:
+    riga = sql(
+        "SELECT format_type(atttypid, atttypmod) AS tipo FROM pg_attribute"
+        " WHERE attrelid = 'offer'::regclass AND attname = 'embedding'"
+    )
+    assert riga[0]["tipo"] == "extensions.vector(1024)"

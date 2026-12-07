@@ -99,3 +99,10 @@ class StatoListaSpesa(StrEnum):
     PROPOSTA = "proposta"
     APPROVATA = "approvata"
     SCARTATA = "scartata"
+
+
+class RuoloChat(StrEnum):
+    """Chi ha scritto un messaggio della chat: la domanda dell'utente o la risposta."""
+
+    UTENTE = "utente"
+    ASSISTENTE = "assistente"

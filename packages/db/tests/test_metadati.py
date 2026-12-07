@@ -16,9 +16,11 @@ from spesometro_core import (
     UnitaBase,
     UnitaDiVendita,
 )
-from spesometro_core.enumerazioni import TipoFeedback
+from spesometro_core.enumerazioni import RuoloChat, TipoFeedback
 from spesometro_db import Base
 from spesometro_db.models import (
+    ChatConversation,
+    ChatMessage,
     Exclusion,
     Flyer,
     GroupAlternative,
@@ -78,7 +80,7 @@ def test_ogni_chiave_esterna_tra_tabelle_utente_include_user_id() -> None:
                 for u in fk.referred_table.constraints
                 if isinstance(u, UniqueConstraint)
             ), fk.name
-    assert viste == 12
+    assert viste == 13
 
 
 def test_set_null_annulla_solo_la_colonna_del_riferimento() -> None:
@@ -338,3 +340,17 @@ def test_date_di_non_lo_compro_piu_e_del_feedback_sul_lotto_facoltative() -> Non
     ):
         assert type(colonna.type).__name__ == "Date", colonna.name
         assert colonna.nullable, colonna.name
+
+
+def test_chat_una_conversazione_aperta_e_ruoli_di_core() -> None:
+    (indice,) = [i for i in ChatConversation.__table__.indexes if i.unique]
+    assert [c.name for c in indice.columns] == ["user_id"]
+    assert "archiviata_il IS NULL" in str(indice.dialect_options["postgresql"]["where"])
+    assert _valori_check(ChatMessage.__table__, "ruolo") == {r.value for r in RuoloChat}
+    assert type(ChatMessage.__table__.c.costo_usd.type).__name__ == "Numeric"
+
+
+def test_embedding_dell_offerta_nullable_a_1024_dimensioni() -> None:
+    colonna = Offer.__table__.c.embedding
+    assert colonna.nullable
+    assert colonna.type.get_col_spec() == "extensions.vector(1024)"

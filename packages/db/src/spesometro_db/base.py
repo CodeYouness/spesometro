@@ -2,9 +2,12 @@
 
 import uuid
 from enum import StrEnum
+from typing import Any
 
+from pgvector.sqlalchemy import VECTOR
 from sqlalchemy import CheckConstraint, ForeignKey, ForeignKeyConstraint, MetaData, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql.base import ischema_names
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 # Nomi deterministici: la migrazione e `alembic check` non dipendono dai nomi di Postgres.
@@ -71,3 +74,22 @@ def fk_stesso_utente(colonna: str, tabella: str, *, set_null: bool = False) -> F
         [f"{tabella}.id", f"{tabella}.user_id"],
         ondelete=f"SET NULL ({colonna})" if set_null else "CASCADE",
     )
+
+
+# Dimensioni di `mistral-embed-2312` (ADR 0031).
+DIMENSIONI_EMBEDDING = 1024
+
+
+class VettoreEmbedding(VECTOR):
+    """`vector(n)` di pgvector, qualificato con lo schema `extensions` dove sta l'estensione
+    (come `pg_trgm`, advisor Supabase lint 0014): il tipo si trova anche senza `extensions` nel
+    `search_path`. Valori in Python: liste di `float`."""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return f"extensions.vector({self.dim})"
+
+
+# Riflessione (`alembic check`): Postgres nomina il tipo con lo schema, fuori dal `search_path`.
+ischema_names["extensions.vector"] = VettoreEmbedding

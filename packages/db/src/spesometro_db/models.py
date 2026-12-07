@@ -10,6 +10,7 @@ from spesometro_core import (
     CondizioneOfferta,
     Fonte,
     LivelloConfidenza,
+    RuoloChat,
     StatoJob,
     StatoListaSpesa,
     StatoProvenienza,
@@ -38,8 +39,10 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from spesometro_db.base import (
+    DIMENSIONI_EMBEDDING,
     USER_TABLE,
     Base,
+    VettoreEmbedding,
     check_array_in,
     check_in,
     fk_stesso_utente,
@@ -300,6 +303,9 @@ class Offer(Provenienza, Base):
     # Dimensione della confezione come letta dal volantino, nell'unità `confezione_unita`.
     confezione_quantita: Mapped[Decimal | None] = mapped_column(Numeric)
     confezione_unita: Mapped[str | None] = mapped_column(Text)
+    # Embedding `mistral-embed` del testo dell'offerta (ADR 0031), per `cerca_nei_volantini`
+    # della chat; scansione esatta, nessun indice (ADR 0010). `None` finché non è calcolato.
+    embedding: Mapped[list[float] | None] = mapped_column(VettoreEmbedding(DIMENSIONI_EMBEDDING))
 
 
 class Receipt(Base):
@@ -464,3 +470,57 @@ class ShoppingList(Base):
     risparmio: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     spiegazione: Mapped[list | None] = mapped_column(JSONB)
     testo: Mapped[str | None] = mapped_column(Text)
+
+
+class ChatConversation(Base):
+    """Conversazione della chat (ADR 0031): al più una aperta (non archiviata) per utente;
+    «Nuova conversazione» la archivia."""
+
+    __tablename__ = "chat_conversation"
+    __table_args__ = (
+        unico_utente_id(),
+        Index(
+            "uq_chat_conversation_user_id_aperta",
+            "user_id",
+            unique=True,
+            postgresql_where=text("archiviata_il IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    creata_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    archiviata_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ChatMessage(Base):
+    """Una domanda (redatta, ADR 0007) o una risposta della chat, con fonti, token e costo.
+
+    I risultati intermedi dei tool non si salvano. `costo_usd` è la somma di tutte le chiamate
+    della domanda (chat ed embedding) e conta nella spesa del giorno dei guardrail.
+    """
+
+    __tablename__ = "chat_message"
+    __table_args__ = (
+        fk_stesso_utente("conversation_id", "chat_conversation"),
+        check_in("ruolo", RuoloChat),
+        Index("ix_chat_message_user_id_creato_il", "user_id", "creato_il"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    conversation_id: Mapped[uuid.UUID] = _uuid_ref()
+    ruolo: Mapped[str] = mapped_column(Text, nullable=False)
+    testo: Mapped[str] = mapped_column(Text, nullable=False)
+    # Fonti strutturate della risposta, costruite dal codice dai risultati dei tool.
+    fonti: Mapped[list | None] = mapped_column(JSONB)
+    errore: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    token_ingresso: Mapped[int | None] = mapped_column()
+    token_uscita: Mapped[int | None] = mapped_column()
+    costo_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    modello: Mapped[str | None] = mapped_column(Text)
+    creato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

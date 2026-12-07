@@ -25,7 +25,7 @@ anche se il rigioco si interrompe: il database dell'URL non si tocca.
 ```sh
 # 1. Avvia il Postgres usa e getta (solo su 127.0.0.1)
 docker run -d --rm --name spesometro-eval-pg -e POSTGRES_PASSWORD=eval \
-  -p 127.0.0.1:55432:5432 postgres:17
+  -p 127.0.0.1:55432:5432 pgvector/pgvector:pg17   # con pgvector (migrazione 0008)
 docker exec spesometro-eval-pg pg_isready -U postgres   # ripeti finché risponde "accepting"
 export EVAL_DATABASE_URL=postgresql://postgres:eval@127.0.0.1:55432/postgres
 
