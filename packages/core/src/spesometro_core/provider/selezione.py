@@ -1,7 +1,8 @@
 """Scelta del provider da una variabile d'ambiente e dalla chiave corrispondente.
 
 Due usi indipendenti: la visione da `VISION_PROVIDER` (default `anthropic`, SPEC §3.2) e il
-modello di testo del matching da `TEXT_PROVIDER` (default `mistral`, SPEC §3.3, ADR 0021).
+modello di testo del matching da `TEXT_PROVIDER` (default `anthropic`, cioè Haiku 5.5 con effort
+`xhigh`: SPEC §3.3, ADR 0021 e 0027).
 Pensata per l'avvio dell'app e dell'eval: un valore sconosciuto o una chiave mancante danno
 errore subito, non alla prima chiamata. Per aggiungere un provider basta una voce in `_FABBRICHE`.
 """
@@ -16,7 +17,10 @@ from spesometro_core.provider.mistral_provider import ProviderMistral
 VARIABILE_PROVIDER = "VISION_PROVIDER"
 PROVIDER_PREDEFINITO = "anthropic"
 VARIABILE_PROVIDER_TESTO = "TEXT_PROVIDER"
-PROVIDER_TESTO_PREDEFINITO = "mistral"
+PROVIDER_TESTO_PREDEFINITO = "anthropic"
+# Il matching con Haiku 5.5 ragiona più dell'estrazione: su 6 giri del golden set F1 prodotto
+# 86% ± 3,5 con `xhigh` contro 72% ± 14 con `medium`, a ~0,035 USD a rigioco (ADR 0027).
+EFFORT_TESTO_ANTHROPIC = "xhigh"
 
 
 class ErroreConfigurazioneProvider(ValueError):
@@ -29,27 +33,39 @@ _FABBRICHE: dict[str, tuple[str, Callable[[str], Provider]]] = {
     "anthropic": ("ANTHROPIC_API_KEY", ProviderAnthropic),
     "mistral": ("MISTRAL_API_KEY", ProviderMistral),
 }
+_FABBRICHE_TESTO: dict[str, tuple[str, Callable[[str], Provider]]] = {
+    **_FABBRICHE,
+    "anthropic": (
+        "ANTHROPIC_API_KEY",
+        lambda chiave: ProviderAnthropic(chiave, effort=EFFORT_TESTO_ANTHROPIC),
+    ),
+}
 
 
 def crea_provider(env: Mapping[str, str] | None = None) -> Provider:
     """Il provider di visione, da `VISION_PROVIDER`."""
-    return _crea(env, VARIABILE_PROVIDER, PROVIDER_PREDEFINITO)
+    return _crea(env, VARIABILE_PROVIDER, PROVIDER_PREDEFINITO, _FABBRICHE)
 
 
 def crea_provider_testo(env: Mapping[str, str] | None = None) -> Provider:
     """Il provider di testo del matching, da `TEXT_PROVIDER`. Si chiama con `immagini=[]`."""
-    return _crea(env, VARIABILE_PROVIDER_TESTO, PROVIDER_TESTO_PREDEFINITO)
+    return _crea(env, VARIABILE_PROVIDER_TESTO, PROVIDER_TESTO_PREDEFINITO, _FABBRICHE_TESTO)
 
 
-def _crea(env: Mapping[str, str] | None, variabile: str, predefinito: str) -> Provider:
+def _crea(
+    env: Mapping[str, str] | None,
+    variabile: str,
+    predefinito: str,
+    fabbriche: Mapping[str, tuple[str, Callable[[str], Provider]]],
+) -> Provider:
     env = os.environ if env is None else env
     nome = env.get(variabile) or predefinito
-    if nome not in _FABBRICHE:
-        ammessi = ", ".join(sorted(_FABBRICHE))
+    if nome not in fabbriche:
+        ammessi = ", ".join(sorted(fabbriche))
         raise ErroreConfigurazioneProvider(
             f"{variabile}={nome!r} non è un provider noto (ammessi: {ammessi})"
         )
-    variabile_chiave, costruisci = _FABBRICHE[nome]
+    variabile_chiave, costruisci = fabbriche[nome]
     chiave = env.get(variabile_chiave, "").strip()
     if not chiave:
         raise ErroreConfigurazioneProvider(

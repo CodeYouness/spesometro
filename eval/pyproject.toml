@@ -3,7 +3,7 @@ name = "spesometro-eval"
 version = "0.1.0"
 description = "Golden set, scorer e report dell'estrazione e del matching. Solo sviluppo e CI: non entra nell'immagine Docker."
 requires-python = "==3.13.*"
-dependencies = ["spesometro-core", "spesometro-db", "pydantic==2.14.3"]
+dependencies = ["spesometro-core", "spesometro-db", "pydantic==2.14.3", "httpx2==2.16.2"]
 
 [project.scripts]
 spesometro-eval = "spesometro_eval.cli:main"
