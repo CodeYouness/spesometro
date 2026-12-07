@@ -44,6 +44,14 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 | S3-4 | Account demo: scenario sintetico di 4 mesi, comando `spesometro_db.demo` con guardia `DEMO_USER_ID`, fascia «storico sintetico» | 4 h | spec e ticket 01–05 (6/12, `.scratch/account-demo/`), ADR 0028; 01–04 fatti, 05 (utente demo, variabile e seed in produzione) dopo il merge | S3-3 |
 | S3-5 | Magazzino completo: feedback, livello 2, scadenza a mano, ricalcolo notturno con «Ricalcola ora»; offerte che seguono il gruppo del prodotto | 7 h | spec e ticket 01–08 (6/12), ADR 0029; migrazione 0007 | S3-3 |
 
+## S4
+
+Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scratch/chat-minimale/issues/`, ADR 0031).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | ticket 01–06 e 08 fatti (7/12), migrazione 0008; 07 (tetti e quota demo sulle domande) aspetta la PR #23; 09 dopo il merge (0008 in produzione, `python -m spesometro_db.embedding`, tre domande sul deploy) | S4-1 |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
