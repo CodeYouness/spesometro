@@ -32,7 +32,8 @@ log = logging.getLogger(__name__)
 CARICAMENTO = Richiesta(job_llm=1, caricamento=True)
 UN_JOB = Richiesta(job_llm=1)
 
-# I tetti di spesa già segnalati nel log oggi (1 processo): il primo rifiuto e basta.
+# I tetti di spesa già segnalati nel log oggi (1 processo): il primo rifiuto e basta. Tiene
+# solo il giorno corrente: al cambio di giorno si svuota.
 _segnalati: set[tuple[Motivo, uuid.UUID | None, date]] = set()
 
 
@@ -45,6 +46,8 @@ def _segnala(rifiuto: Rifiutato, *, user_id: uuid.UUID, adesso: datetime) -> Non
     chiave = (rifiuto.motivo, None if rifiuto.motivo is Motivo.TETTO_GLOBALE else user_id, giorno)
     if chiave in _segnalati:
         return
+    if any(vecchia[2] != giorno for vecchia in _segnalati):
+        _segnalati.clear()
     _segnalati.add(chiave)
     log.warning(
         "Guardrail: %s raggiunto (utente %s, spesa %s USD)",
