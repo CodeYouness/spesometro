@@ -28,9 +28,18 @@ def test_la_home_senza_sessione_rimanda_al_login(client) -> None:
     assert urlsplit(risposta.headers["location"]).path == "/login"
 
 
-@pytest.mark.parametrize("percorso", ["/health", "/login"])
+@pytest.mark.parametrize("percorso", ["/login"])
 def test_percorsi_pubblici_rispondono_senza_sessione(client, percorso: str) -> None:
     assert client.get(percorso).status_code == 200
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD"])
+def test_health_risponde_senza_sessione_e_senza_rimandare_al_login(client, metodo: str) -> None:
+    # Col database finto risponde 503 (`test_health.py`), ma mai col login.
+    risposta = client.request(metodo, "/health")
+
+    assert risposta.status_code == 503
+    assert "location" not in risposta.headers
 
 
 def test_gli_asset_interni_di_nicegui_non_sono_rimandati_al_login(client) -> None:

@@ -5,7 +5,9 @@ from contextlib import asynccontextmanager
 from functools import partial
 
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
 from spesometro_db import create_engine, create_session_factory, utente_ammesso
+from spesometro_db.engine import database_raggiungibile
 from spesometro_web import ServizioLista, crea_worker, mount_ui
 from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
@@ -65,9 +67,17 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita)
 
 
-@app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+# `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
+TIMEOUT_HEALTH_S = 2.0
+
+
+@app.api_route("/health", methods=["GET", "HEAD"])
+async def health() -> JSONResponse:
+    """200 `{"status": "ok"}` se il database risponde a `SELECT 1` entro 2 s, altrimenti 503
+    `{"status": "db"}`. Anche `HEAD`, che molti monitor usano."""
+    if await database_raggiungibile(_engine, entro_s=TIMEOUT_HEALTH_S):
+        return JSONResponse({"status": "ok"})
+    return JSONResponse({"status": "db"}, status_code=503)
 
 
 # Le route FastAPI vanno registrate prima del mount: NiceGUI occupa "/".
