@@ -14,7 +14,7 @@ Lo stato del volantino è derivato dai suoi `Job` di pagina (nessuna colonna su 
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -649,6 +649,42 @@ class OffertaLetta:
     confezione_quantita: Decimal | None = None
     confezione_unita: str | None = None
     sconto_dichiarato: Decimal | None = None
+    # Per le fonti della chat (ADR 0031).
+    pagina: int | None = None
+
+
+def _offerte_lette() -> Any:
+    """La `SELECT` di `OffertaLetta`: offerta, catena del `Flyer`, gruppo se abbinata."""
+    return (
+        select(
+            Offer.id,
+            Flyer.catena,
+            Offer.testo_grezzo,
+            Offer.marca,
+            Offer.prezzo_confezione,
+            Offer.prezzo_unitario,
+            Offer.unita,
+            Offer.condizione,
+            Offer.quantita_minima,
+            Offer.limite_pezzi,
+            Offer.validita_da,
+            Offer.validita_a,
+            Offer.group_id,
+            ProductGroup.nome.label("nome_gruppo"),
+            Offer.confidenza,
+            Offer.stato,
+            ProductGroup.unita_base.label("unita_base_gruppo"),
+            Offer.confezione_quantita,
+            Offer.confezione_unita,
+            Offer.sconto_dichiarato,
+            Offer.pagina,
+        )
+        .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
+        .outerjoin(
+            ProductGroup,
+            (ProductGroup.user_id == Offer.user_id) & (ProductGroup.id == Offer.group_id),
+        )
+    )
 
 
 async def offerte_valide(
@@ -658,38 +694,26 @@ async def offerte_valide(
     gruppo; l'ordine lo decide la pagina."""
     async with session_factory() as session:
         righe = await session.execute(
-            select(
-                Offer.id,
-                Flyer.catena,
-                Offer.testo_grezzo,
-                Offer.marca,
-                Offer.prezzo_confezione,
-                Offer.prezzo_unitario,
-                Offer.unita,
-                Offer.condizione,
-                Offer.quantita_minima,
-                Offer.limite_pezzi,
-                Offer.validita_da,
-                Offer.validita_a,
-                Offer.group_id,
-                ProductGroup.nome.label("nome_gruppo"),
-                Offer.confidenza,
-                Offer.stato,
-                ProductGroup.unita_base.label("unita_base_gruppo"),
-                Offer.confezione_quantita,
-                Offer.confezione_unita,
-                Offer.sconto_dichiarato,
-            )
-            .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
-            .outerjoin(
-                ProductGroup,
-                (ProductGroup.user_id == Offer.user_id) & (ProductGroup.id == Offer.group_id),
-            )
-            .where(
+            _offerte_lette().where(
                 Offer.user_id == user_id,
                 Offer.validita_da <= oggi,
                 Offer.validita_a >= oggi,
             )
+        )
+        return [OffertaLetta(**r._mapping) for r in righe]
+
+
+async def offerte_per_id(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, ids: Iterable[uuid.UUID]
+) -> list[OffertaLetta]:
+    """Le offerte dell'utente con questi id (valide o no), in ordine qualunque; mai quelle di
+    altri utenti."""
+    ids = list(ids)
+    if not ids:
+        return []
+    async with session_factory() as session:
+        righe = await session.execute(
+            _offerte_lette().where(Offer.user_id == user_id, Offer.id.in_(ids))
         )
         return [OffertaLetta(**r._mapping) for r in righe]
 
