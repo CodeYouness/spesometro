@@ -43,6 +43,7 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         provider_testo=impostazioni.provider_testo,
         orologio=orologio_utc,
         storage_volantini=_storage_volantini,
+        incorporatore=impostazioni.provider_chat,
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
     try:

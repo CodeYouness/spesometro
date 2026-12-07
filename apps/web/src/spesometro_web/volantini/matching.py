@@ -13,7 +13,10 @@ sicuro: si lavora solo sulle offerte ancora senza gruppo.
 `risultato`: `offerte`, `offerte_per_passo` (`alias`, `trigrammi`, `modello`), `abbinate`,
 `non_mappate`, `unita_incompatibili` (abbinate con un'unità diversa da quella del gruppo: solo
 un'informazione), `non_valide`, `modello`, `versione_prompt` (`matching-offerte-v1`),
-`costo_usd` (stringa decimale), `tempo_s`.
+`costo_usd` (stringa decimale), `tempo_s`. Il `matching_volantino` con un `Incorporatore`
+incorpora poi le offerte del volantino senza embedding (ADR 0031): `embedding_offerte` dice
+quante, e il costo dell'embedding si somma a `costo_usd`; un errore dell'embedding non fa fallire
+il `Job` (le offerte restano senza, le riprende il notturno).
 """
 
 import asyncio
@@ -24,6 +27,7 @@ from typing import Any
 
 from spesometro_core.matching_offerte import PassoOfferta
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.chat import Incorporatore
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
@@ -32,6 +36,7 @@ from spesometro_db.volantini import CHIAVE_FLYER_ID
 
 from spesometro_web.matching.esecuzione import errore_passeggero
 from spesometro_web.orologio import Orologio
+from spesometro_web.volantini.embedding import embedding_dopo_il_matching
 
 log = logging.getLogger(__name__)
 
@@ -68,14 +73,18 @@ async def esegui_matching_volantino(
     session_factory: FabbricaSessioni,
     provider: Provider | None,
     orologio: Orologio,
+    incorporatore: Incorporatore | None = None,
 ) -> None:
-    """Abbina le offerte del volantino del payload; `provider` è il modello di testo."""
+    """Abbina le offerte del volantino del payload; `provider` è il modello di testo. Con
+    `incorporatore`, poi l'embedding delle offerte del volantino."""
     flyer_id = _flyer_id(job)
     if flyer_id is None:
         if await fallisci(session_factory, job.id, ERRORE_PAYLOAD):
             log.warning("Job %s: %s", job.id, ERRORE_PAYLOAD)
         return
-    await _esegui(job, session_factory, provider, orologio, flyer_id=flyer_id)
+    await _esegui(
+        job, session_factory, provider, orologio, flyer_id=flyer_id, incorporatore=incorporatore
+    )
 
 
 async def esegui_matching_offerte_valide(
@@ -98,6 +107,7 @@ async def _esegui(
     *,
     flyer_id: uuid.UUID | None = None,
     valide_il: date | None = None,
+    incorporatore: Incorporatore | None = None,
 ) -> None:
     try:
         esito = await abbina_offerte(
@@ -125,6 +135,12 @@ async def _esegui(
             log.warning("Job %s: abbinamento non riuscito (%s), ora %s", job.id, tipo, stato)
         return
     risultato = risultato_matching_offerte(esito)
+    embedding = await embedding_dopo_il_matching(
+        session_factory, incorporatore, job=job, flyer_id=flyer_id
+    )
+    if embedding is not None:
+        risultato["embedding_offerte"] = embedding.offerte
+        risultato["costo_usd"] = str(esito.costo_usd + embedding.costo_usd)
     if await completa(session_factory, job.id, risultato):
         log.info(
             "Job %s: offerte abbinate %s su %s, non mappate %s",

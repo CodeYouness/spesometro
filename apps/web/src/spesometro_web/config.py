@@ -1,11 +1,13 @@
 """Configurazione da variabili d'ambiente: l'app non parte se ne manca una."""
 
+import logging
 import os
 import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.mistral_provider import ProviderMistral
 from spesometro_core.provider.selezione import (
     ErroreConfigurazioneProvider,
     crea_provider,
@@ -34,6 +36,9 @@ class Impostazioni:
     # L'account demo (`DEMO_USER_ID`, facoltativa): le sue pagine mostrano la fascia
     # «storico sintetico» (ADR 0028). Il seed legge la stessa variabile.
     demo_user_id: uuid.UUID | None = None
+    # Chat ed embedding delle offerte (ADR 0031): sempre Mistral, con `MISTRAL_API_KEY`. Senza
+    # chiave `None`: `/chat` dice «Chat non configurata», nessun embedding; l'app parte lo stesso.
+    provider_chat: ProviderMistral | None = field(default=None, repr=False)
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -58,6 +63,7 @@ class Impostazioni:
                 ambiente, VARIABILE_CARICAMENTO_VOLANTINI
             ),
             demo_user_id=_demo_user_id(ambiente),
+            provider_chat=_provider_chat(ambiente),
         )
 
 
@@ -105,3 +111,16 @@ def _provider(
     except ErroreConfigurazioneProvider as errore:
         # Il messaggio nomina la variabile, mai il valore di una chiave.
         raise RuntimeError(str(errore)) from None
+
+
+log = logging.getLogger(__name__)
+
+
+def _provider_chat(ambiente: Mapping[str, str]) -> ProviderMistral | None:
+    """Mistral per la chat e gli embedding se c'è `MISTRAL_API_KEY`; altrimenti `None` e un
+    avviso nei log (il resto dell'app parte comunque)."""
+    chiave = ambiente.get("MISTRAL_API_KEY", "").strip()
+    if not chiave:
+        log.warning("MISTRAL_API_KEY mancante: chat ed embedding delle offerte spenti")
+        return None
+    return ProviderMistral(chiave)

@@ -14,6 +14,7 @@ from nicegui import ui
 from nicegui.testing import User
 from PIL import Image, ImageDraw
 from spesometro_core.provider.base import RispostaProvider
+from spesometro_core.provider.chat import Incorporatore
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_web.salvataggio import Worker, crea_worker
 from spesometro_web.storage import StorageFinto
@@ -81,6 +82,7 @@ def worker(
     risposte: Sequence[RispostaProvider | Exception] = (),
     *,
     risposte_testo: Sequence[RispostaProvider | Exception] | None = None,
+    incorporatore: Incorporatore | None = None,
 ) -> tuple[Worker, ProviderFinto]:
     provider = ProviderFinto(risposte)
     return (
@@ -91,6 +93,7 @@ def worker(
             provider_testo=None if risposte_testo is None else ProviderFinto(risposte_testo),
             orologio=lambda: ADESSO,
             storage_volantini=storage_volantini,
+            incorporatore=incorporatore,
         ),
         provider,
     )

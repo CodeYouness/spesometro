@@ -20,3 +20,9 @@ def test_i_parametri_delle_query_non_finiscono_nei_messaggi_di_errore() -> None:
     engine = create_engine("postgresql://u:p@host:5432/db")
 
     assert engine.sync_engine.hide_parameters is True
+
+
+def test_il_comando_di_embedding_non_accetta_argomenti() -> None:
+    from spesometro_db.embedding import main
+
+    assert main(["altro"]) == 2

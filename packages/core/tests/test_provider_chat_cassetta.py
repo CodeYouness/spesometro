@@ -20,8 +20,9 @@ from spesometro_core.provider.mistral_provider import MODELLO_MISTRAL, ProviderM
 CASSETTE = Path(__file__).parent / "cassettes" / Path(__file__).stem
 
 
-def _salta_senza_cassetta(nome: str) -> None:
-    if not (CASSETTE / f"{nome}.yaml").exists() and not os.environ.get("MISTRAL_API_KEY"):
+def _salta_senza_cassetta(nome: str, record_mode: str) -> None:
+    # Solo in riproduzione (`none`, il default): con `--record-mode=once` il test registra.
+    if record_mode == "none" and not (CASSETTE / f"{nome}.yaml").exists():
         pytest.skip("cassetta da registrare con MISTRAL_API_KEY (vedi docstring)")
 
 
@@ -41,8 +42,8 @@ def _provider() -> ProviderMistral:
 
 
 @pytest.mark.vcr
-async def test_domanda_sintetica_chiama_il_tool_poi_risponde() -> None:
-    _salta_senza_cassetta("test_domanda_sintetica_chiama_il_tool_poi_risponde")
+async def test_domanda_sintetica_chiama_il_tool_poi_risponde(record_mode: str) -> None:
+    _salta_senza_cassetta("test_domanda_sintetica_chiama_il_tool_poi_risponde", record_mode)
     provider = _provider()
     messaggi = [
         MessaggioChat("sistema", "Rispondi in italiano usando solo i dati dei tool."),
@@ -71,8 +72,8 @@ async def test_domanda_sintetica_chiama_il_tool_poi_risponde() -> None:
 
 
 @pytest.mark.vcr
-async def test_embedding_sintetico_a_1024_dimensioni() -> None:
-    _salta_senza_cassetta("test_embedding_sintetico_a_1024_dimensioni")
+async def test_embedding_sintetico_a_1024_dimensioni(record_mode: str) -> None:
+    _salta_senza_cassetta("test_embedding_sintetico_a_1024_dimensioni", record_mode)
 
     esito = await _provider().incorpora(["tonno all'olio 3x80 g", "biscotti frollini"])
 
