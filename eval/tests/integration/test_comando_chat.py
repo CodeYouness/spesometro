@@ -160,7 +160,7 @@ def test_senza_chiave_mistral_nessuna_corsa(
 def test_host_non_locale_rifiutato(
     cartelle: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    argomenti = _argomenti(cartelle, "postgresql://u:p@db.esempio.supabase.co:5432/postgres")
+    argomenti = _argomenti(cartelle, "postgresql://u:p@pooler.esempio.test:5432/postgres")
 
     assert main(argomenti, servizi_chat=Servizi(ProviderChatFinto([]), IncorporatoreFinto())) == 1
 
