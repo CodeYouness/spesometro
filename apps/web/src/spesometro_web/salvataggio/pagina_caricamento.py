@@ -18,7 +18,7 @@ from spesometro_core.guardrail import messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.caricamento import (
@@ -64,7 +64,7 @@ def registra(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         def mostra(messaggio: str) -> None:
             esito.set_text(messaggio)

@@ -28,7 +28,7 @@ def test_la_home_senza_sessione_rimanda_al_login(client) -> None:
     assert urlsplit(risposta.headers["location"]).path == "/login"
 
 
-@pytest.mark.parametrize("percorso", ["/login"])
+@pytest.mark.parametrize("percorso", ["/login", "/privacy"])
 def test_percorsi_pubblici_rispondono_senza_sessione(client, percorso: str) -> None:
     assert client.get(percorso).status_code == 200
 

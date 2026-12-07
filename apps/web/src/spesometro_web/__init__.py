@@ -7,7 +7,7 @@ from nicegui import app as nicegui_app
 from nicegui import ui
 from spesometro_db.coda import FabbricaSessioni
 
-from spesometro_web import lista, magazzino, preferenze, revisione, salvataggio, volantini
+from spesometro_web import lista, magazzino, preferenze, privacy, revisione, salvataggio, volantini
 from spesometro_web.demo import imposta_account_demo
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
@@ -43,6 +43,8 @@ def mount_ui(
     volantini_home: LetturaVolantiniHome | None = None,
     servizio_lista: ServizioLista | None = None,
     demo_user_id: uuid.UUID | None = None,
+    privacy_titolare: str | None = None,
+    privacy_contatto: str | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -56,7 +58,8 @@ def mount_ui(
     che ti riguardano». `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
     la fascia «storico sintetico». `servizio_lista` è il grafo della lista: il checkpointer
     glielo imposta il `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice
-    «non disponibile».
+    «non disponibile». `privacy_titolare` e `privacy_contatto` vanno nella pagina pubblica
+    `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`).
     """
     imposta_account_demo(demo_user_id)
     registra_pagine(
@@ -87,6 +90,7 @@ def mount_ui(
         orologio=orologio,
     )
     preferenze.registra_pagine(session_factory=session_factory, orologio=orologio)
+    privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)

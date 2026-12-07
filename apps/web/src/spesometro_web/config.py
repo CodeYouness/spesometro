@@ -34,6 +34,10 @@ class Impostazioni:
     # L'account demo (`DEMO_USER_ID`, facoltativa): le sue pagine mostrano la fascia
     # «storico sintetico» (ADR 0028). Il seed legge la stessa variabile.
     demo_user_id: uuid.UUID | None = None
+    # Titolare e contatto della pagina `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`,
+    # facoltative): fuori dal repo pubblico; senza, la pagina dice «da configurare».
+    privacy_titolare: str | None = None
+    privacy_contatto: str | None = None
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -58,6 +62,8 @@ class Impostazioni:
                 ambiente, VARIABILE_CARICAMENTO_VOLANTINI
             ),
             demo_user_id=_demo_user_id(ambiente),
+            privacy_titolare=ambiente.get("PRIVACY_TITOLARE", "").strip() or None,
+            privacy_contatto=ambiente.get("PRIVACY_CONTATTO", "").strip() or None,
         )
 
 

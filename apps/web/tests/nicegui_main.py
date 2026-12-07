@@ -106,6 +106,9 @@ mount_ui(
     servizio_lista=servizio_lista,
     # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
     demo_user_id=getattr(app.state, "demo_user_id_di_test", None),
+    # Valori finti della pagina `/privacy`, salvo i test che li mettono in `app.state`.
+    privacy_titolare=getattr(app.state, "privacy_titolare_di_test", None),
+    privacy_contatto=getattr(app.state, "privacy_contatto_di_test", None),
 )
 
 

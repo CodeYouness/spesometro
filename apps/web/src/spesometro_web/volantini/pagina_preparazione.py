@@ -36,7 +36,7 @@ from spesometro_db.volantini import (
 from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -142,7 +142,7 @@ def registra(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
         try:
             id_job = uuid.UUID(job_id)
         except ValueError:

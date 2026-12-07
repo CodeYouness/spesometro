@@ -11,7 +11,7 @@ from nicegui import app, ui
 from spesometro_core import StatoJob
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
@@ -34,6 +34,7 @@ from spesometro_web.matching.riprova import (
 )
 from spesometro_web.orologio import Orologio
 from spesometro_web.preferenze import PERCORSO_PREFERENZE
+from spesometro_web.privacy import PERCORSO_PRIVACY
 from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
@@ -155,6 +156,7 @@ def registra_pagine(
         )
         ui.button("Accedi", on_click=prova).mark("accedi")
         errore = ui.label().classes("text-negative").mark("errore")
+        ui.link("Privacy", PERCORSO_PRIVACY).mark("link-privacy")
         return None
 
     @ui.page(HOME)
@@ -163,7 +165,7 @@ def registra_pagine(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         def esci() -> None:
             app.storage.user.clear()

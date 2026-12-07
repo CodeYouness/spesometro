@@ -135,3 +135,18 @@ def test_demo_user_id_valida_e_letta_come_uuid() -> None:
 def test_demo_user_id_non_valida_ferma_l_avvio_nominandola() -> None:
     with pytest.raises(RuntimeError, match="DEMO_USER_ID"):
         Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": "demo"})
+
+
+def test_le_variabili_della_privacy_sono_facoltative() -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "PRIVACY_CONTATTO": "  "})
+
+    assert (impostazioni.privacy_titolare, impostazioni.privacy_contatto) == (None, None)
+
+
+def test_le_variabili_della_privacy_sono_lette() -> None:
+    impostazioni = Impostazioni.da_ambiente(
+        {**COMPLETE, "PRIVACY_TITOLARE": "Titolare Finto", "PRIVACY_CONTATTO": "finto@example.org"}
+    )
+
+    assert impostazioni.privacy_titolare == "Titolare Finto"
+    assert impostazioni.privacy_contatto == "finto@example.org"

@@ -24,7 +24,7 @@ from spesometro_db.volantini import OffertaLetta, stacca_offerta
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.volantini.testi import (
@@ -113,7 +113,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         ui.label("Offerte valide oggi").classes("text-2xl")
         ui.link("Home", "/").mark("link-home")

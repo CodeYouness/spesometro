@@ -17,7 +17,7 @@ from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import istante_login, sessione_presente
 
 # Lista unica dei percorsi pubblici (aggiungere qui, ad es., il webhook Telegram).
-PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/favicon.ico"})
+PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/privacy", "/favicon.ico"})
 # Asset statici e socket.io di NiceGUI (`/_nicegui/...`, `/_nicegui_ws/...`).
 PREFISSI_PUBBLICI = ("/_nicegui",)
 DURATA_SESSIONE = timedelta(days=30)
