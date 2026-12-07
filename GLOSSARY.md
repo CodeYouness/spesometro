@@ -10,6 +10,10 @@ Assistente per la spesa alimentare: da scontrini e volantini di Lidl, Eurospin e
 Profilo di una persona ammessa all'app, con le sue preferenze; ha lo stesso identificativo dell'account con cui la persona si autentica. Chi ha un account ma non un `User` non entra.
 _Avoid_: account (è la credenziale, non il profilo), registrazione (non esiste: i `User` si creano a mano)
 
+**Account demo**:
+Il `User` con cui i docenti provano l'app, riconosciuto da `DEMO_USER_ID`; il suo storico è sintetico, scritto da `python -m spesometro_db.demo` (scenario deterministico, date relative al giorno del seed) e dichiarato con una fascia su ogni pagina (ADR 0028).
+_Avoid_: utente di test, dati di esempio
+
 ### Catalogo
 
 **`ProductGroup`**:

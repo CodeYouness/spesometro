@@ -16,6 +16,7 @@ from nicegui import events, ui
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
+from spesometro_web.demo import fascia_demo
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
     BozzaGiaAperta,
@@ -55,6 +56,7 @@ def registra(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
 
         def mostra(messaggio: str) -> None:
             esito.set_text(messaggio)

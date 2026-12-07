@@ -45,6 +45,7 @@ Dettagli in `docs/adr/`.
 - **`Provider` proprio**, niente `init_chat_model` né LiteLLM. → `0012-provider-proprio.md`
 - **Config Railway in `.railway/railway.ts`** (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
 - **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`
+- **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

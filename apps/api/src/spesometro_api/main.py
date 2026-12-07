@@ -91,4 +91,5 @@ mount_ui(
     caricamento_acceso=impostazioni.caricamento_acceso,
     caricamento_volantini_acceso=impostazioni.caricamento_volantini_acceso,
     servizio_lista=_servizio_lista,
+    demo_user_id=impostazioni.demo_user_id,
 )

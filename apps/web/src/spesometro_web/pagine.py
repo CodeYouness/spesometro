@@ -11,6 +11,7 @@ from nicegui import app, ui
 from spesometro_core import StatoJob
 from starlette.responses import RedirectResponse
 
+from spesometro_web.demo import fascia_demo
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
@@ -162,6 +163,7 @@ def registra_pagine(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
 
         def esci() -> None:
             app.storage.user.clear()

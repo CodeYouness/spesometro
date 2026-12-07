@@ -26,6 +26,7 @@ from spesometro_db.preferenze import aggiungi_esclusione, salva_preferenze, togl
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.demo import fascia_demo
 from spesometro_web.orologio import Orologio
 from spesometro_web.preferenze import testi
 from spesometro_web.sessione import utente_corrente_id
@@ -52,6 +53,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
 
         # Le notifiche partono da qui: il bottone premuto può essere già sparito con un refresh.
         avvisi = ui.label("Preferenze").classes("text-2xl")

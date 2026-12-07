@@ -51,6 +51,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
+from spesometro_web.demo import fascia_demo
 from spesometro_web.magazzino import testi
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
@@ -124,6 +125,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
 
         # Le notifiche partono da qui: il bottone premuto sparisce col ridisegno.
         avvisi = ui.label("Magazzino").classes("text-2xl")
