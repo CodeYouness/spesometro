@@ -6,11 +6,12 @@
 
 from spesometro_db.coda import FabbricaSessioni
 
+from spesometro_web.orologio import Orologio
 from spesometro_web.revisione import pagina
 from spesometro_web.revisione.pagina import PERCORSO_REVISIONE
 
 __all__ = ["PERCORSO_REVISIONE", "registra_pagine"]
 
 
-def registra_pagine(*, session_factory: FabbricaSessioni) -> None:
-    pagina.registra(session_factory=session_factory)
+def registra_pagine(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
+    pagina.registra(session_factory=session_factory, orologio=orologio)

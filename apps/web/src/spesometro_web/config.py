@@ -1,6 +1,7 @@
 """Configurazione da variabili d'ambiente: l'app non parte se ne manca una."""
 
 import os
+import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
@@ -30,6 +31,9 @@ class Impostazioni:
     # Kill switch del caricamento dei volantini (`CARICAMENTO_VOLANTINI`), indipendente da
     # quello degli scontrini: solo la pagina di caricamento lo legge.
     caricamento_volantini_acceso: bool = True
+    # L'account demo (`DEMO_USER_ID`, facoltativa): le sue pagine mostrano la fascia
+    # «storico sintetico» (ADR 0028). Il seed legge la stessa variabile.
+    demo_user_id: uuid.UUID | None = None
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -53,6 +57,7 @@ class Impostazioni:
             caricamento_volantini_acceso=_caricamento_acceso(
                 ambiente, VARIABILE_CARICAMENTO_VOLANTINI
             ),
+            demo_user_id=_demo_user_id(ambiente),
         )
 
 
@@ -71,6 +76,23 @@ def _caricamento_acceso(
     except KeyError:
         raise RuntimeError(
             f"Variabile d'ambiente {variabile} non valida: usa acceso oppure spento"
+        ) from None
+
+
+VARIABILE_DEMO = "DEMO_USER_ID"
+
+
+def _demo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
+    """Mancante o vuota: nessun account demo; un valore che non è un UUID ferma l'avvio."""
+    # Spazi tolti come fa il comando `spesometro_db.demo`: stesso valore, stesso esito.
+    valore = ambiente.get(VARIABILE_DEMO, "").strip()
+    if not valore:
+        return None
+    try:
+        return uuid.UUID(valore)
+    except ValueError:
+        raise RuntimeError(
+            f"Variabile d'ambiente {VARIABILE_DEMO} non valida: serve un UUID"
         ) from None
 
 

@@ -23,6 +23,21 @@ TESTO_NON_SALVATA = "La proposta era già stata sostituita: guarda quella nuova.
 TESTO_PREZZO_SCONOSCIUTO = "prezzo sconosciuto"
 TESTO_SCORTA_EXTRA = "scorta extra"
 TESTO_DA_VERIFICARE = "offerta da verificare (allergie)"
+TESTO_NE_HO_ANCORA = "Ne ho ancora"
+TESTO_DOMANDA_NON_LO_COMPRO = "Non ti serve o non lo vuoi più?"
+TESTO_PER_ORA_NO = "Per ora no"
+TESTO_NON_LO_COMPRO_PIU = "Non lo compro più"
+TESTO_FEEDBACK_NON_SALVATO = "Non sono riuscito a salvarlo: riprova tra poco."
+
+
+def testo_spiega_non_lo_compro(nome: str) -> str:
+    """Sotto la domanda del dialogo: cosa fanno le due risposte."""
+    return (
+        f"È la seconda volta di seguito che dici di avere ancora «{nome}». «Per ora no» te lo "
+        "ripropone tra una settimana; «Non lo compro più» lo toglie dalla lista finché non lo "
+        "ricompri."
+    )
+
 
 NOMI_CATENA = {
     Catena.LIDL: "Lidl",

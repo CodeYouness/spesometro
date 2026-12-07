@@ -70,7 +70,7 @@ async def _offerta_eurospin(fabbrica: Fabbrica, uid: uuid.UUID, gid: uuid.UUID) 
 
 async def _dati(fabbrica: Fabbrica, uid: uuid.UUID, **modifiche: object):
     async with fabbrica() as session, session.begin():
-        await ricalcola_magazzino(session, user_id=uid)
+        await ricalcola_magazzino(session, user_id=uid, oggi=OGGI)
     async with fabbrica() as session:
         voci = await voci_magazzino(session, user_id=uid)
     return await leggi_dati_per_la_lista(

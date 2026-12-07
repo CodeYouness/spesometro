@@ -8,7 +8,7 @@ from decimal import Decimal
 import pytest
 from spesometro_core import Catena, LivelloConfidenza, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.magazzino import StatoScorta, Stima
-from spesometro_db.magazzino import UltimoAcquisto, VoceMagazzino
+from spesometro_db.magazzino import EsitoScadenza, UltimoAcquisto, VoceMagazzino
 
 # Il modulo, non i nomi: pytest raccoglierebbe `testo_*` come test.
 from spesometro_web.magazzino import testi
@@ -31,6 +31,49 @@ def test_la_quantita_e_arrotondata_con_la_virgola_e_l_unita(
     quantita: Decimal, unita_base: UnitaBase, atteso: str
 ) -> None:
     assert testi.testo_quantita(quantita, unita_base) == atteso
+
+
+def test_al_livello_2_la_quantita_e_senza_il_circa() -> None:
+    assert testi.approssimata_al_livello(1)
+    assert not testi.approssimata_al_livello(2)
+    assert testi.testo_quantita(Decimal("3.43"), UnitaBase.L, approssimata=False) == "3,4 L"
+    assert testi.testo_quantita(Decimal("1"), UnitaBase.PEZZO, approssimata=False) == "1 pezzo"
+
+
+def test_livello_e_confidenza_in_parole() -> None:
+    assert testi.testo_livello(2, LivelloConfidenza.ALTA) == "livello 2 · alta"
+    assert testi.testo_livello(0, LivelloConfidenza.BASSA) == "livello 0 · bassa"
+
+
+@pytest.mark.parametrize(
+    ("testo", "atteso"),
+    [
+        ("2026-12-01", date(2026, 12, 1)),
+        (" 2026-12-01 ", date(2026, 12, 1)),
+        # NiceGUI 4.0: un input svuotato vale `''`; vuoto toglie la scadenza.
+        ("", None),
+        ("   ", None),
+    ],
+)
+def test_la_scadenza_si_legge_in_iso(testo: str, atteso: date | None) -> None:
+    assert testi.data_della_scadenza(testo) == atteso
+
+
+@pytest.mark.parametrize("testo", ["01/12/2026", "2026-02-30", "20261201", "domani", "2026-1-1"])
+def test_una_scadenza_non_valida_solleva(testo: str) -> None:
+    with pytest.raises(ValueError):
+        testi.data_della_scadenza(testo)
+
+
+def test_i_messaggi_degli_esiti_della_scadenza() -> None:
+    prima = testi.testo_esito_scadenza(EsitoScadenza.PRIMA_DELL_ACQUISTO, date(2026, 11, 24))
+    assert prima == "La scadenza non può essere prima dell'ultimo acquisto (24/11/2026)."
+    for esito in (
+        EsitoScadenza.NON_A_SCADENZA,
+        EsitoScadenza.GRUPPO_SCONOSCIUTO,
+        EsitoScadenza.SENZA_ACQUISTI,
+    ):
+        assert testi.testo_esito_scadenza(esito, date(2026, 11, 24))
 
 
 @pytest.mark.parametrize(

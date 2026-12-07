@@ -8,6 +8,8 @@ sessione, mai dall'URL. Col database giù o senza checkpointer un messaggio, non
 Selettori per i test: `lista` (proposta), `lista-vuota`, `lista-non-disponibile`, `prepara`,
 `spiegazione`, `catena-<catena>`, `riga-<chiave>`, `quantita-<chiave>`,
 `togli-<chiave>` (chiave = group_id, `<group_id>:scorta` per la sola scorta extra),
+`ne-ho-ancora-<chiave>` (non sulle righe di sola scorta), `dialogo-non-lo-compro`, `per-ora-no`,
+`non-lo-compro-piu`,
 `promemoria`, `prezzo-sconosciuto`, `scorta-extra`, `da-verificare`,
 `stima-provvisoria`, `non-rivisto`, `totale`, `ricalcola`, `approva`, `scarta`,
 `approvata`, `copia`, `link-home`, `link-preferenze`.
@@ -16,14 +18,18 @@ Selettori per i test: `lista` (proposta), `lista-vuota`, `lista-non-disponibile`
 import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from nicegui import ui
 from spesometro_core.scontrino import oggi_in_italia
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
+from spesometro_web.demo import fascia_demo
 from spesometro_web.lista import testi
 from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista
 from spesometro_web.orologio import Orologio
@@ -45,6 +51,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
 
         # Le notifiche partono da qui: il bottone premuto può essere già sparito con un refresh.
         avvisi = ui.label("Lista").classes("text-2xl")
@@ -129,6 +136,11 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                     ui.button("Togli", on_click=lambda t=togli: rispondi(lista_id, t)).props(
                         "flat dense"
                     ).mark(f"togli-{chiave}")
+                    if not sola_scorta:
+                        ui.button(
+                            testi.TESTO_NE_HO_ANCORA,
+                            on_click=lambda r=r: ne_ho_ancora(lista_id, r),
+                        ).props("flat dense").mark(f"ne-ho-ancora-{chiave}")
                 with ui.row().classes("items-center"):
                     if r.get("prezzo") is None:
                         _badge(testi.TESTO_PREZZO_SCONOSCIUTO, "prezzo-sconosciuto")
@@ -204,6 +216,55 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 log.warning("Lista non preparata: %s", type(errore).__name__)
                 avvisa(testi.TESTO_NON_DISPONIBILE, "negative")
             proposta.refresh()
+
+        async def ne_ho_ancora(lista_id: uuid.UUID, r: dict[str, Any]) -> None:
+            """«Ne ho ancora» (ADR 0029): salva il feedback e toglie la riga come «Togli». Se
+            sarebbe il secondo di seguito chiede prima se non lo compri più."""
+            # Assente nei checkpoint di prima del magazzino completo.
+            if not r.get("prossimo_e_il_secondo", False):
+                await _scrivi_e_togli(lista_id, r["group_id"], servizio.ne_ho_ancora)
+                return
+
+            async def per_ora_no() -> None:
+                dialogo.close()
+                await _scrivi_e_togli(lista_id, r["group_id"], servizio.ne_ho_ancora)
+
+            async def non_lo_compro() -> None:
+                dialogo.close()
+                await _scrivi_e_togli(lista_id, r["group_id"], servizio.non_lo_compro_piu)
+
+            with ui.dialog() as dialogo, ui.card().mark("dialogo-non-lo-compro"):
+                ui.label(testi.TESTO_DOMANDA_NON_LO_COMPRO).classes("text-lg")
+                ui.label(testi.testo_spiega_non_lo_compro(r["nome"]))
+                with ui.row():
+                    ui.button(testi.TESTO_PER_ORA_NO, on_click=per_ora_no).props("flat").mark(
+                        "per-ora-no"
+                    )
+                    ui.button(testi.TESTO_NON_LO_COMPRO_PIU, on_click=non_lo_compro).props(
+                        "color=negative"
+                    ).mark("non-lo-compro-piu")
+            # Chiuso (anche col clic fuori, NiceGUI 4.0) non serve più: niente dialoghi accumulati.
+            dialogo.on_value_change(lambda e: None if e.value else dialogo.delete())
+            dialogo.open()
+
+        async def _scrivi_e_togli(
+            lista_id: uuid.UUID,
+            group_id: str,
+            scrivi: Callable[[uuid.UUID, uuid.UUID, date], Awaitable[bool]],
+        ) -> None:
+            """Scrive in una transazione propria, poi manda la stessa modifica di «Togli». Se la
+            scrittura non riesce la proposta resta com'è."""
+            try:
+                scritto = await scrivi(user_id, uuid.UUID(group_id), oggi_in_italia(orologio()))
+            except asyncio.CancelledError:
+                raise
+            except (SQLAlchemyError, OSError) as errore:  # non `Exception`: `CancelledError` passa
+                log.warning("Feedback dalla lista non salvato: %s", type(errore).__name__)
+                scritto = False
+            if not scritto:
+                avvisa(testi.TESTO_FEEDBACK_NON_SALVATO, "negative")
+                return
+            await rispondi(lista_id, {"azione": "modifica", "tolte": [group_id]})
 
         # Una risposta alla volta: due clic ravvicinati (Ricalcola e poi Scarta) riprenderebbero
         # insieme lo stesso grafo e uno dei due andrebbe perso.

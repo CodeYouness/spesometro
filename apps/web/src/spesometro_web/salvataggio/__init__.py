@@ -15,6 +15,11 @@ from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
+from spesometro_web.ricalcolo_notturno import (
+    TIPO_RICALCOLO_MAGAZZINO,
+    esegui_ricalcolo_magazzino,
+    pianifica_ricalcoli_notturni,
+)
 from spesometro_web.salvataggio import pagina_caricamento, pagina_job
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
@@ -59,7 +64,9 @@ def crea_worker(
     l'app lo passa sempre.
 
     Un nuovo tipo di `Job` si aggancia con una voce in `esecutori`. Il worker fa anche le
-    pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora.
+    pulizie (bozze scadute, originali rimasti): all'avvio e poi ogni ora; e ogni giorno dopo le
+    3 ora italiana accoda il ricalcolo notturno del magazzino, un `Job` per utente, che esegue
+    lui stesso (ADR 0029 punto 6).
 
     `storage_volantini` è il client del bucket `flyers`: senza, il worker non prende i `Job`
     dei volantini (i test dei soli scontrini); l'app lo passa sempre.
@@ -71,6 +78,9 @@ def crea_worker(
             storage=storage,
             provider=provider,
             orologio=orologio,
+        ),
+        TIPO_RICALCOLO_MAGAZZINO: partial(
+            esegui_ricalcolo_magazzino, session_factory=session_factory, orologio=orologio
         ),
     }
     if provider_testo is not None:
@@ -105,6 +115,7 @@ def crea_worker(
             storage=storage,
             storage_volantini=storage_volantini,
         ),
+        pianificazione=partial(pianifica_ricalcoli_notturni, session_factory=session_factory),
     )
 
 

@@ -1,0 +1,71 @@
+"""Comando del ripristino dell'account demo (ADR 0028).
+
+Uso: `uv run python -m spesometro_db.demo <uuid-account-demo> [--oggi AAAA-MM-GG]`
+(connessione via `DATABASE_URL`, session pooler 5432: ADR 0001). Parte solo se la variabile
+`DEMO_USER_ID` è impostata e coincide con l'argomento: l'account personale non si tocca.
+"""
+
+import argparse
+import asyncio
+import os
+import sys
+import uuid
+from collections.abc import Sequence
+from datetime import date
+
+from spesometro_core.scontrino import oggi_in_italia
+
+from spesometro_db.demo.seed import Riepilogo, ripristina_demo
+from spesometro_db.engine import create_engine, create_session_factory
+
+VARIABILE_DEMO = "DEMO_USER_ID"
+
+
+def _errore(messaggio: str) -> int:
+    print(f"Errore: {messaggio}", file=sys.stderr)
+    return 2
+
+
+async def _ripristina(user_id: uuid.UUID, oggi: date) -> Riepilogo:
+    engine = create_engine(pool_size=1)
+    try:
+        return await ripristina_demo(create_session_factory(engine), user_id=user_id, oggi=oggi)
+    finally:
+        await engine.dispose()
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="spesometro_db.demo",
+        description="Cancella e riscrive lo storico sintetico dell'account demo.",
+    )
+    parser.add_argument("user_id", help="UUID dell'account demo (uguale a DEMO_USER_ID)")
+    parser.add_argument("--oggi", help="giorno del seed, AAAA-MM-GG (default: oggi in Italia)")
+    args = parser.parse_args(argv)
+    try:
+        user_id = uuid.UUID(args.user_id)
+    except ValueError:
+        return _errore(f"'{args.user_id}' non è un UUID valido.")
+    demo = os.environ.get(VARIABILE_DEMO, "").strip()
+    if not demo:
+        return _errore(f"{VARIABILE_DEMO} non è impostata: nessuna modifica.")
+    try:
+        demo_id = uuid.UUID(demo)
+    except ValueError:
+        return _errore(f"{VARIABILE_DEMO} non è un UUID valido: nessuna modifica.")
+    if demo_id != user_id:
+        return _errore(f"l'UUID non coincide con {VARIABILE_DEMO}: nessuna modifica.")
+    try:
+        oggi = oggi_in_italia() if args.oggi is None else date.fromisoformat(args.oggi)
+    except ValueError:
+        return _errore(f"'{args.oggi}' non è una data AAAA-MM-GG.")
+    r = asyncio.run(_ripristina(user_id, oggi))
+    print(
+        f"Demo ripristinata al {oggi.isoformat()}: {r.gruppi} gruppi, {r.scontrini} scontrini, "
+        f"{r.righe} righe, {r.offerte} offerte, {r.da_comprare} gruppi da comprare."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

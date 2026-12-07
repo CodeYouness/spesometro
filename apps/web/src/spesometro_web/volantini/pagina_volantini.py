@@ -12,6 +12,7 @@ from spesometro_db.volantini import VolantinoLetto, volantini_dell_utente
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.demo import fascia_demo
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.volantini.pagina_caricamento import PERCORSO_CARICAMENTO_VOLANTINI
 from spesometro_web.volantini.pagina_preparazione import percorso_volantino
@@ -41,6 +42,7 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
+        fascia_demo(user_id)
         ui.label("Volantini").classes("text-2xl")
         with ui.row():
             ui.link("Home", "/").mark("link-home")

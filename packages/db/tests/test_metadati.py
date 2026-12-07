@@ -16,11 +16,13 @@ from spesometro_core import (
     UnitaBase,
     UnitaDiVendita,
 )
+from spesometro_core.enumerazioni import TipoFeedback
 from spesometro_db import Base
 from spesometro_db.models import (
     Exclusion,
     Flyer,
     GroupAlternative,
+    InventoryFeedback,
     InventoryItem,
     Job,
     Offer,
@@ -76,7 +78,7 @@ def test_ogni_chiave_esterna_tra_tabelle_utente_include_user_id() -> None:
                 for u in fk.referred_table.constraints
                 if isinstance(u, UniqueConstraint)
             ), fk.name
-    assert viste == 11
+    assert viste == 12
 
 
 def test_set_null_annulla_solo_la_colonna_del_riferimento() -> None:
@@ -311,3 +313,28 @@ def test_check_di_scrittura_su_quantita_e_dimensione() -> None:
     assert "ck_receipt_line_quantita_positiva" in nomi
     assert "ck_product_dimensione_base_positiva" in {c.name for c in Product.__table__.constraints}
     assert Product.__table__.c.dimensione_base.nullable
+
+
+def test_feedback_del_magazzino_sul_gruppo_con_tipo_vincolato_e_indice() -> None:
+    """«Ne ho ancora» ed «È finito» (ADR 0029): cadono col gruppo, letti per utente e gruppo."""
+    t = InventoryFeedback.__table__
+    assert _valori_check(t, "tipo") == {f.value for f in TipoFeedback}
+    (fk,) = [f for f in t.foreign_key_constraints if f.referred_table.name == "product_group"]
+    assert fk.ondelete == "CASCADE"
+    assert not t.c.group_id.nullable
+    assert type(t.c.giorno.type).__name__ == "Date"
+    assert not t.c.giorno.nullable
+    assert t.c.creato_il.type.timezone is True
+    assert t.c.creato_il.server_default is not None
+    assert [[c.name for c in i.columns] for i in t.indexes] == [["user_id", "group_id", "giorno"]]
+    assert not {"fonte", "fonte_id", "acquisito_il", "confidenza"} & set(t.c.keys())
+
+
+def test_date_di_non_lo_compro_piu_e_del_feedback_sul_lotto_facoltative() -> None:
+    for colonna in (
+        ProductGroup.__table__.c.non_lo_compro_piu_dal,
+        InventoryItem.__table__.c.finito_il,
+        InventoryItem.__table__.c.in_casa_fino_al,
+    ):
+        assert type(colonna.type).__name__ == "Date", colonna.name
+        assert colonna.nullable, colonna.name

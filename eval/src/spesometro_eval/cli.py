@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 import anthropic
+import httpx2
 from mistralai.client.errors import MistralError, NoResponseError
 from pydantic import BaseModel
 from spesometro_core.errori_estrazione import ErroreEstrazione
@@ -44,6 +45,11 @@ from spesometro_eval.modelli import (
     AnnotazioneScontrino,
     PredizionePagina,
     PredizioneScontrino,
+)
+from spesometro_eval.provider_openrouter import (
+    ErroreOpenRouter,
+    ProviderOpenRouter,
+    registra_prezzo,
 )
 from spesometro_eval.report import costruisci_report
 from spesometro_eval.report_matching import costruisci_report_matching
@@ -79,12 +85,20 @@ _ERRORI_DI_ESTRAZIONE = (
     anthropic.APIError,
     MistralError,
     NoResponseError,
+    ErroreOpenRouter,
+    httpx2.TransportError,
     OSError,  # immagine mancante o illeggibile
 )
 
 # Errori del servizio del modello durante il rigioco del matching (rete, 429 dopo il backoff):
 # il rigioco si ferma senza scrivere la predizione. Il resto è un bug e sale.
-_ERRORI_DEL_SERVIZIO = (anthropic.APIError, MistralError, NoResponseError)
+_ERRORI_DEL_SERVIZIO = (
+    anthropic.APIError,
+    MistralError,
+    NoResponseError,
+    ErroreOpenRouter,
+    httpx2.TransportError,
+)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -138,6 +152,8 @@ def _parser() -> argparse.ArgumentParser:
         "--provider",
         help="provider (anthropic, mistral...); se omesso vale VISION_PROVIDER",
     )
+    estrai.add_argument("--modello", help=AIUTO_MODELLO)
+    estrai.add_argument("--effort", choices=EFFORT_AMMESSI, help=AIUTO_EFFORT)
 
     matching = sub.add_parser(
         "matching",
@@ -155,6 +171,8 @@ def _parser() -> argparse.ArgumentParser:
         "--provider",
         help="modello di testo (anthropic, mistral...); se omesso vale TEXT_PROVIDER",
     )
+    matching.add_argument("--modello", help=AIUTO_MODELLO)
+    matching.add_argument("--effort", choices=EFFORT_AMMESSI, help=AIUTO_EFFORT)
     matching.add_argument(
         OPZIONE_DATABASE,
         dest="database_url",
@@ -174,6 +192,23 @@ def _parser() -> argparse.ArgumentParser:
         "rigioco del matching",
     )
     report_matching.add_argument("--out", type=Path, default=REPORTS)
+
+    ripetizioni = sub.add_parser(
+        "report-ripetizioni",
+        help="media e dispersione delle metriche su più giri per modello (data/ripetizioni/)",
+    )
+    ripetizioni.add_argument("--golden", type=Path, default=GOLDEN)
+    ripetizioni.add_argument("--data", type=Path, default=DATA)
+    ripetizioni.add_argument(
+        "--giri",
+        type=Path,
+        nargs="+",
+        help="cartelle dei giri; se omesso, tutte le data/ripetizioni/giro-*",
+    )
+    ripetizioni.add_argument("--out", type=Path, default=REPORTS)
+    ripetizioni.add_argument(
+        "--etichetta", default="", help="suffisso del nome del report (es. effort-high)"
+    )
     return parser
 
 
@@ -246,6 +281,62 @@ def _report(args: argparse.Namespace) -> int:
     destinazione.write_text(costruisci_report(golden, predizioni, avvisi, args.soglia))
     print(destinazione)
     return 0
+
+
+AIUTO_MODELLO = (
+    "solo con anthropic, per i confronti dell'eval: modello Claude al posto di quello pinnato "
+    "(es. claude-sonnet-5-5); serve una voce nel listino"
+)
+
+
+EFFORT_AMMESSI = ["low", "medium", "high", "xhigh", "max"]
+AIUTO_EFFORT = "solo con anthropic, per i confronti dell'eval: effort al posto di quello pinnato"
+
+
+def _provider_openrouter(modello: str | None) -> Provider:
+    """`--provider openrouter`: solo eval, con `--modello <id OpenRouter>` a listino."""
+    from spesometro_core.provider.listino import LISTINO
+
+    from spesometro_eval.provider_openrouter import nome_modello
+
+    chiave = os.environ.get("OPENROUTER_API_KEY", "").strip()
+    if not chiave:
+        raise ErroreRigioco("OPENROUTER_API_KEY mancante: serve per --provider openrouter")
+    if not modello:
+        raise ErroreRigioco("--provider openrouter vuole --modello (es. google/gemini-...)")
+    if nome_modello(modello) not in LISTINO:
+        registra_prezzo(modello)
+    return ProviderOpenRouter(chiave, modello)
+
+
+def _scegli_provider(
+    args: argparse.Namespace, provider: Provider | None, crea: Callable[[str | None], Provider]
+) -> Provider:
+    if provider is not None:
+        return _con_modello(provider, args.modello, args.effort)
+    if args.provider == "openrouter":
+        return _provider_openrouter(args.modello)
+    return _con_modello(crea(args.provider), args.modello, args.effort)
+
+
+def _con_modello(provider: Provider, modello: str | None, effort: str | None = None) -> Provider:
+    """Il provider col modello e l'effort chiesti da `--modello` ed `--effort`; l'app non passa
+    mai di qui."""
+    if not effort and (not modello or modello == provider.modello):
+        return provider
+    from spesometro_core.provider.anthropic_provider import ProviderAnthropic
+    from spesometro_core.provider.listino import LISTINO
+
+    if not isinstance(provider, ProviderAnthropic):
+        raise ErroreRigioco(
+            f"--modello ed --effort valgono solo col provider anthropic, non con {provider.modello}"
+        )
+    modello = modello or provider.modello
+    if modello not in LISTINO:
+        raise ErroreRigioco(f"--modello {modello}: manca la voce nel listino dei prezzi")
+    return ProviderAnthropic(
+        os.environ.get("ANTHROPIC_API_KEY"), modello=modello, effort=effort or provider.effort
+    )
 
 
 def _crea_provider(nome: str | None) -> Provider:
@@ -341,7 +432,7 @@ def _estrai(args: argparse.Namespace, provider: Provider | None) -> int:
     pagine = golden.pagine if _vuole(args, "pagine") else []
     scritte = 0
     if scontrini or pagine:
-        provider = provider or _crea_provider(args.provider)
+        provider = _scegli_provider(args, provider, _crea_provider)
         scritte = asyncio.run(_estrai_tutti(args, scontrini, pagine, provider))
     print(
         f"OK: {scritte} predizioni su {len(scontrini)} scontrini e {len(pagine)} pagine "
@@ -369,7 +460,7 @@ def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
     """Prima i controlli (URL, provider, golden set), poi il rigioco: se falliscono, nulla si
     scrive."""
     url = url_del_database(args.database_url, os.environ)
-    provider = provider or _crea_provider_testo(args.provider)
+    provider = _scegli_provider(args, provider, _crea_provider_testo)
     scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
     try:
         predizione = rigioca_su_database_nuovo(url, provider, scontrini)
@@ -401,6 +492,24 @@ def _report_matching(args: argparse.Namespace) -> int:
     return 0
 
 
+def _report_ripetizioni(args: argparse.Namespace) -> int:
+    from spesometro_eval.ripetizioni import costruisci_report_ripetizioni, leggi_giri
+
+    golden = carica_golden(args.golden, args.data)
+    matching = carica_golden_matching(args.golden, golden.scontrini)
+    giri = args.giri or sorted((args.data / "ripetizioni").glob("giro-*"))
+    if not giri:
+        raise ErroreGolden(f"{args.data / 'ripetizioni'}: nessun giro")
+    per_modello = leggi_giri(giri)
+    args.out.mkdir(parents=True, exist_ok=True)
+    suffisso = f"-{args.etichetta}" if args.etichetta else ""
+    nome = f"report-ripetizioni-{golden.testata.versione}-{date.today()}{suffisso}.md"
+    destinazione = args.out / nome
+    destinazione.write_text(costruisci_report_ripetizioni(golden, matching, per_modello))
+    print(destinazione)
+    return 0
+
+
 def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None) -> int:
     """`provider` è il punto d'iniezione dei test; in uso reale lo scelgono `estrai` e
     `matching`."""
@@ -410,6 +519,7 @@ def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None)
         "valida": _valida,
         "report": _report,
         "report-matching": _report_matching,
+        "report-ripetizioni": _report_ripetizioni,
     }
     try:
         if args.comando == "estrai":

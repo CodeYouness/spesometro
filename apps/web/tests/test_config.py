@@ -9,10 +9,9 @@ COMPLETE = {
     "DATABASE_URL": "postgresql://u:p@h:5432/db",
     "NICEGUI_STORAGE_SECRET": "s",
     "SUPABASE_SECRET_KEY": "sb_secret_x",
-    # `VISION_PROVIDER` assente: vale `anthropic`, e la sua chiave è obbligatoria.
+    # `VISION_PROVIDER` e `TEXT_PROVIDER` assenti: valgono `anthropic` (ADR 0027), e la sua
+    # chiave è obbligatoria.
     "ANTHROPIC_API_KEY": "chiave-finta",
-    # `TEXT_PROVIDER` assente: vale `mistral` (matching), e la sua chiave è obbligatoria.
-    "MISTRAL_API_KEY": "chiave-finta-testo",
 }
 
 
@@ -25,7 +24,7 @@ def test_legge_le_variabili() -> None:
     assert impostazioni.storage_secret == "s"
     assert impostazioni.supabase_chiave_segreta == "sb_secret_x"
     assert isinstance(impostazioni.provider, ProviderAnthropic)
-    assert isinstance(impostazioni.provider_testo, ProviderMistral)
+    assert isinstance(impostazioni.provider_testo, ProviderAnthropic)
 
 
 @pytest.mark.parametrize("mancante", list(COMPLETE))
@@ -43,6 +42,7 @@ def test_il_provider_scelto_con_vision_provider_vuole_la_sua_chiave() -> None:
     ambiente = {k: v for k, v in COMPLETE.items() if k != "ANTHROPIC_API_KEY"}
     ambiente["VISION_PROVIDER"] = "mistral"
     ambiente["TEXT_PROVIDER"] = "anthropic"
+    ambiente["MISTRAL_API_KEY"] = "chiave-finta-mistral"
 
     with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
         Impostazioni.da_ambiente(ambiente)
@@ -53,7 +53,7 @@ def test_il_provider_scelto_con_vision_provider_vuole_la_sua_chiave() -> None:
 
 
 def test_senza_la_chiave_del_provider_di_testo_l_avvio_si_ferma_nominandola() -> None:
-    ambiente = {k: v for k, v in COMPLETE.items() if k != "MISTRAL_API_KEY"}
+    ambiente = {**COMPLETE, "TEXT_PROVIDER": "mistral"}
 
     with pytest.raises(RuntimeError, match="MISTRAL_API_KEY") as errore:
         Impostazioni.da_ambiente(ambiente)
@@ -119,3 +119,19 @@ def test_caricamento_volantini_accetta_acceso_e_spento(valore: str, acceso: bool
 def test_un_altro_valore_di_caricamento_volantini_ferma_l_avvio_nominandola(valore: str) -> None:
     with pytest.raises(RuntimeError, match="CARICAMENTO_VOLANTINI"):
         Impostazioni.da_ambiente({**COMPLETE, "CARICAMENTO_VOLANTINI": valore})
+
+
+def test_demo_user_id_assente_o_vuota_vale_nessun_account_demo() -> None:
+    assert Impostazioni.da_ambiente(COMPLETE).demo_user_id is None
+    assert Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": ""}).demo_user_id is None
+
+
+def test_demo_user_id_valida_e_letta_come_uuid() -> None:
+    valore = "11111111-2222-3333-4444-555555555555"
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": valore})
+    assert str(impostazioni.demo_user_id) == valore
+
+
+def test_demo_user_id_non_valida_ferma_l_avvio_nominandola() -> None:
+    with pytest.raises(RuntimeError, match="DEMO_USER_ID"):
+        Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": "demo"})
