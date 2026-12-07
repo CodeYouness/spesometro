@@ -247,6 +247,14 @@ _Avoid_: scontrino provvisorio, `Receipt` non confermato
 Catena, insegna, validità e tipo di un `Flyer`, proposti dal modello sulla prima pagina e confermati dall'utente con `incluso` e URL di origine; finché non è confermata vive nel `Job` di preparazione e il `Flyer` non esiste (ADR 0023).
 _Avoid_: intestazione, copertina
 
+**Tetto di spesa**:
+Spesa massima in modelli in un giorno italiano, contata dal `costo_usd` dei `Job` creati nel giorno: 0,50 $ per utente, 2 $ per tutti. Raggiunto, l'app rifiuta le nuove azioni che accodano lavoro per i modelli; ciò che è già in coda finisce (ADR 0030).
+_Avoid_: budget (è il tetto mensile in console dei provider), kill switch (`CARICAMENTO_*`, spento a mano)
+
+**Quota demo**:
+Numero massimo di `Job` che chiamano modelli creati in un giorno italiano dall'account demo: 30, ogni pagina di volantino vale 1. Un'azione che la sforerebbe è rifiutata per intero (ADR 0030).
+_Avoid_: limite della demo, crediti
+
 **Offerta non mappata**:
 `Offer` senza gruppo: nessun gruppo dell'utente le corrisponde (o l'utente ha detto «non è questo»); resta visibile sotto «tutte» e si riprova quando nascono gruppi nuovi.
 _Avoid_: offerta orfana, offerta rifiutata
