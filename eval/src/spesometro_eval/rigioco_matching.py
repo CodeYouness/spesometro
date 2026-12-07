@@ -229,14 +229,14 @@ def rigioca_su_database_nuovo(
     """
     nome = f"rigioco_{uuid.uuid4().hex[:12]}"
     url = make_url(url_server).set(database=nome).render_as_string(hide_password=False)
-    _sul_server(url_server, f'CREATE DATABASE "{nome}"')
+    sul_server(url_server, f'CREATE DATABASE "{nome}"')
     try:
-        _migra(url)
+        migra(url)
         # Un solo event loop per tutte le chiamate al provider: i client degli SDK non
         # sopravvivono al loro loop.
         return asyncio.run(_rigioca_su(url, provider, scontrini))
     finally:
-        _sul_server(url_server, f'DROP DATABASE IF EXISTS "{nome}" WITH (FORCE)')
+        sul_server(url_server, f'DROP DATABASE IF EXISTS "{nome}" WITH (FORCE)')
 
 
 async def _rigioca_su(
@@ -249,7 +249,7 @@ async def _rigioca_su(
         await engine.dispose()
 
 
-def _sul_server(url_server: str, sql: str) -> None:
+def sul_server(url_server: str, sql: str) -> None:
     """Un comando fuori transazione (`CREATE`/`DROP DATABASE`) sul server di `url_server`."""
 
     async def esegui() -> None:
@@ -271,7 +271,7 @@ def _sul_server(url_server: str, sql: str) -> None:
         ) from None
 
 
-def _migra(url: str) -> None:
+def migra(url: str) -> None:
     """Alembic all'ultima revisione. L'`env.py` delle migrazioni legge `DATABASE_URL`: la si
     imposta solo per la durata della migrazione e poi si rimette com'era."""
     precedente = os.environ.get("DATABASE_URL")

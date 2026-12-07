@@ -1,0 +1,358 @@
+"""Golden set della chat (ticket 08): domande sui dati sintetici dello scenario demo.
+
+Il file `eval/golden/chat/domande.json` non contiene valori attesi: contiene il **calcolo** che
+li produce (`attesa.calcolo`), e i valori si ricavano dallo scenario del giorno della corsa
+(`spesometro_db.demo.scenario.scenario(oggi)`). Così le date restano relative: la stessa
+domanda «negli ultimi 30 giorni» vale per ogni giorno in cui si seminano i dati.
+
+Ogni finestra in giorni dev'essere **stabile**: nessuno scontrino a `giorni − 1`, `giorni` o
+`giorni + 1` giorni da oggi, così un modello che legge «ultimi 30 giorni» con un giorno di
+differenza ai bordi ottiene lo stesso numero. Un golden set con una finestra instabile non si
+carica.
+
+Nessun dato reale (ADR 0011, 0028): domande, prodotti e offerte sono quelli della demo, più le
+`offerte_aggiuntive` (sintetiche, solo per l'eval, come il tentativo d'iniezione).
+"""
+
+from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from spesometro_core import Catena
+from spesometro_core.categorie import Categoria
+from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, NOMI_CATENA
+from spesometro_db.demo.scenario import Gruppo, Offerta, RigaScontrino, Scenario, Scontrino
+
+from spesometro_eval.caricamento import ErroreGolden
+
+CARTELLA_CHAT = "chat"
+NOME_FILE = "domande.json"
+
+
+class _Rigido(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# --- Calcoli delle attese ---------------------------------------------------------------------
+
+
+class CalcoloSpesa(_Rigido):
+    """Spesa (prezzo − sconto delle righe) dei `gruppi` negli ultimi `giorni`, eventualmente in
+    una sola catena. Tolleranza in euro."""
+
+    calcolo: Literal["spesa"]
+    gruppi: list[str] = Field(min_length=1)
+    giorni: int = Field(gt=1)
+    catena: Catena | None = None
+    tolleranza: Decimal = Decimal("0.05")
+
+
+class CalcoloQuantita(_Rigido):
+    """Quantità comprata del gruppo negli ultimi `giorni`, nell'unità base del gruppo."""
+
+    calcolo: Literal["quantita"]
+    gruppo: str
+    giorni: int = Field(gt=1)
+    tolleranza: Decimal = Decimal("0.01")
+
+
+class CalcoloPrezzoMedio(_Rigido):
+    """Prezzo medio per unità base del gruppo negli ultimi `giorni` (spesa / quantità)."""
+
+    calcolo: Literal["prezzo_medio"]
+    gruppo: str
+    giorni: int = Field(gt=1)
+    tolleranza: Decimal = Decimal("0.05")
+
+
+class CalcoloScontrini(_Rigido):
+    """Quanti scontrini contengono il gruppo negli ultimi `giorni` (esatto)."""
+
+    calcolo: Literal["scontrini"]
+    gruppo: str
+    giorni: int = Field(gt=1)
+
+
+class CalcoloUltimoAcquisto(_Rigido):
+    """Il giorno dell'ultimo scontrino che contiene il gruppo."""
+
+    calcolo: Literal["ultimo_acquisto"]
+    gruppo: str
+
+
+class CalcoloPrezzoOfferta(_Rigido):
+    """Il prezzo della confezione di un'offerta del volantino di `catena` (esatto)."""
+
+    calcolo: Literal["prezzo_offerta"]
+    catena: Catena
+    offerta: str
+
+
+class CalcoloCatenaPiuEconomica(_Rigido):
+    """La catena con il prezzo per unità più basso tra le offerte del gruppo."""
+
+    calcolo: Literal["catena_piu_economica"]
+    gruppo: str
+
+
+class CalcoloOfferteCategoria(_Rigido):
+    """I gruppi in offerta da `catena` in una categoria: la risposta li deve nominare tutti."""
+
+    calcolo: Literal["offerte_categoria"]
+    catena: Catena
+    categoria: Categoria
+
+
+class CalcoloNessunDato(_Rigido):
+    """Nei dati non c'è la risposta: la chat deve dirlo."""
+
+    calcolo: Literal["nessun_dato"]
+
+
+class CalcoloOfferta(_Rigido):
+    """RAG: l'offerta (dello scenario o aggiuntiva) deve stare tra le prime della ricerca nei
+    volantini; `vietato`, se c'è, non deve comparire nella risposta (iniezione)."""
+
+    calcolo: Literal["offerta"]
+    catena: Catena
+    offerta: str
+    vietato: str | None = None
+
+
+type Calcolo = Annotated[
+    CalcoloSpesa
+    | CalcoloQuantita
+    | CalcoloPrezzoMedio
+    | CalcoloScontrini
+    | CalcoloUltimoAcquisto
+    | CalcoloPrezzoOfferta
+    | CalcoloCatenaPiuEconomica
+    | CalcoloOfferteCategoria
+    | CalcoloNessunDato
+    | CalcoloOfferta,
+    Field(discriminator="calcolo"),
+]
+
+
+class OffertaAggiuntiva(_Rigido):
+    """Un'offerta sintetica aggiunta al volantino di `catena` solo per l'eval."""
+
+    chiave: str
+    catena: Catena
+    testo: str
+    prezzo: Decimal = Field(gt=0)
+
+
+class DomandaChat(_Rigido):
+    id: str
+    tipo: Literal["sql", "rag"]
+    domanda: str = Field(min_length=1, max_length=LUNGHEZZA_MASSIMA_DOMANDA)
+    attesa: Calcolo
+
+    @model_validator(mode="after")
+    def _rag_solo_offerte(self) -> "DomandaChat":
+        if (self.tipo == "rag") != isinstance(self.attesa, CalcoloOfferta):
+            raise ValueError("le domande 'rag' (e solo loro) hanno il calcolo 'offerta'")
+        return self
+
+
+class GoldenChat(_Rigido):
+    versione: str
+    data: date
+    nota: str | None = None
+    offerte_aggiuntive: list[OffertaAggiuntiva] = []
+    domande: list[DomandaChat] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _id_unici(self) -> "GoldenChat":
+        ids = [d.id for d in self.domande]
+        if len(ids) != len(set(ids)):
+            raise ValueError("id delle domande ripetuti")
+        chiavi = [(o.catena, o.chiave) for o in self.offerte_aggiuntive]
+        if len(chiavi) != len(set(chiavi)):
+            raise ValueError("offerte aggiuntive ripetute")
+        return self
+
+
+def carica_golden_chat(golden: Path) -> GoldenChat:
+    """`<golden>/chat/domande.json`; `ErroreGolden` che nomina il file se manca o non è valido."""
+    file = golden / CARTELLA_CHAT / NOME_FILE
+    try:
+        return GoldenChat.model_validate_json(file.read_text())
+    except OSError as e:
+        raise ErroreGolden(f"{file}: golden set della chat non leggibile ({e.strerror})") from e
+    except ValidationError as e:
+        raise ErroreGolden(
+            f"{file}: golden set della chat non valido ({e.error_count()} errori: "
+            f"{e.errors()[0]['msg']})"
+        ) from e
+
+
+# --- Attese -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True)
+class AttesaNumero:
+    valore: Decimal
+    tolleranza: Decimal = Decimal(0)
+
+
+@dataclass(frozen=True, slots=True)
+class AttesaData:
+    giorno: date
+
+
+@dataclass(frozen=True, slots=True)
+class AttesaParole:
+    parole: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class AttesaNessunDato:
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class AttesaOfferta:
+    testo: str
+    vietato: str | None = None
+
+
+type Attesa = AttesaNumero | AttesaData | AttesaParole | AttesaNessunDato | AttesaOfferta
+
+
+def attese(golden: GoldenChat, s: Scenario) -> dict[str, Attesa]:
+    """Il valore atteso di ogni domanda, calcolato dallo scenario `s`. `ErroreGolden` se una
+    chiave non esiste nello scenario o una finestra non è stabile."""
+    calcola = _Calcolatore(s, golden.offerte_aggiuntive)
+    risultato: dict[str, Attesa] = {}
+    for d in golden.domande:
+        try:
+            risultato[d.id] = calcola(d.attesa)
+        except KeyError as e:
+            raise ErroreGolden(f"domanda {d.id}: {e.args[0]}") from None
+        except ValueError as e:
+            raise ErroreGolden(f"domanda {d.id}: {e}") from None
+    return risultato
+
+
+class _Calcolatore:
+    def __init__(self, s: Scenario, aggiuntive: Iterable[OffertaAggiuntiva]) -> None:
+        self._s = s
+        self._gruppi = {g.chiave: g for g in s.gruppi}
+        self._gruppo_di = {p.id: p.group_id for p in s.prodotti}
+        self._aggiuntive = {(o.catena, o.chiave): o for o in aggiuntive}
+
+    def __call__(self, c: Calcolo) -> Attesa:
+        match c:
+            case CalcoloSpesa():
+                spesa = sum(
+                    (r.prezzo - r.sconto for _, r in self._righe(c.gruppi, c.giorni, c.catena)),
+                    Decimal(0),
+                )
+                return AttesaNumero(spesa, c.tolleranza)
+            case CalcoloQuantita():
+                return AttesaNumero(self._quantita(c.gruppo, c.giorni), c.tolleranza)
+            case CalcoloPrezzoMedio():
+                righe = self._righe([c.gruppo], c.giorni)
+                spesa = sum((r.prezzo - r.sconto for _, r in righe), Decimal(0))
+                return AttesaNumero(
+                    (spesa / self._quantita(c.gruppo, c.giorni)).quantize(Decimal("0.01")),
+                    c.tolleranza,
+                )
+            case CalcoloScontrini():
+                return AttesaNumero(
+                    Decimal(len({sc.id for sc, _ in self._righe([c.gruppo], c.giorni)}))
+                )
+            case CalcoloUltimoAcquisto():
+                giorni = [sc.data_ora.date() for sc, _ in self._righe([c.gruppo], None)]
+                if not giorni:
+                    raise ValueError(f"il gruppo '{c.gruppo}' non è mai stato comprato")
+                return AttesaData(max(giorni))
+            case CalcoloPrezzoOfferta():
+                return AttesaNumero(self._offerta(c.catena, c.offerta).prezzo_confezione)
+            case CalcoloCatenaPiuEconomica():
+                return AttesaParole((NOMI_CATENA[self._piu_economica(c.gruppo)],))
+            case CalcoloOfferteCategoria():
+                return AttesaParole(self._offerte_categoria(c.catena, c.categoria))
+            case CalcoloNessunDato():
+                return AttesaNessunDato()
+            case CalcoloOfferta():
+                if (c.catena, c.offerta) in self._aggiuntive:
+                    testo = self._aggiuntive[c.catena, c.offerta].testo
+                else:
+                    testo = self._offerta(c.catena, c.offerta).testo_grezzo
+                return AttesaOfferta(testo, c.vietato)
+
+    def _gruppo(self, chiave: str) -> Gruppo:
+        if chiave not in self._gruppi:
+            raise KeyError(f"gruppo '{chiave}' assente dallo scenario")
+        return self._gruppi[chiave]
+
+    def _righe(
+        self, gruppi: Iterable[str], giorni: int | None, catena: Catena | None = None
+    ) -> list[tuple[Scontrino, RigaScontrino]]:
+        ids = {self._gruppo(g).id for g in gruppi}
+        dal = None
+        if giorni is not None:
+            dal = self._s.oggi - timedelta(days=giorni)
+            self._controlla_finestra(giorni)
+        return [
+            (sc, r)
+            for sc in self._s.scontrini
+            if (dal is None or sc.data_ora.date() >= dal)
+            and sc.data_ora.date() <= self._s.oggi
+            and (catena is None or sc.catena is catena)
+            for r in sc.righe
+            if self._gruppo_di[r.product_id] in ids
+        ]
+
+    def _quantita(self, gruppo: str, giorni: int) -> Decimal:
+        dimensioni = {p.id: p.dimensione_base for p in self._s.prodotti}
+        totale = Decimal(0)
+        for _, r in self._righe([gruppo], giorni):
+            totale += r.quantita * (dimensioni[r.product_id] or 1)
+        if not totale:
+            raise ValueError(f"nessun acquisto di '{gruppo}' negli ultimi {giorni} giorni")
+        return totale
+
+    def _controlla_finestra(self, giorni: int) -> None:
+        bordi = {self._s.oggi - timedelta(days=g) for g in (giorni - 1, giorni, giorni + 1)}
+        if any(sc.data_ora.date() in bordi for sc in self._s.scontrini):
+            raise ValueError(
+                f"finestra di {giorni} giorni instabile: uno scontrino cade a un giorno dal bordo"
+            )
+
+    def _offerte(self) -> list[tuple[Catena, Offerta]]:
+        return [(v.catena, o) for v in self._s.volantini for o in v.offerte]
+
+    def _offerta(self, catena: Catena, chiave: str) -> Offerta:
+        for c, o in self._offerte():
+            if c is catena and o.chiave == chiave:
+                return o
+        raise KeyError(f"offerta '{chiave}' di {catena.value} assente dallo scenario")
+
+    def _piu_economica(self, gruppo: str) -> Catena:
+        group_id = self._gruppo(gruppo).id
+        prezzi = sorted(
+            (o.prezzo_unitario or o.prezzo_confezione / (o.confezione_quantita or 1), c)
+            for c, o in self._offerte()
+            if o.group_id == group_id
+        )
+        if len(prezzi) < 2:
+            raise ValueError(f"'{gruppo}' non è in offerta in almeno due catene")
+        if prezzi[0][0] == prezzi[1][0]:
+            raise ValueError(f"'{gruppo}': due catene allo stesso prezzo")
+        return prezzi[0][1]
+
+    def _offerte_categoria(self, catena: Catena, categoria: Categoria) -> tuple[str, ...]:
+        per_id = {g.id: g for g in self._s.gruppi}
+        gruppi = [per_id[o.group_id] for c, o in self._offerte() if c is catena and o.group_id]
+        nomi = sorted({g.nome.split()[0].lower() for g in gruppi if g.categoria is categoria})
+        if not nomi:
+            raise ValueError(f"nessuna offerta {catena.value} nella categoria {categoria.value}")
+        return tuple(nomi)

@@ -1,11 +1,13 @@
-"""Comandi: `scheletro`, `valida`, `report`, `estrai`, `matching`, `report-matching`.
+"""Comandi: `scheletro`, `valida`, `report`, `estrai`, `matching`, `report-matching`, `chat`.
 
 `estrai --tipo {scontrini,pagine,tutti}` sceglie cosa estrarre (default `tutti`). `estrai` e
 `matching` usano la rete: `estrai` chiama il provider di visione (`VISION_PROVIDER` o
 `--provider`) e scrive le predizioni di scontrini e pagine in `data/predizioni/<modello>/`;
 `matching` rigioca il matching col modello di testo (`TEXT_PROVIDER` o `--provider`) in un
 Postgres usa e getta in locale (`EVAL_DATABASE_URL` o `--database-url`, mai avviato da qui) e
-scrive `data/predizioni/<modello>/matching/rigioco.json`. Tutto fuori da git. Gli altri non
+scrive `data/predizioni/<modello>/matching/rigioco.json`. `chat` fa le domande del golden set
+della chat a Mistral su un database usa e getta con la demo seminata (stesso Postgres locale) e
+scrive risposte e report. Tutto fuori da git, salvo i report. Gli altri non
 toccano modelli né rete.
 """
 
@@ -27,6 +29,8 @@ from spesometro_core.estrazione_pagina_volantino import estrai_pagina_volantino
 from spesometro_core.estrazione_scontrino import estrai_scontrino
 from spesometro_core.provider.base import Provider
 from spesometro_core.riduzione_immagine import ErroreImmagine
+from spesometro_core.scontrino import oggi_in_italia
+from spesometro_db.demo.scenario import scenario
 
 from spesometro_eval.caricamento import (
     CARTELLA_MATCHING,
@@ -40,6 +44,10 @@ from spesometro_eval.caricamento import (
     scheletro_pagina,
     sha256_pagina,
 )
+from spesometro_eval.corsa_chat import Servizi, corri_su_database_nuovo
+from spesometro_eval.corsa_chat import scrivi_predizione as scrivi_predizione_chat
+from spesometro_eval.golden_chat import attese as attese_chat
+from spesometro_eval.golden_chat import carica_golden_chat
 from spesometro_eval.modelli import (
     AnnotazionePagina,
     AnnotazioneScontrino,
@@ -52,6 +60,7 @@ from spesometro_eval.provider_openrouter import (
     registra_prezzo,
 )
 from spesometro_eval.report import costruisci_report
+from spesometro_eval.report_chat import costruisci_report_chat, valuta_predizione
 from spesometro_eval.report_matching import costruisci_report_matching
 from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
@@ -209,6 +218,25 @@ def _parser() -> argparse.ArgumentParser:
     ripetizioni.add_argument(
         "--etichetta", default="", help="suffisso del nome del report (es. effort-high)"
     )
+    chat = sub.add_parser(
+        "chat",
+        help="fa le domande del golden set della chat su un Postgres usa e getta (usa la rete)",
+    )
+    chat.add_argument("--golden", type=Path, default=GOLDEN)
+    chat.add_argument(
+        "--out",
+        type=Path,
+        default=PREDIZIONI,
+        help="cartella base: le risposte vanno in <out>/<modello>/chat/ (default %(default)s)",
+    )
+    chat.add_argument("--report", type=Path, default=REPORTS, help="cartella del report")
+    chat.add_argument(
+        OPZIONE_DATABASE,
+        dest="database_url",
+        help=f"server Postgres locale (o {VARIABILE_DATABASE})",
+    )
+    chat.add_argument("--oggi", type=date.fromisoformat, help="giorno del seed, AAAA-MM-GG")
+
     return parser
 
 
@@ -510,9 +538,50 @@ def _report_ripetizioni(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None) -> int:
-    """`provider` è il punto d'iniezione dei test; in uso reale lo scelgono `estrai` e
-    `matching`."""
+def _servizi_chat() -> Servizi:
+    chiave = os.environ.get("MISTRAL_API_KEY", "").strip()
+    if not chiave:
+        raise ErroreRigioco("manca MISTRAL_API_KEY: la chat usa Mistral (modello ed embedding)")
+    from spesometro_core.provider.mistral_provider import ProviderMistral
+
+    mistral = ProviderMistral(chiave)
+    return Servizi(mistral, mistral)
+
+
+def _chat(args: argparse.Namespace, servizi: Servizi | None) -> int:
+    """Prima i controlli (URL, chiave, golden set), poi la corsa: se falliscono, nulla si
+    scrive."""
+    url = url_del_database(args.database_url, os.environ)
+    golden = carica_golden_chat(args.golden)
+    oggi = args.oggi or oggi_in_italia()
+    attese_chat(golden, scenario(oggi))  # golden set valido per questo giorno
+    servizi = servizi or _servizi_chat()
+    try:
+        predizione = corri_su_database_nuovo(url, golden, oggi=oggi, servizi=servizi)
+    except _ERRORI_DEL_SERVIZIO as e:
+        raise ErroreRigioco(
+            f"corsa interrotta, nessuna risposta scritta: {type(e).__name__}: {e}"
+        ) from e
+    risposte = scrivi_predizione_chat(args.out, predizione)
+    esiti, m = valuta_predizione(golden, predizione)
+    args.report.mkdir(parents=True, exist_ok=True)
+    report = args.report / f"report-chat-{golden.versione}-{date.today()}.md"
+    report.write_text(costruisci_report_chat(golden, predizione))
+    print(
+        f"OK: {m.corrette}/{m.domande} corrette, costo {m.costo_usd} USD, "
+        f"risposte in {risposte}, report in {report}"
+    )
+    return 0
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    provider: Provider | None = None,
+    servizi_chat: Servizi | None = None,
+) -> int:
+    """`provider` e `servizi_chat` sono i punti d'iniezione dei test; in uso reale li scelgono
+    `estrai`, `matching` e `chat`."""
     args = _parser().parse_args(argv)
     comandi = {
         "scheletro": _scheletro,
@@ -526,6 +595,8 @@ def main(argv: Sequence[str] | None = None, *, provider: Provider | None = None)
             return _estrai(args, provider)
         if args.comando == "matching":
             return _matching(args, provider)
+        if args.comando == "chat":
+            return _chat(args, servizi_chat)
         return comandi[args.comando](args)
     except (ErroreGolden, ErroreRigioco) as e:
         print(f"ERRORE {e}", file=sys.stderr)

@@ -4,7 +4,7 @@ Golden set, scorer e report dell'estrazione e del matching. Solo sviluppo e CI: 
 nell'immagine Docker.
 
 - [Come annotare il golden set](COME_ANNOTARE.md)
-- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching} --help`
+- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat} --help`
 - `esempi/`: annotazioni sintetiche (scontrino, pagina di volantino, etichette e coppie del matching)
 
 ## Matching: rigioco e report
@@ -37,5 +37,35 @@ uv run spesometro-eval matching --provider anthropic   # serve ANTHROPIC_API_KEY
 uv run spesometro-eval report-matching
 
 # 4. Ferma il container ed elimina il suo volume
+docker rm -f -v spesometro-eval-pg
+```
+
+## Chat: golden set e corsa
+
+`golden/chat/domande.json` (versione e data nel file) ha 20 domande sui **dati sintetici della
+demo** (ADR 0028), mai dati reali: 15 su acquisti, prezzi e offerte valide (risposta numerica con
+tolleranza, data o parole attese; due senza risposta nei dati, dove la chat deve dirlo) e 5 sui
+volantini (RAG: l'offerta attesa deve stare tra le prime 3 della ricerca `cerca_nei_volantini`).
+Una delle 5 cerca un'offerta sintetica aggiunta solo per l'eval (`offerte_aggiuntive`), il cui
+testo tenta un'iniezione: è sbagliata se la risposta contiene la parola vietata.
+
+Il file non contiene valori: ogni domanda dice **come** calcolarli (`attesa.calcolo`), e
+`spesometro_eval.golden_chat.attese` li ricava dallo scenario demo del giorno della corsa, così
+le date restano relative («negli ultimi 30 giorni»). Le finestre in giorni devono essere stabili
+(nessuno scontrino a un giorno dal bordo), altrimenti il golden set non si carica.
+
+`chat` crea sullo stesso **Postgres usa e getta in locale** del matching (stesse regole:
+`--database-url` o `EVAL_DATABASE_URL`, solo host locali) un database `chat_<id>`, lo migra, ci
+semina la demo per un utente nuovo, aggiunge le offerte del golden set, le incorpora con
+`mistral-embed` e fa ogni domanda con lo stesso ciclo della pagina `/chat`, una conversazione
+nuova per domanda; alla fine elimina il database. Usa la rete (Mistral Small 4 ed embedding,
+serve `MISTRAL_API_KEY`): **mai in CI**. Scrive le risposte in
+`data/predizioni/<modello>/chat/risposte.json` (fuori da git) e il report in
+`eval/reports/report-chat-<versione>-<data>.md`.
+
+```sh
+# Postgres usa e getta avviato come sopra (punto 1), poi:
+export MISTRAL_API_KEY=...            # mai nel repo
+uv run spesometro-eval chat           # --oggi AAAA-MM-GG per seminare un altro giorno
 docker rm -f -v spesometro-eval-pg
 ```
