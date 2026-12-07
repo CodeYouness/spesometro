@@ -2,7 +2,8 @@
 
 Finché il `Job` è in corso un timer lo rilegge e ridisegna la pagina. Con la testata da
 confermare: campi modificabili (catena, insegna, validità, tipo, `incluso`, URL di origine),
-numero di pagine e costo stimato; «Conferma» passa da `leggi_conferma` e `conferma_testata`,
+numero di pagine e costo stimato; «Conferma» passa da `leggi_conferma`, dai guardrail (ADR
+0030: un `Job` per pagina, se incluso; non conta come caricamento) e da `conferma_testata`,
 «Scarta» chiude la preparazione e toglie i file. Una preparazione di un altro utente o
 inesistente risponde come una pagina che non esiste.
 """
@@ -14,6 +15,7 @@ from typing import Any
 from nicegui import ui
 from nicegui.error import error_content
 from spesometro_core import Catena, StatoJob, TipoVolantino
+from spesometro_core.guardrail import Richiesta, messaggio_rifiuto
 from spesometro_core.testata_volantino import (
     CATENE_AMMESSE,
     TestataConfermata,
@@ -35,6 +37,8 @@ from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
 from spesometro_web.demo import fascia_demo
+from spesometro_web.guardrail import verifica_ammissione
+from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import Storage
@@ -130,7 +134,9 @@ def _pagina_inesistente() -> None:
     error_content(404, HTTPException(404))
 
 
-def registra(*, session_factory: FabbricaSessioni, storage: Storage) -> None:
+def registra(
+    *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio = orologio_utc
+) -> None:
     @ui.page(PREFISSO_PREPARAZIONE + "{job_id}")
     async def pagina_preparazione(job_id: str) -> RedirectResponse | None:
         user_id = utente_corrente_id()
@@ -199,6 +205,18 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage) -> None:
                 if isinstance(testata, str):
                     errore.set_text(testata)
                     return
+                if testata.incluso and pagine > 0:
+                    # Un `Job` di pagina ciascuna: la demo con un volantino che sforerebbe la
+                    # quota è respinta qui, invece di restare a metà.
+                    rifiutato = await verifica_ammissione(
+                        session_factory,
+                        user_id=user_id,
+                        richiesta=Richiesta(job_llm=pagine),
+                        adesso=orologio(),
+                    )
+                    if rifiutato is not None:
+                        errore.set_text(messaggio_rifiuto(rifiutato))
+                        return
                 esito = await conferma_testata(
                     session_factory, user_id=user_id, job_id=id_job, testata=testata
                 )

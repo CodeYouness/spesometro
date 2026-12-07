@@ -64,7 +64,7 @@ def mount_ui(
         orologio=orologio,
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
-        riprova_matching=funzione_riprova(session_factory),
+        riprova_matching=funzione_riprova(session_factory, orologio),
         volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
     )
     salvataggio.registra_pagine(

@@ -5,18 +5,22 @@ non lascia nulla nello Storage né in coda. Poi il doppione per impronta (`cerca
 lo scontrino già salvato il file è respinto con data e totale; con una bozza aperta si va alla
 pagina del suo `Job`; in entrambi i casi niente Storage né `Job` nuovo. Con il caricamento
 spento (`CARICAMENTO_SCONTRINI`) la pagina lo dice e non accoda nulla; il worker non lo legge,
-i `Job` in coda proseguono. Con lo Storage o il database giù la pagina dice di riprovare e
-azzera l'uploader, senza dati nel messaggio.
+i `Job` in coda proseguono. Senza doppione, prima dello Storage, i guardrail (ADR 0030): oltre
+un limite il messaggio dice quale, e nulla va nello Storage né in coda. Con lo Storage o il
+database giù la pagina dice di riprovare e azzera l'uploader, senza dati nel messaggio.
 """
 
 import asyncio
 import logging
 
 from nicegui import events, ui
+from spesometro_core.guardrail import messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
 from spesometro_web.demo import fascia_demo
+from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
+from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
     BozzaGiaAperta,
@@ -48,7 +52,11 @@ def messaggio_gia_salvato(salvato: ScontrinoSalvato) -> str:
 
 
 def registra(
-    *, session_factory: FabbricaSessioni, storage: Storage, caricamento_acceso: bool = True
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    caricamento_acceso: bool = True,
+    orologio: Orologio = orologio_utc,
 ) -> None:
     @ui.page(PERCORSO_CARICAMENTO)
     def caricamento() -> RedirectResponse | None:
@@ -77,9 +85,16 @@ def registra(
                 trovato = await cerca_doppione(
                     session_factory, user_id=user_id, contenuto=contenuto
                 )
-                nuovo = (
+                rifiutato = (
                     None
                     if trovato is not None
+                    else await verifica_ammissione(
+                        session_factory, user_id=user_id, richiesta=CARICAMENTO, adesso=orologio()
+                    )
+                )
+                nuovo = (
+                    None
+                    if trovato is not None or rifiutato is not None
                     else await carica_scontrino(
                         session_factory,
                         storage,
@@ -96,6 +111,10 @@ def registra(
                 log.warning("Caricamento non riuscito: %s", type(errore).__name__)
                 uploader.reset()
                 mostra(MESSAGGIO_ERRORE)
+                return
+            if rifiutato is not None:
+                uploader.reset()
+                mostra(messaggio_rifiuto(rifiutato))
                 return
             match trovato:
                 case GiaSalvato(salvato):

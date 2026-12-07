@@ -42,7 +42,10 @@ def registra_pagine(
     caricamento: il worker non lo legge.
     """
     pagina_caricamento.registra(
-        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+        session_factory=session_factory,
+        storage=storage,
+        caricamento_acceso=caricamento_acceso,
+        orologio=orologio,
     )
     pagina_job.registra(session_factory=session_factory, storage=storage, orologio=orologio)
 

@@ -51,10 +51,15 @@ def registra_pagine(
     # Prima i percorsi fissi (`/volantini`, `/volantini/carica`), poi quelli con l'id.
     pagina_volantini.registra(session_factory=session_factory)
     pagina_caricamento.registra(
-        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+        session_factory=session_factory,
+        storage=storage,
+        caricamento_acceso=caricamento_acceso,
+        orologio=orologio,
     )
-    pagina_preparazione.registra(session_factory=session_factory, storage=storage)
-    pagina_volantino.registra(session_factory=session_factory, storage=storage)
+    pagina_preparazione.registra(
+        session_factory=session_factory, storage=storage, orologio=orologio
+    )
+    pagina_volantino.registra(session_factory=session_factory, storage=storage, orologio=orologio)
     pagina_offerte.registra(session_factory=session_factory, orologio=orologio)
 
 

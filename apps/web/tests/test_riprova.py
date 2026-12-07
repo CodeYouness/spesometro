@@ -3,10 +3,12 @@
 import uuid
 from collections.abc import Iterator
 from datetime import datetime
+from decimal import Decimal
 
 import pytest
 from nicegui import app, ui
 from nicegui.testing import User
+from spesometro_core.guardrail import Motivo, Rifiutato
 
 # Il modulo, non i nomi: pytest raccoglierebbe `testo_*` come test.
 from spesometro_web.matching import riprova
@@ -66,6 +68,14 @@ def test_ogni_esito_della_riprova_ha_il_suo_messaggio() -> None:
     assert len(messaggi) == len(riprova.EsitoRiprova)
     assert riprova.messaggio_riprova(riprova.EsitoRiprova.ACCODATO) == (
         "Abbinamento rimesso in coda."
+    )
+
+
+def test_un_rifiuto_dei_guardrail_ha_il_messaggio_del_limite() -> None:
+    rifiuto = Rifiutato(Motivo.TETTO_UTENTE, Decimal("0.5"), 1)
+
+    assert riprova.messaggio_riprova(rifiuto) == (
+        "Hai raggiunto il limite di spesa di oggi (0,50 $). Riprova domani."
     )
 
 
