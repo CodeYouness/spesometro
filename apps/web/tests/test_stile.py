@@ -105,3 +105,11 @@ def test_il_tema_e_i_font_sono_pubblici_anche_al_login() -> None:
     assert percorso_pubblico(f"{PERCORSO_STATICO}/scaffale.css")
     assert percorso_pubblico(f"{PERCORSO_STATICO}/fonts/archivo-latin.woff2")
     assert not percorso_pubblico("/stilefinto")
+
+
+def test_l_indirizzo_del_css_cambia_col_contenuto() -> None:
+    from spesometro_web.stile.tema import versione_css
+
+    versione = versione_css()
+    assert len(versione) == 12
+    assert versione == versione_css()

@@ -5,6 +5,7 @@ I token stanno in tre posti che cambiano insieme: `DESIGN.md`, `static/scaffale.
 e i font sono serviti dall'app (mai da Google Fonts).
 """
 
+import hashlib
 from pathlib import Path
 
 from nicegui import app, ui
@@ -37,13 +38,20 @@ COLORI_QUASAR = {
 }
 
 
+def versione_css() -> str:
+    """Impronta del CSS, in coda all'indirizzo: a ogni deploy che cambia il CSS il browser lo
+    riscarica invece di usare la copia in cache (visto l'8/12 sul login dopo la PR 27)."""
+    contenuto = (CARTELLA_STATICA / "scaffale.css").read_bytes()
+    return hashlib.sha256(contenuto).hexdigest()[:12]
+
+
 def applica_tema() -> None:
     """Serve `static/` sotto `/stile` e aggiunge a ogni pagina il CSS e i colori del tema."""
     app.add_static_files(PERCORSO_STATICO, CARTELLA_STATICA)
     ui.add_head_html(
         f'<link rel="preload" href="{PERCORSO_STATICO}/fonts/archivo-latin.woff2" as="font" '
         'type="font/woff2" crossorigin>\n'
-        f'<link rel="stylesheet" href="{PERCORSO_STATICO}/scaffale.css">\n'
+        f'<link rel="stylesheet" href="{PERCORSO_STATICO}/scaffale.css?v={versione_css()}">\n'
         f'<meta name="theme-color" content="{CARTA}">',
         shared=True,
     )
