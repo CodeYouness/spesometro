@@ -165,3 +165,41 @@ def test_host_non_locale_rifiutato(
     assert main(argomenti, servizi_chat=Servizi(ProviderChatFinto([]), IncorporatoreFinto())) == 1
 
     assert "non è locale" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("senza_docker")
+def test_corse_ripetute_in_cartelle_per_giro_e_report_dei_modelli(
+    cartelle: dict[str, Path],
+    url_server: str,
+    database_della_chat: Callable[[], list[str]],
+) -> None:
+    risposte = [*_provider()._risposte, *_provider()._risposte]
+    servizi = Servizi(ProviderChatFinto(risposte), IncorporatoreFinto())
+
+    assert main([*_argomenti(cartelle, url_server), "--giri", "2"], servizi_chat=servizi) == 0
+
+    chat = cartelle["out"] / "mistral-small-2603" / "chat"
+    assert sorted(p.name for p in chat.iterdir()) == ["giro-1", "giro-2"]
+    assert not cartelle["report"].exists()  # con più giri il report lo scrive `report-chat`
+    assert database_della_chat() == []
+
+    argomenti = ["report-chat", "--golden", str(cartelle["golden"])]
+    argomenti += ["--predizioni", str(cartelle["out"]), "--out", str(cartelle["report"])]
+    assert main(argomenti) == 0
+    report = next(cartelle["report"].glob("report-chat-t1-*-modelli.md")).read_text()
+    assert "2 giri)" in report
+
+
+def test_chat_con_haiku_senza_chiave_anthropic_nessuna_corsa(
+    cartelle: dict[str, Path],
+    url_server: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("MISTRAL_API_KEY", "chiave-finta")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+    assert main([*_argomenti(cartelle, url_server), "--provider", "anthropic"]) == 1
+
+    assert "ANTHROPIC_API_KEY" in capsys.readouterr().err
+    assert not cartelle["out"].exists()

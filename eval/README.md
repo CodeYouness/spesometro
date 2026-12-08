@@ -4,7 +4,7 @@ Golden set, scorer e report dell'estrazione e del matching. Solo sviluppo e CI: 
 nell'immagine Docker.
 
 - [Come annotare il golden set](COME_ANNOTARE.md)
-- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat} --help`
+- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat,report-chat} --help`
 - `esempi/`: annotazioni sintetiche (scontrino, pagina di volantino, etichette e coppie del matching)
 
 ## Matching: rigioco e report
@@ -68,9 +68,18 @@ serve `MISTRAL_API_KEY`): **mai in CI**. Scrive le risposte in
 `data/predizioni/<modello>/chat/risposte.json` (fuori da git) e il report in
 `eval/reports/report-chat-<versione>-<data>.md`.
 
+Il modello della chat si sceglie con `--provider {mistral,anthropic}` (default `CHAT_PROVIDER`,
+altrimenti `mistral`; `anthropic` = Haiku 5.5 a effort basso, serve anche `ANTHROPIC_API_KEY`).
+Gli embedding sono sempre `mistral-embed`. Con `--giri N` le corse sono N, indipendenti, ognuna
+su un database nuovo: risposte in `<modello>/chat/giro-<n>/` e nessun report per corsa;
+`report-chat` legge tutte le corse di tutti i modelli e scrive
+`eval/reports/report-chat-<versione>-<data>-modelli.md` (media ± deviazione per modello).
+
 ```sh
 # Postgres usa e getta avviato come sopra (punto 1), poi:
 export MISTRAL_API_KEY=...            # mai nel repo
 uv run spesometro-eval chat           # --oggi AAAA-MM-GG per seminare un altro giorno
+uv run spesometro-eval chat --provider anthropic --giri 3   # serve anche ANTHROPIC_API_KEY
+uv run spesometro-eval report-chat
 docker rm -f -v spesometro-eval-pg
 ```

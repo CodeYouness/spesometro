@@ -6,9 +6,10 @@
 `matching` rigioca il matching col modello di testo (`TEXT_PROVIDER` o `--provider`) in un
 Postgres usa e getta in locale (`EVAL_DATABASE_URL` o `--database-url`, mai avviato da qui) e
 scrive `data/predizioni/<modello>/matching/rigioco.json`. `chat` fa le domande del golden set
-della chat a Mistral su un database usa e getta con la demo seminata (stesso Postgres locale) e
-scrive risposte e report. Tutto fuori da git, salvo i report. Gli altri non
-toccano modelli né rete.
+della chat (Mistral o Haiku: `CHAT_PROVIDER` o `--provider`, `--giri N` corse) su un database
+usa e getta con la demo seminata (stesso Postgres locale) e scrive risposte e report;
+`report-chat` confronta le corse di tutti i modelli. Tutto fuori da git, salvo i report. Gli
+altri non toccano modelli né rete.
 """
 
 import argparse
@@ -44,7 +45,7 @@ from spesometro_eval.caricamento import (
     scheletro_pagina,
     sha256_pagina,
 )
-from spesometro_eval.corsa_chat import Servizi, corri_su_database_nuovo
+from spesometro_eval.corsa_chat import Servizi, corri_su_database_nuovo, leggi_predizioni_chat
 from spesometro_eval.corsa_chat import scrivi_predizione as scrivi_predizione_chat
 from spesometro_eval.golden_chat import attese as attese_chat
 from spesometro_eval.golden_chat import carica_golden_chat
@@ -60,7 +61,11 @@ from spesometro_eval.provider_openrouter import (
     registra_prezzo,
 )
 from spesometro_eval.report import costruisci_report
-from spesometro_eval.report_chat import costruisci_report_chat, valuta_predizione
+from spesometro_eval.report_chat import (
+    costruisci_report_chat,
+    costruisci_report_chat_modelli,
+    valuta_predizione,
+)
 from spesometro_eval.report_matching import costruisci_report_matching
 from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
@@ -236,6 +241,26 @@ def _parser() -> argparse.ArgumentParser:
         help=f"server Postgres locale (o {VARIABILE_DATABASE})",
     )
     chat.add_argument("--oggi", type=date.fromisoformat, help="giorno del seed, AAAA-MM-GG")
+    chat.add_argument(
+        "--provider",
+        choices=("mistral", "anthropic"),
+        help="modello della chat (default: CHAT_PROVIDER, altrimenti mistral)",
+    )
+    chat.add_argument(
+        "--giri",
+        type=int,
+        default=1,
+        help="corse indipendenti; con più di una le risposte vanno in <modello>/chat/giro-<n>/",
+    )
+
+    report_chat = sub.add_parser(
+        "report-chat", help="confronta le corse della chat di tutti i modelli (senza rete)"
+    )
+    report_chat.add_argument("--golden", type=Path, default=GOLDEN)
+    report_chat.add_argument(
+        "--predizioni", type=Path, default=PREDIZIONI, help="cartella base delle risposte"
+    )
+    report_chat.add_argument("--out", type=Path, default=REPORTS, help="cartella del report")
 
     return parser
 
@@ -538,14 +563,27 @@ def _report_ripetizioni(args: argparse.Namespace) -> int:
     return 0
 
 
-def _servizi_chat() -> Servizi:
+def _servizi_chat(nome_provider: str | None) -> Servizi:
+    """Il modello della chat da `--provider` o `CHAT_PROVIDER`; gli embedding sempre Mistral
+    (precisazione dell'ADR 0031)."""
     chiave = os.environ.get("MISTRAL_API_KEY", "").strip()
     if not chiave:
-        raise ErroreRigioco("manca MISTRAL_API_KEY: la chat usa Mistral (modello ed embedding)")
+        raise ErroreRigioco("manca MISTRAL_API_KEY: la chat usa sempre gli embedding Mistral")
     from spesometro_core.provider.mistral_provider import ProviderMistral
+    from spesometro_core.provider.selezione import (
+        VARIABILE_PROVIDER_CHAT,
+        ErroreConfigurazioneProvider,
+        crea_provider_chat,
+    )
 
-    mistral = ProviderMistral(chiave)
-    return Servizi(mistral, mistral)
+    ambiente = dict(os.environ)
+    if nome_provider:
+        ambiente[VARIABILE_PROVIDER_CHAT] = nome_provider
+    try:
+        provider = crea_provider_chat(ambiente)
+    except ErroreConfigurazioneProvider as e:
+        raise ErroreRigioco(str(e)) from None
+    return Servizi(provider, ProviderMistral(chiave))
 
 
 def _chat(args: argparse.Namespace, servizi: Servizi | None) -> int:
@@ -555,22 +593,40 @@ def _chat(args: argparse.Namespace, servizi: Servizi | None) -> int:
     golden = carica_golden_chat(args.golden)
     oggi = args.oggi or oggi_in_italia()
     attese_chat(golden, scenario(oggi))  # golden set valido per questo giorno
-    servizi = servizi or _servizi_chat()
-    try:
-        predizione = corri_su_database_nuovo(url, golden, oggi=oggi, servizi=servizi)
-    except _ERRORI_DEL_SERVIZIO as e:
-        raise ErroreRigioco(
-            f"corsa interrotta, nessuna risposta scritta: {type(e).__name__}: {e}"
-        ) from e
-    risposte = scrivi_predizione_chat(args.out, predizione)
-    esiti, m = valuta_predizione(golden, predizione)
-    args.report.mkdir(parents=True, exist_ok=True)
-    report = args.report / f"report-chat-{golden.versione}-{date.today()}.md"
-    report.write_text(costruisci_report_chat(golden, predizione))
-    print(
-        f"OK: {m.corrette}/{m.domande} corrette, costo {m.costo_usd} USD, "
-        f"risposte in {risposte}, report in {report}"
-    )
+    if args.giri < 1:
+        raise ErroreRigioco("--giri deve essere almeno 1")
+    servizi = servizi or _servizi_chat(args.provider)
+    for giro in range(1, args.giri + 1):
+        try:
+            predizione = corri_su_database_nuovo(url, golden, oggi=oggi, servizi=servizi)
+        except _ERRORI_DEL_SERVIZIO as e:
+            raise ErroreRigioco(
+                f"corsa {giro} interrotta, nessuna risposta scritta per questa corsa: "
+                f"{type(e).__name__}: {e}"
+            ) from e
+        if args.giri == 1:
+            risposte = scrivi_predizione_chat(args.out, predizione)
+            args.report.mkdir(parents=True, exist_ok=True)
+            report = args.report / f"report-chat-{golden.versione}-{date.today()}.md"
+            report.write_text(costruisci_report_chat(golden, predizione))
+            destinazioni = f"risposte in {risposte}, report in {report}"
+        else:
+            risposte = scrivi_predizione_chat(args.out, predizione, giro=giro)
+            destinazioni = f"risposte in {risposte}"
+        _, m = valuta_predizione(golden, predizione)
+        print(f"OK: {m.corrette}/{m.domande} corrette, costo {m.costo_usd} USD, {destinazioni}")
+    return 0
+
+
+def _report_chat(args: argparse.Namespace) -> int:
+    golden = carica_golden_chat(args.golden)
+    per_modello = leggi_predizioni_chat(args.predizioni)
+    if not per_modello:
+        raise ErroreGolden(f"{args.predizioni}: nessuna corsa della chat")
+    args.out.mkdir(parents=True, exist_ok=True)
+    destinazione = args.out / f"report-chat-{golden.versione}-{date.today()}-modelli.md"
+    destinazione.write_text(costruisci_report_chat_modelli(golden, per_modello))
+    print(destinazione)
     return 0
 
 
@@ -589,6 +645,7 @@ def main(
         "report": _report,
         "report-matching": _report_matching,
         "report-ripetizioni": _report_ripetizioni,
+        "report-chat": _report_chat,
     }
     try:
         if args.comando == "estrai":

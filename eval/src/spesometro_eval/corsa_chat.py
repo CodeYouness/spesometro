@@ -222,9 +222,30 @@ async def _corri_su(
         await engine.dispose()
 
 
-def scrivi_predizione(cartella_base: Path, predizione: PredizioneChat) -> Path:
-    """`<cartella_base>/<modello>/chat/risposte.json` (sovrascrive la precedente)."""
-    destinazione = cartella_base / predizione.modello / CARTELLA_PREDIZIONE / NOME_PREDIZIONE
+def scrivi_predizione(
+    cartella_base: Path, predizione: PredizioneChat, *, giro: int | None = None
+) -> Path:
+    """`<cartella_base>/<modello>/chat/risposte.json`, o `.../chat/giro-<n>/risposte.json` per
+    una corsa ripetuta (sovrascrive la precedente)."""
+    cartella = cartella_base / predizione.modello / CARTELLA_PREDIZIONE
+    if giro is not None:
+        cartella = cartella / f"giro-{giro}"
+    destinazione = cartella / NOME_PREDIZIONE
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
     return destinazione
+
+
+def leggi_predizioni_chat(cartella_base: Path) -> dict[str, list[PredizioneChat]]:
+    """Modello → le sue corse: `<modello>/chat/risposte.json` e `<modello>/chat/giro-*/...`,
+    in ordine di nome. Il modello è quello scritto nella predizione."""
+    per_modello: dict[str, list[PredizioneChat]] = {}
+    if not cartella_base.is_dir():
+        return per_modello
+    for cartella in sorted(p for p in cartella_base.iterdir() if p.is_dir()):
+        chat = cartella / CARTELLA_PREDIZIONE
+        file = sorted(chat.glob(NOME_PREDIZIONE)) + sorted(chat.glob(f"giro-*/{NOME_PREDIZIONE}"))
+        for f in file:
+            predizione = PredizioneChat.model_validate_json(f.read_text())
+            per_modello.setdefault(predizione.modello, []).append(predizione)
+    return per_modello
