@@ -1,8 +1,8 @@
 """Fascia dell'account demo: «storico sintetico» su ogni pagina autenticata (SPEC §8, ADR 0028).
 
 L'account demo arriva da `DEMO_USER_ID` (`Impostazioni.demo_user_id`) e `mount_ui` lo imposta
-una volta all'avvio. Ogni pagina autenticata chiama `fascia_demo` in cima: la fascia compare
-solo se l'utente della sessione è la demo, mai sul login.
+una volta all'avvio. Ogni pagina autenticata chiama `fascia_demo` in cima, tramite `cornice`:
+la fascia compare solo se l'utente della sessione è la demo, mai sul login.
 """
 
 import uuid

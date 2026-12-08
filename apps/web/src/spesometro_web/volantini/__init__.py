@@ -7,7 +7,9 @@ esecutori li aggancia `crea_worker`.
 from functools import partial
 
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.chat import Incorporatore
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.embedding import TIPO_EMBEDDING_OFFERTE
 from spesometro_db.volantini import (
     TIPO_MATCHING_OFFERTE_VALIDE,
     TIPO_MATCHING_VOLANTINO,
@@ -25,6 +27,7 @@ from spesometro_web.volantini import (
     pagina_volantini,
     pagina_volantino,
 )
+from spesometro_web.volantini.embedding import esegui_embedding_offerte
 from spesometro_web.volantini.esecuzione import (
     esegui_pagina,
     esegui_preparazione,
@@ -51,10 +54,15 @@ def registra_pagine(
     # Prima i percorsi fissi (`/volantini`, `/volantini/carica`), poi quelli con l'id.
     pagina_volantini.registra(session_factory=session_factory)
     pagina_caricamento.registra(
-        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+        session_factory=session_factory,
+        storage=storage,
+        caricamento_acceso=caricamento_acceso,
+        orologio=orologio,
     )
-    pagina_preparazione.registra(session_factory=session_factory, storage=storage)
-    pagina_volantino.registra(session_factory=session_factory, storage=storage)
+    pagina_preparazione.registra(
+        session_factory=session_factory, storage=storage, orologio=orologio
+    )
+    pagina_volantino.registra(session_factory=session_factory, storage=storage, orologio=orologio)
     pagina_offerte.registra(session_factory=session_factory, orologio=orologio)
 
 
@@ -65,10 +73,13 @@ def esecutori(
     provider: Provider,
     provider_testo: Provider | None,
     orologio: Orologio,
+    incorporatore: Incorporatore | None = None,
 ) -> dict[str, Esecutore]:
     """Gli esecutori dei `Job` dei volantini; `provider` è quello di visione, `provider_testo`
     quello di testo per la zona grigia dell'abbinamento (senza, quelle offerte restano non
-    mappate: alias e trigrammi lavorano comunque)."""
+    mappate: alias e trigrammi lavorano comunque). `incorporatore` (Mistral, ADR 0031) calcola
+    gli embedding delle offerte; senza, nessun embedding e nessun `Job` `embedding_offerte`
+    preso."""
     dipendenze = {
         "session_factory": session_factory,
         "storage": storage,
@@ -83,6 +94,7 @@ def esecutori(
             session_factory=session_factory,
             provider=provider_testo,
             orologio=orologio,
+            incorporatore=incorporatore,
         ),
         TIPO_MATCHING_OFFERTE_VALIDE: partial(
             esegui_matching_offerte_valide,
@@ -90,7 +102,18 @@ def esecutori(
             provider=provider_testo,
             orologio=orologio,
         ),
-    }
+    } | (
+        {}
+        if incorporatore is None
+        else {
+            TIPO_EMBEDDING_OFFERTE: partial(
+                esegui_embedding_offerte,
+                session_factory=session_factory,
+                incorporatore=incorporatore,
+                orologio=orologio,
+            )
+        }
+    )
 
 
 def chiusure(*, session_factory: FabbricaSessioni) -> dict[str, Chiusura]:

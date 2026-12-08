@@ -4,6 +4,8 @@ Prima dello Storage: i file passano da `accetta` (formato dal contenuto, limiti)
 per impronta (`cerca_doppione`): con il volantino già salvato il caricamento è respinto con
 catena e validità, con una preparazione aperta si riapre quella. Con il caricamento spento
 (`CARICAMENTO_VOLANTINI`) la pagina lo dice e non accoda nulla; i `Job` in coda proseguono.
+Senza doppione, prima dello Storage, i guardrail (ADR 0030): oltre un limite il messaggio dice
+quale, e nulla va nello Storage né in coda.
 Con lo Storage o il database giù: «riprova», nessun dato nel messaggio.
 """
 
@@ -11,10 +13,13 @@ import asyncio
 import logging
 
 from nicegui import events, ui
+from spesometro_core.guardrail import messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
+from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
+from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import (
@@ -50,14 +55,18 @@ def messaggio_gia_salvato(trovato: GiaSalvato) -> str:
 
 
 def registra(
-    *, session_factory: FabbricaSessioni, storage: Storage, caricamento_acceso: bool = True
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    caricamento_acceso: bool = True,
+    orologio: Orologio = orologio_utc,
 ) -> None:
     @ui.page(PERCORSO_CARICAMENTO_VOLANTINI)
     def caricamento() -> RedirectResponse | None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         def mostra(messaggio: str) -> None:
             uploader.reset()
@@ -76,9 +85,16 @@ def registra(
                 trovato = await cerca_doppione(
                     session_factory, user_id=user_id, impronta=volantino.impronta
                 )
-                nuovo = (
+                rifiutato = (
                     None
                     if trovato is not None
+                    else await verifica_ammissione(
+                        session_factory, user_id=user_id, richiesta=CARICAMENTO, adesso=orologio()
+                    )
+                )
+                nuovo = (
+                    None
+                    if trovato is not None or rifiutato is not None
                     else await carica_volantino(
                         session_factory, storage, user_id=user_id, volantino=volantino
                     )
@@ -88,6 +104,9 @@ def registra(
             except Exception as errore:
                 log.warning("Caricamento del volantino non riuscito: %s", type(errore).__name__)
                 mostra(MESSAGGIO_ERRORE)
+                return
+            if rifiutato is not None:
+                mostra(messaggio_rifiuto(rifiutato))
                 return
             match trovato:
                 case GiaSalvato():

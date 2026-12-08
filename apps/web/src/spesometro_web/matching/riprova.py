@@ -7,7 +7,8 @@ revisione li conta `spesometro_db.revisione.conta_elementi_in_revisione`.
 «Riprova» (spec del matching, «Quando gira»): un `Job` `failed` non torna in coda; la riprova
 accoda un `Job` `matching_scontrino` nuovo per il `Receipt`, mai un secondo se uno è già
 `pending` o `running`. Rieseguire è sicuro: il matching lavora solo sulle righe ancora da
-abbinare. Ogni query filtra per l'utente della sessione. `matching_in_corso` e
+abbinare; prima di accodare passa dai guardrail (ADR 0030). Ogni query filtra per l'utente
+della sessione. `matching_in_corso` e
 `accoda_matching` sono lo stesso meccanismo per chi accoda il matching di uno scontrino dentro
 una sua transazione («È un prodotto», `revisione.messe_da_parte`).
 
@@ -22,13 +23,16 @@ from enum import StrEnum
 from typing import assert_never
 
 from spesometro_core import Catena, StatoJob
+from spesometro_core.guardrail import Rifiutato, messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from spesometro_db.revisione import conta_elementi_in_revisione
 from sqlalchemy import ColumnElement, Text, and_, cast, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spesometro_web.guardrail import UN_JOB, verifica_in_sessione
 from spesometro_web.matching.esecuzione import CHIAVE_RECEIPT_ID, TIPO_MATCHING, payload_matching
+from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 
 
@@ -68,8 +72,9 @@ class EsitoRiprova(StrEnum):
 
 # Lo stato del matching di un utente: ciò che la home riceve da `mount_ui`.
 type LetturaMatchingHome = Callable[[uuid.UUID], Awaitable[StatoMatchingHome]]
-# «Riprova» `(user_id, receipt_id)`: `user_id` sempre quello della sessione.
-type FunzioneRiprova = Callable[[uuid.UUID, uuid.UUID], Awaitable[EsitoRiprova]]
+# «Riprova» `(user_id, receipt_id)`: `user_id` sempre quello della sessione. `Rifiutato`: oltre
+# un limite dei guardrail, nulla accodato.
+type FunzioneRiprova = Callable[[uuid.UUID, uuid.UUID], Awaitable[EsitoRiprova | Rifiutato]]
 
 
 def testo_righe_da_abbinare(numero: int) -> str:
@@ -110,7 +115,9 @@ def esito_riprova(
     return EsitoRiprova.ACCODATO
 
 
-def messaggio_riprova(esito: EsitoRiprova) -> str:
+def messaggio_riprova(esito: EsitoRiprova | Rifiutato) -> str:
+    if isinstance(esito, Rifiutato):
+        return messaggio_rifiuto(esito)
     match esito:
         case EsitoRiprova.ACCODATO:
             return "Abbinamento rimesso in coda."
@@ -209,11 +216,16 @@ def lettura_matching_home(session_factory: FabbricaSessioni) -> LetturaMatchingH
 
 
 async def riprova_matching(
-    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, receipt_id: uuid.UUID
-) -> EsitoRiprova:
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    receipt_id: uuid.UUID,
+    adesso: datetime | None = None,
+) -> EsitoRiprova | Rifiutato:
     """Accoda un `Job` di matching nuovo per il `Receipt` `receipt_id` dell'utente `user_id`,
-    se `esito_riprova` lo consente. Il `Receipt` resta bloccato fino al commit: due «riprova»
-    concorrenti sullo stesso scontrino non accodano due `Job`."""
+    se `esito_riprova` lo consente e i guardrail lo ammettono all'istante `adesso` (di default
+    adesso); altrimenti il rifiuto, nulla accodato. Il `Receipt` resta bloccato fino al commit:
+    due «riprova» concorrenti sullo stesso scontrino non accodano due `Job`."""
     async with session_factory() as session, session.begin():
         trovato = (
             await session.scalar(
@@ -238,14 +250,24 @@ async def riprova_matching(
             trovato=trovato, matching_in_corso=in_corso, righe_da_abbinare=righe or 0
         )
         if esito is EsitoRiprova.ACCODATO:
+            rifiutato = await verifica_in_sessione(
+                session, user_id=user_id, richiesta=UN_JOB, adesso=adesso or orologio_utc()
+            )
+            if rifiutato is not None:
+                return rifiutato
             await accoda_matching(session, user_id=user_id, receipt_id=receipt_id)
     return esito
 
 
-def funzione_riprova(session_factory: FabbricaSessioni) -> FunzioneRiprova:
-    """«Riprova» vera, legata alla session factory dell'app: `(user_id, receipt_id)`."""
+def funzione_riprova(
+    session_factory: FabbricaSessioni, orologio: Orologio = orologio_utc
+) -> FunzioneRiprova:
+    """«Riprova» vera, legata alla session factory e all'orologio dell'app:
+    `(user_id, receipt_id)`."""
 
-    async def riprova(user_id: uuid.UUID, receipt_id: uuid.UUID) -> EsitoRiprova:
-        return await riprova_matching(session_factory, user_id=user_id, receipt_id=receipt_id)
+    async def riprova(user_id: uuid.UUID, receipt_id: uuid.UUID) -> EsitoRiprova | Rifiutato:
+        return await riprova_matching(
+            session_factory, user_id=user_id, receipt_id=receipt_id, adesso=orologio()
+        )
 
     return riprova

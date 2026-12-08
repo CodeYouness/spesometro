@@ -20,7 +20,8 @@ from alembic import command
 from alembic.config import Config
 
 ALEMBIC_INI = Path(__file__).parent / "packages" / "db" / "alembic.ini"
-IMMAGINE = "postgres:17"
+# Postgres 17 con pgvector (estensione `vector`, migrazione 0008): su Supabase è disponibile.
+IMMAGINE = "pgvector/pgvector:pg17"
 PASSWORD = "test"
 # Regex di pytest-recording (`re.match`): ancorata alla fine, 127.0.0.10 non passa.
 HOST_DEL_POSTGRES = r"127\.0\.0\.1$"

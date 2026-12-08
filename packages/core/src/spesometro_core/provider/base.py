@@ -17,6 +17,7 @@ class MotivoArresto(StrEnum):
     TRONCATA = "troncata"  # limite di token raggiunto: il JSON può essere tagliato
     RIFIUTO = "rifiuto"  # il modello ha rifiutato: il testo può non essere JSON
     ALTRO = "altro"  # qualunque altro motivo, anche sconosciuto
+    CHIAMATA_TOOL = "chiamata_tool"  # solo `conversa`: il modello ha chiesto delle tool call
 
 
 @dataclass(frozen=True)

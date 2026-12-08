@@ -18,7 +18,7 @@ from spesometro_db.coda import FabbricaSessioni
 from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
 from spesometro_web.salvataggio.letture import (
@@ -93,7 +93,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
         try:
             id_job = uuid.UUID(job_id)
         except ValueError:

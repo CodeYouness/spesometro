@@ -106,6 +106,13 @@ mount_ui(
     servizio_lista=servizio_lista,
     # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
     demo_user_id=getattr(app.state, "demo_user_id_di_test", None),
+    # La chat: nessun provider («Chat non configurata»), salvo i test che mettono in
+    # `app.state.chat_di_test` un provider e un incorporatore finti.
+    provider_chat=getattr(app.state, "chat_di_test", (None, None))[0],
+    incorporatore=getattr(app.state, "chat_di_test", (None, None))[1],
+    # Valori finti della pagina `/privacy`, salvo i test che li mettono in `app.state`.
+    privacy_titolare=getattr(app.state, "privacy_titolare_di_test", None),
+    privacy_contatto=getattr(app.state, "privacy_contatto_di_test", None),
 )
 
 

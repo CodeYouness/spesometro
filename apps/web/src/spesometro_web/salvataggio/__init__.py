@@ -7,10 +7,11 @@ Il worker lo crea il ciclo di vita dell'app con `crea_worker`.
 
 import asyncio
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from functools import partial
 
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.chat import Incorporatore
 from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
@@ -42,7 +43,10 @@ def registra_pagine(
     caricamento: il worker non lo legge.
     """
     pagina_caricamento.registra(
-        session_factory=session_factory, storage=storage, caricamento_acceso=caricamento_acceso
+        session_factory=session_factory,
+        storage=storage,
+        caricamento_acceso=caricamento_acceso,
+        orologio=orologio,
     )
     pagina_job.registra(session_factory=session_factory, storage=storage, orologio=orologio)
 
@@ -55,6 +59,7 @@ def crea_worker(
     orologio: Orologio,
     provider_testo: Provider | None = None,
     storage_volantini: Storage | None = None,
+    incorporatore: Incorporatore | None = None,
 ) -> Worker:
     """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
 
@@ -70,6 +75,10 @@ def crea_worker(
 
     `storage_volantini` è il client del bucket `flyers`: senza, il worker non prende i `Job`
     dei volantini (i test dei soli scontrini); l'app lo passa sempre.
+
+    `incorporatore` (Mistral, ADR 0031): gli embedding delle offerte, a fine `matching_volantino`
+    e nei `Job` `embedding_offerte`, che la pianificazione notturna accoda dopo i ricalcoli.
+    Senza (`MISTRAL_API_KEY` mancante) nessun embedding e nessun `Job` accodato.
     """
     esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
@@ -100,6 +109,7 @@ def crea_worker(
             provider=provider,
             provider_testo=provider_testo,
             orologio=orologio,
+            incorporatore=incorporatore,
         )
         chiusure = volantini.chiusure(session_factory=session_factory)
     else:
@@ -115,8 +125,25 @@ def crea_worker(
             storage=storage,
             storage_volantini=storage_volantini,
         ),
-        pianificazione=partial(pianifica_ricalcoli_notturni, session_factory=session_factory),
+        pianificazione=partial(
+            _pianificazione,
+            session_factory=session_factory,
+            con_embedding=incorporatore is not None and storage_volantini is not None,
+        ),
     )
+
+
+async def _pianificazione(
+    *, session_factory: FabbricaSessioni, con_embedding: bool, giorno: date
+) -> None:
+    """Il lavoro notturno: i ricalcoli del magazzino, poi (se il worker sa eseguirli) i `Job`
+    di embedding delle offerte valide senza. Tutte e due idempotenti: dopo un errore la
+    pianificazione si ripete intera al giro dopo."""
+    await pianifica_ricalcoli_notturni(session_factory=session_factory, giorno=giorno)
+    if con_embedding:
+        from spesometro_web.volantini.embedding import pianifica_embedding_notturni
+
+        await pianifica_embedding_notturni(session_factory=session_factory, giorno=giorno)
 
 
 async def _pulizie(

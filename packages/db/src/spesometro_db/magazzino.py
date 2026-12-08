@@ -91,6 +91,10 @@ class _RigaValida:
     quantita: Decimal  # `ReceiptLine.quantita`: pezzi, o kg a peso variabile
     quantita_in_unita_base: Decimal  # > 0, in `unità_base` del gruppo
     prodotto_non_rivisto: bool  # `auto`, o formato stimato
+    spesa: Decimal = Decimal(0)  # prezzo della riga meno lo sconto (per la chat, ADR 0031)
+
+
+RigaValida = _RigaValida
 
 
 def _per_gruppo(righe: Iterable[_RigaValida]) -> dict[uuid.UUID, list[_RigaValida]]:
@@ -102,6 +106,12 @@ def _per_gruppo(righe: Iterable[_RigaValida]) -> dict[uuid.UUID, list[_RigaValid
 
 def _acquisti(righe: Iterable[_RigaValida]) -> tuple[Acquisto, ...]:
     return acquisti_per_giorno((r.data_ora.date(), r.quantita_in_unita_base) for r in righe)
+
+
+async def righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[RigaValida]:
+    """Le righe che contano negli acquisti, coi loro scontrini e prodotti (`_righe_valide`):
+    le stesse del magazzino, per le letture della chat."""
+    return await _righe_valide(session, user_id=user_id)
 
 
 async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_RigaValida]:
@@ -131,6 +141,8 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
             Product.stato,
             Product.dimensione_stimata,
             ReceiptLine.quantita,
+            ReceiptLine.prezzo,
+            ReceiptLine.sconto,
             Product.unita_di_vendita,
             Product.dimensione_base,
             Product.unita_base.label("unita_base_prodotto"),
@@ -187,6 +199,7 @@ async def _righe_valide(session: AsyncSession, *, user_id: uuid.UUID) -> list[_R
                     prodotto_non_rivisto=(
                         r.stato == StatoProvenienza.AUTO.value or r.dimensione_stimata
                     ),
+                    spesa=r.prezzo - r.sconto,
                 )
             )
     return valide

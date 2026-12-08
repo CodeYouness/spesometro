@@ -135,3 +135,34 @@ def test_demo_user_id_valida_e_letta_come_uuid() -> None:
 def test_demo_user_id_non_valida_ferma_l_avvio_nominandola() -> None:
     with pytest.raises(RuntimeError, match="DEMO_USER_ID"):
         Impostazioni.da_ambiente({**COMPLETE, "DEMO_USER_ID": "demo"})
+
+
+def test_senza_chiave_mistral_la_chat_e_spenta_con_un_avviso(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    impostazioni = Impostazioni.da_ambiente(COMPLETE)
+
+    assert impostazioni.provider_chat is None
+    assert "MISTRAL_API_KEY mancante" in caplog.text
+
+
+def test_con_chiave_mistral_la_chat_usa_mistral_anche_con_testo_anthropic() -> None:
+    impostazioni = Impostazioni.da_ambiente(COMPLETE | {"MISTRAL_API_KEY": "chiave-finta"})
+
+    assert isinstance(impostazioni.provider_chat, ProviderMistral)
+    assert "chiave-finta" not in repr(impostazioni)
+
+
+def test_le_variabili_della_privacy_sono_facoltative() -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "PRIVACY_CONTATTO": "  "})
+
+    assert (impostazioni.privacy_titolare, impostazioni.privacy_contatto) == (None, None)
+
+
+def test_le_variabili_della_privacy_sono_lette() -> None:
+    impostazioni = Impostazioni.da_ambiente(
+        {**COMPLETE, "PRIVACY_TITOLARE": "Titolare Finto", "PRIVACY_CONTATTO": "finto@example.org"}
+    )
+
+    assert impostazioni.privacy_titolare == "Titolare Finto"
+    assert impostazioni.privacy_contatto == "finto@example.org"

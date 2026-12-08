@@ -44,6 +44,20 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 | S3-4 | Account demo: scenario sintetico di 4 mesi, comando `spesometro_db.demo` con guardia `DEMO_USER_ID`, fascia «storico sintetico» | 4 h | spec e ticket 01–05 (6/12, `.scratch/account-demo/`), ADR 0028; 01–04 fatti, 05 (utente demo, variabile e seed in produzione) dopo il merge | S3-3 |
 | S3-5 | Magazzino completo: feedback, livello 2, scadenza a mano, ricalcolo notturno con «Ricalcola ora»; offerte che seguono il gruppo del prodotto | 7 h | spec e ticket 01–08 (6/12), ADR 0029; migrazione 0007 | S3-3 |
 
+## S4
+
+Guardrail e pagina privacy (spec `.scratch/guardrail-s4/spec.md`, ticket in `.scratch/guardrail-s4/issues/`, ADR 0030).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S4-1 | Guardrail: tetto di spesa, quota demo, caricamenti all'ora, /health, /privacy | 6 h | ticket 01–05 fatti, 06 dopo il merge (variabili `PRIVACY_*` su Railway, UptimeRobot, verifica sul deploy) | S3-4 |
+
+Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scratch/chat-minimale/issues/`, ADR 0031).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | ticket 01–06 e 08 fatti (7/12), migrazione 0008; 07 (tetti e quota demo di 40 domande, `embedding_offerte` tra i tipi LLM) fatto l'8/12 dopo la PR #23; 09 dopo il merge (0008 in produzione, `python -m spesometro_db.embedding`, tre domande sul deploy) | S4-1 |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
@@ -66,7 +80,9 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 - **Prop `batch` dell'upload dei volantini** (S3-1, 3/12). I test consegnano i file con `handle_uploads`: che Quasar mandi tutte le immagini scelte in una richiesta sola va verificato nel browser sul deploy (ticket 13).
 - **Doppio caricamento concorrente dello stesso volantino** (S3-1, 3/12). Come per gli scontrini: `cerca_doppione` e l'accodamento non sono atomici; due preparazioni dello stesso file possono nascere insieme; alla conferma vince la prima (`GiaSalvato`, o il vincolo unico su utente e `sha256` se le conferme sono simultanee: errore senza messaggio).
 - **Home ferma su «Abbinamento in corso»** (verifica di S2-11 sul deploy, 3/12). Dopo «Riprova» in home il testo resta «Abbinamento in corso» anche a `Job` finito, finché non si ricarica la pagina.
-- **`HEAD /health` risponde 404** (verifica di S2-11 sul deploy, 3/12). È servito solo `GET`: un monitor che usa `HEAD` vede l'app giù.
+- **Pagine fallite e quota demo** (S4-1, 7/12). «Riprova le pagine fallite» passa dai guardrail chiedendo un lavoro per pagina, ma rimette in coda i `Job` esistenti invece di crearne: la quota demo, che conta i `Job` creati nel giorno, non le conta dopo. I tetti di spesa sì. Cura, se serve: contare anche i `Job` rimessi in coda nel giorno.
+- ~~**`HEAD /health` risponde 404**~~ (verifica di S2-11 sul deploy, 3/12). Chiuso da S4-1 (7/12): `/health` risponde a `GET` e `HEAD` e prova il database.
 - **Resi nel magazzino** (revisione di S2-12, 3/12). Una riga di reso (prezzo negativo) non conta come acquisto, ma non riduce la quantità dell'acquisto originale: il latte comprato e reso resta in magazzino.
 - **Mezzo decimale col tasso salvato** (revisione di S2-12, 3/12). Il tasso in `inventory_item` ha 4 decimali: una quantità in lista esattamente a metà del decimale (0,75 L) può mostrarsi 0,7 invece di 0,8. Lo scarto resta sotto mezzo decimale.
 - **Scorta extra in un'altra catena** (verifica della demo sul deploy, 6/12). Se l'offerta forte è in una catena diversa da quella della riga del gruppo, `aggiungi_scorta_extra` apre una seconda riga dello stesso gruppo (acqua da Lidl e da Eurospin). Nella demo evitato dallo scenario; con dati reali può capitare. Cura possibile: spostare tutta la riga nella catena dell'offerta se conviene, oppure scorta extra solo nella catena della riga.
+- **Database giù sui pulsanti dei volantini** (revisione di S4-1, 7/12). «Conferma», «Riprova le pagine fallite» e «Riabbina le offerte» non mostrano un messaggio se il database non risponde (già prima di S4-1; ora il controllo dei guardrail fa una query in più). «Riprova le pagine fallite» chiede alla quota tante pagine quante ne mostrava la pagina, che può essere vecchia di qualche secondo.

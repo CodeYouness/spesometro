@@ -247,6 +247,10 @@ _Avoid_: scontrino provvisorio, `Receipt` non confermato
 Catena, insegna, validità e tipo di un `Flyer`, proposti dal modello sulla prima pagina e confermati dall'utente con `incluso` e URL di origine; finché non è confermata vive nel `Job` di preparazione e il `Flyer` non esiste (ADR 0023).
 _Avoid_: intestazione, copertina
 
+**Tetto di spesa**:
+Spesa massima in modelli in un giorno italiano, contata dal `costo_usd` dei `Job` e dei messaggi della chat creati nel giorno: 0,50 $ per utente, 2 $ per tutti. Raggiunto, l'app rifiuta le nuove azioni che accodano lavoro per i modelli; ciò che è già in coda finisce; vale anche per le domande alla chat (ADR 0030, 0031).
+_Avoid_: budget (è il tetto mensile in console dei provider), kill switch (`CARICAMENTO_*`, spento a mano)
+
 **Offerta non mappata**:
 `Offer` senza gruppo: nessun gruppo dell'utente le corrisponde (o l'utente ha detto «non è questo»); resta visibile sotto «tutte» e si riprova quando nascono gruppi nuovi.
 _Avoid_: offerta orfana, offerta rifiutata
@@ -264,3 +268,17 @@ _Avoid_: riga non mappata (è delle offerte), riga orfana
 **Coda di revisione**:
 Elenco di ciò che il matching ha deciso da solo (`stato` `auto`): abbinamenti, gruppo, formato e attributi dei prodotti. Non blocca magazzino e lista; l'utente conferma, corregge o rifiuta (ADR 0021).
 _Avoid_: coda (da sola è quella dei `Job`), approvazione (è quella della lista nel grafo)
+
+### Chat
+
+**Chat**:
+Pagina `/chat` dove l'utente fa domande in italiano sui propri dati; Mistral Small 4 risponde chiamando tool in sola lettura (acquisti, offerte valide, magazzino, ricerca nei volantini). Una sola conversazione aperta per utente, salvata; «Nuova conversazione» la archivia (ADR 0031).
+_Avoid_: assistente, agente (non agisce: nessun tool scrive)
+
+**Fonti**:
+Riga sotto ogni risposta della chat che dice da quali dati vengono i numeri (scontrini e periodo, offerte e volantino con le pagine, magazzino e giorno della stima). La costruisce il codice dai risultati dei tool chiamati per quella risposta, mai il testo del modello; «nessun dato consultato» se non ne ha chiamati.
+_Avoid_: citazioni, riferimenti
+
+**Quota demo**:
+Limite giornaliero (giorno italiano) dell'account demo, separato dai tetti di spesa: 30 `Job` che chiamano modelli (ogni pagina di volantino vale 1) e, a parte, 40 domande alla chat (messaggi `utente` del giorno). Un'azione che la sforerebbe è rifiutata per intero; le domande non contano nei `Job` né nei caricamenti all'ora (ADR 0030, 0031).
+_Avoid_: limite della demo, crediti
