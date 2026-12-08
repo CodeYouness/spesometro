@@ -289,3 +289,23 @@ async def test_magazzino_in_esaurimento_e_isolato(fabbrica: Fabbrica) -> None:
     assert voce["livello"] == 0
     assert in_esaurimento.fonti == [FonteMagazzino(OGGI)]
     assert [v["gruppo"] for v in tutto["gruppi"]] == ["latte", "pasta"]
+
+
+async def test_offerte_valide_per_categoria_del_gruppo(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    arance = await gruppo(fabbrica, uid, nome="arance", unita_base="kg", categoria="frutta")
+    latte = await gruppo(fabbrica, uid, nome="latte", categoria="latte e panna")
+    coop = await volantino(fabbrica, uid, catena="coop", da=DA, a=A)
+    await offerta(fabbrica, uid, coop, "Arance da tavola al kg", da=DA, a=A, group_id=arance)
+    await offerta(fabbrica, uid, coop, "Latte intero 1 L", da=DA, a=A, group_id=latte)
+    await offerta(fabbrica, uid, coop, "Kiwi gold vaschetta", da=DA, a=A)  # non abbinata
+
+    esito = await _strumenti(fabbrica, uid).esegui(
+        "offerte_valide", '{"catena": "coop", "categoria": "frutta"}'
+    )
+
+    dati = json.loads(esito.testo)
+    assert [o["testo"] for o in dati["offerte"]] == ["Arance da tavola al kg"]
+    assert "cerca_nei_volantini" in dati["nota"]
+    sbagliata = await _strumenti(fabbrica, uid).esegui("offerte_valide", '{"categoria": "frutti"}')
+    assert json.loads(sbagliata.testo) == {"errore": "argomento non valido: categoria"}

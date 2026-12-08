@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from spesometro_core.categorie import Categoria
 from spesometro_core.enumerazioni import Catena
 
 # --- Limiti del ciclo -------------------------------------------------------------------------
@@ -30,6 +31,11 @@ RIGHE_MASSIME = 20
 OFFERTE_DALLA_RICERCA = 8
 # Lunghezza massima di una domanda (campo della pagina e controllo lato server).
 LUNGHEZZA_MASSIMA_DOMANDA = 500
+# Nota del risultato di `offerte_valide` filtrato per categoria.
+NOTA_CATEGORIA = (
+    "solo offerte abbinate ai prodotti che l'utente compra: per le altre della stessa "
+    "categoria usa cerca_nei_volantini"
+)
 # Periodo di default del tool `acquisti`.
 GIORNI_DI_DEFAULT_ACQUISTI = 90
 
@@ -94,6 +100,11 @@ class ArgomentiOfferteValide(_Argomenti):
     )
     solo_miei_gruppi: bool = Field(
         default=False, description="Solo le offerte abbinate ai gruppi che l'utente compra."
+    )
+    categoria: Categoria | None = Field(
+        default=None,
+        description="Solo le offerte abbinate a gruppi di questa categoria (es. «frutta»); "
+        "le offerte non abbinate non hanno categoria: cercale con cerca_nei_volantini.",
     )
 
 

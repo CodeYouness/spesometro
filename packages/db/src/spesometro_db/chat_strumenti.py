@@ -17,6 +17,7 @@ from typing import Any
 
 from spesometro_core.chat import (
     GIORNI_DI_DEFAULT_ACQUISTI,
+    NOTA_CATEGORIA,
     OFFERTE_DALLA_RICERCA,
     RIGHE_MASSIME,
     TOOL_PER_NOME,
@@ -185,6 +186,7 @@ class StrumentiChat:
             for o in offerte
             if (arg.catena is None or o.offerta.catena == arg.catena.value)
             and (not arg.solo_miei_gruppi or o.offerta.group_id is not None)
+            and (arg.categoria is None or o.offerta.categoria_gruppo == arg.categoria.value)
         ]
         if arg.testo:
             async with self._session_factory() as session:
@@ -204,6 +206,8 @@ class StrumentiChat:
         if len(scelte) > RIGHE_MASSIME:
             risultato["troncato"] = True
             risultato["offerte_in_tutto"] = len(scelte)
+        if arg.categoria is not None:
+            risultato["nota"] = NOTA_CATEGORIA
         return EsitoTool(in_json(risultato), _fonti_offerte([o.offerta for o in mostrate]))
 
     async def _magazzino(self, arg: ArgomentiMagazzino) -> EsitoTool:
