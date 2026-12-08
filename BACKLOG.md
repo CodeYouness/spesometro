@@ -56,7 +56,7 @@ Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scrat
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | ticket 01–06 e 08 fatti (7/12), migrazione 0008; 07 (tetti e quota demo sulle domande) aspetta la PR #23; 09 dopo il merge (0008 in produzione, `python -m spesometro_db.embedding`, tre domande sul deploy) | S4-1 |
+| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | ticket 01–06 e 08 fatti (7/12), migrazione 0008; 07 (tetti e quota demo di 40 domande, `embedding_offerte` tra i tipi LLM) fatto l'8/12 dopo la PR #23; 09 dopo il merge (0008 in produzione, `python -m spesometro_db.embedding`, tre domande sul deploy) | S4-1 |
 
 ## Facoltativi
 

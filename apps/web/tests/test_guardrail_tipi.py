@@ -2,7 +2,8 @@
 `Provider`: gli esecutori del worker che ricevono un provider."""
 
 from spesometro_core.guardrail import TIPI_CARICAMENTO, TIPI_JOB_LLM
-from spesometro_core.provider.finto import ProviderFinto
+from spesometro_core.provider.finto import IncorporatoreFinto, ProviderFinto
+from spesometro_db.embedding import TIPO_EMBEDDING_OFFERTE
 from spesometro_db.magazzino import TIPO_RICALCOLO_MAGAZZINO
 from spesometro_db.volantini import (
     TIPO_MATCHING_OFFERTE_VALIDE,
@@ -24,11 +25,12 @@ def test_i_tipi_llm_sono_le_costanti_dei_job_che_chiamano_un_provider() -> None:
         TIPO_PAGINA,
         TIPO_MATCHING_VOLANTINO,
         TIPO_MATCHING_OFFERTE_VALIDE,
+        TIPO_EMBEDDING_OFFERTE,
     } == TIPI_JOB_LLM
     assert {TIPO_ESTRAZIONE, TIPO_PREPARAZIONE} == TIPI_CARICAMENTO
 
 
-def test_ogni_esecutore_del_worker_che_riceve_un_provider_e_un_tipo_llm() -> None:
+def test_ogni_esecutore_del_worker_che_riceve_un_modello_e_un_tipo_llm() -> None:
     worker = crea_worker(
         session_factory=None,  # type: ignore[arg-type]
         storage=StorageFinto(),
@@ -36,11 +38,12 @@ def test_ogni_esecutore_del_worker_che_riceve_un_provider_e_un_tipo_llm() -> Non
         provider_testo=ProviderFinto([]),
         orologio=lambda: None,  # type: ignore[arg-type,return-value]
         storage_volantini=StorageFinto(),
+        incorporatore=IncorporatoreFinto(),
     )
     con_provider = {
         tipo
         for tipo, esecutore in worker._esecutori.items()
-        if "provider" in getattr(esecutore, "keywords", {})
+        if {"provider", "incorporatore"} & set(getattr(esecutore, "keywords", {}))
     }
 
     assert con_provider == TIPI_JOB_LLM

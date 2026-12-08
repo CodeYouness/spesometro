@@ -6,7 +6,9 @@ from decimal import Decimal
 import pytest
 from spesometro_core.guardrail import (
     CARICAMENTI_ORA,
+    DOMANDA_IN_CHAT,
     FINESTRA_CARICAMENTI,
+    QUOTA_DEMO_DOMANDE,
     QUOTA_DEMO_JOB,
     TETTO_GLOBALE_USD,
     TETTO_UTENTE_USD,
@@ -35,6 +37,7 @@ def _consumo(
     job_llm_oggi: int = 0,
     caricamenti: int = 0,
     primo_caricamento: datetime | None = None,
+    domande: int = 0,
 ) -> Consumo:
     return Consumo(
         spesa_utente=D(spesa_utente),
@@ -42,6 +45,7 @@ def _consumo(
         job_llm_oggi=job_llm_oggi,
         caricamenti_ultima_ora=caricamenti,
         primo_caricamento=primo_caricamento,
+        domande_oggi=domande,
     )
 
 
@@ -49,11 +53,12 @@ def test_i_limiti_sono_quelli_della_spec() -> None:
     assert D("0.50") == TETTO_UTENTE_USD
     assert D("2.00") == TETTO_GLOBALE_USD
     assert QUOTA_DEMO_JOB == 30
+    assert QUOTA_DEMO_DOMANDE == 40
     assert CARICAMENTI_ORA == 10
     assert timedelta(minutes=60) == FINESTRA_CARICAMENTI
 
 
-def test_i_tipi_llm_sono_i_sei_che_chiamano_un_provider() -> None:
+def test_i_tipi_llm_sono_i_sette_che_chiamano_un_modello() -> None:
     assert {
         "estrazione_scontrino",
         "matching_scontrino",
@@ -61,6 +66,7 @@ def test_i_tipi_llm_sono_i_sei_che_chiamano_un_provider() -> None:
         "estrazione_pagina_volantino",
         "matching_volantino",
         "matching_offerte_valide",
+        "embedding_offerte",
     } == TIPI_JOB_LLM
     assert {"estrazione_scontrino", "preparazione_volantino"} == TIPI_CARICAMENTO
     assert TIPI_CARICAMENTO <= TIPI_JOB_LLM
@@ -182,6 +188,62 @@ def test_riprova_e_riabbina_non_contano_come_caricamento() -> None:
     assert ammissione(consumo, RIPROVA, demo=True) == Ammesso()
 
 
+# --- Domanda in chat: tetti di spesa, poi 40 domande al giorno per la demo ------------------
+
+
+def test_la_domanda_in_chat_non_accoda_job_e_non_e_un_caricamento() -> None:
+    assert Richiesta(job_llm=0, caricamento=False, domanda_chat=True) == DOMANDA_IN_CHAT
+
+
+@pytest.mark.parametrize(("domande", "ammesso"), [(0, True), (39, True), (40, False), (41, False)])
+def test_quota_demo_delle_domande_al_bordo(domande: int, ammesso: bool) -> None:
+    esito = ammissione(_consumo(domande=domande), DOMANDA_IN_CHAT, demo=True)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert esito == Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0)
+
+
+def test_la_quota_delle_domande_non_vale_per_gli_altri_utenti() -> None:
+    assert ammissione(_consumo(domande=400), DOMANDA_IN_CHAT, demo=False) == Ammesso()
+
+
+@pytest.mark.parametrize("demo", [False, True])
+def test_le_domande_non_contano_nella_quota_dei_job_ne_nei_caricamenti(demo: bool) -> None:
+    consumo = _consumo(job_llm_oggi=31, caricamenti=12, primo_caricamento=ADESSO, domande=39)
+
+    assert ammissione(consumo, DOMANDA_IN_CHAT, demo=demo) == Ammesso()
+
+
+def test_le_domande_della_demo_non_consumano_la_quota_dei_job() -> None:
+    # 40 domande fatte, 29 lavori: un caricamento passa ancora.
+    consumo = _consumo(job_llm_oggi=29, domande=40)
+
+    assert ammissione(consumo, CARICAMENTO, demo=True) == Ammesso()
+
+
+@pytest.mark.parametrize(
+    ("spesa_utente", "spesa_globale", "motivo"),
+    [("0.50", "0.50", Motivo.TETTO_UTENTE), ("0.10", "2.00", Motivo.TETTO_GLOBALE)],
+)
+def test_la_domanda_rispetta_i_tetti_di_spesa(
+    spesa_utente: str, spesa_globale: str, motivo: Motivo
+) -> None:
+    consumo = _consumo(spesa_utente=spesa_utente, spesa_globale=spesa_globale)
+
+    esito = ammissione(consumo, DOMANDA_IN_CHAT, demo=False)
+
+    assert isinstance(esito, Rifiutato)
+    assert esito.motivo is motivo
+
+
+def test_per_la_demo_i_tetti_vengono_prima_della_quota_delle_domande() -> None:
+    esito = ammissione(_consumo(spesa_utente="0.50", domande=40), DOMANDA_IN_CHAT, demo=True)
+
+    assert isinstance(esito, Rifiutato)
+    assert esito.motivo is Motivo.TETTO_UTENTE
+
+
 # --- Messaggi ---------------------------------------------------------------------------------
 
 
@@ -206,6 +268,14 @@ def test_messaggio_della_quota_demo_con_i_lavori_chiesti() -> None:
 
     assert messaggio_rifiuto(rifiuto) == (
         "L'account demo ha usato i 30 lavori di oggi (questo ne chiede 12). Riprova domani."
+    )
+
+
+def test_messaggio_della_quota_delle_domande() -> None:
+    rifiuto = Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0)
+
+    assert messaggio_rifiuto(rifiuto) == (
+        "L'account demo ha fatto le 40 domande di oggi. Riprova domani."
     )
 
 

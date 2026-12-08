@@ -1,4 +1,5 @@
-"""Consumo letto dai `Job` per i guardrail (spec guardrail S4, ticket 02, ADR 0030).
+"""Consumo letto dai `Job` e dai messaggi della chat per i guardrail (spec guardrail S4, ticket
+02, ADR 0030; chat ticket 07, ADR 0031).
 
 Postgres usa e getta, un database nuovo per test: la spesa globale è quella dei `Job` scritti
 qui. Due utenti; i `Job` hanno `creato_il` esplicito, attorno alla mezzanotte italiana.
@@ -13,8 +14,9 @@ from typing import Any
 import pytest
 from spesometro_core.guardrail import Consumo
 from spesometro_db import create_engine, create_session_factory
+from spesometro_db.chat import apri_conversazione
 from spesometro_db.guardrail import consumo
-from spesometro_db.models import Job
+from spesometro_db.models import ChatMessage, Job
 from sqlalchemy import insert
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
@@ -54,6 +56,35 @@ async def _job(
         )
 
 
+async def _messaggio(
+    fabbrica: Fabbrica,
+    user_id: uuid.UUID,
+    creato_il: datetime,
+    *,
+    ruolo: str = "assistente",
+    costo: str | None = None,
+) -> None:
+    async with fabbrica() as session, session.begin():
+        conversation_id = await apri_conversazione(session, user_id=user_id)
+        await session.execute(
+            insert(ChatMessage).values(
+                user_id=user_id,
+                conversation_id=conversation_id,
+                ruolo=ruolo,
+                testo="testo sintetico",
+                costo_usd=None if costo is None else D(costo),
+                creato_il=creato_il,
+            )
+        )
+
+
+async def _domanda_e_risposta(
+    fabbrica: Fabbrica, user_id: uuid.UUID, creato_il: datetime, costo: str
+) -> None:
+    await _messaggio(fabbrica, user_id, creato_il, ruolo="utente")
+    await _messaggio(fabbrica, user_id, creato_il + UN_SECONDO, costo=costo)
+
+
 async def _consumo(fabbrica: Fabbrica, user_id: uuid.UUID, adesso: datetime = ADESSO) -> Consumo:
     async with fabbrica() as session:
         return await consumo(session, user_id=user_id, adesso=adesso)
@@ -62,7 +93,7 @@ async def _consumo(fabbrica: Fabbrica, user_id: uuid.UUID, adesso: datetime = AD
 async def test_senza_job_il_consumo_e_zero(fabbrica: Fabbrica) -> None:
     io = await utente(fabbrica)
 
-    assert await _consumo(fabbrica, io) == Consumo(D(0), D(0), 0, 0, None)
+    assert await _consumo(fabbrica, io) == Consumo(D(0), D(0), 0, 0, None, 0)
 
 
 async def test_la_spesa_del_giorno_parte_dalla_mezzanotte_italiana(fabbrica: Fabbrica) -> None:
@@ -174,6 +205,7 @@ async def test_i_job_llm_di_oggi_escludono_i_tipi_che_non_chiamano_modelli(
         "estrazione_pagina_volantino",
         "matching_volantino",
         "matching_offerte_valide",
+        "embedding_offerte",
     ):
         await _job(fabbrica, io, ADESSO, tipo=tipo)
     await _job(fabbrica, io, ADESSO, tipo="ricalcolo_magazzino", costo="0.10")
@@ -182,7 +214,7 @@ async def test_i_job_llm_di_oggi_escludono_i_tipi_che_non_chiamano_modelli(
 
     letto = await _consumo(fabbrica, io)
 
-    assert letto.job_llm_oggi == 6
+    assert letto.job_llm_oggi == 7
     # Il costo conta comunque, qualunque sia il tipo.
     assert letto.spesa_utente == D("0.10")
 
@@ -213,3 +245,70 @@ async def test_la_finestra_dei_caricamenti_attraversa_la_mezzanotte(fabbrica: Fa
 
     assert letto.caricamenti_ultima_ora == 2
     assert letto.job_llm_oggi == 1
+
+
+# --- Messaggi della chat (ticket 07): spesa e domande del giorno ------------------------------
+
+
+async def test_la_spesa_somma_job_e_messaggi_della_chat(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    await _job(fabbrica, io, ADESSO, costo="0.20")
+    await _domanda_e_risposta(fabbrica, io, ADESSO, "0.0125")
+    await _domanda_e_risposta(fabbrica, io, ADESSO + UN_SECONDO * 5, "0.03")
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.spesa_utente == D("0.2425")
+    assert letto.spesa_globale == D("0.2425")
+    assert letto.domande_oggi == 2
+    # Le domande non sono `Job` né caricamenti.
+    assert (letto.job_llm_oggi, letto.caricamenti_ultima_ora) == (1, 1)
+
+
+async def test_la_spesa_dei_soli_messaggi_conta(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    await _domanda_e_risposta(fabbrica, io, ADESSO, "0.50")
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.spesa_utente, letto.spesa_globale) == (D("0.50"), D("0.50"))
+    assert letto.job_llm_oggi == 0
+
+
+async def test_i_messaggi_contano_dalla_mezzanotte_italiana(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    await _messaggio(fabbrica, io, MEZZANOTTE - UN_SECONDO, ruolo="utente")  # ieri in Italia
+    await _messaggio(fabbrica, io, MEZZANOTTE - UN_SECONDO, costo="0.40")
+    await _messaggio(fabbrica, io, MEZZANOTTE, ruolo="utente")
+    await _messaggio(fabbrica, io, MEZZANOTTE, costo="0.07")
+    # Domani in Italia (dopo le 23:00 UTC del 7/12): fuori.
+    await _messaggio(fabbrica, io, datetime(2026, 12, 7, 23, 0, tzinfo=UTC), costo="1")
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.spesa_utente == D("0.07")
+    assert letto.domande_oggi == 1
+
+
+async def test_un_messaggio_senza_costo_conta_zero(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    await _messaggio(fabbrica, io, ADESSO, ruolo="utente")
+    await _messaggio(fabbrica, io, ADESSO + UN_SECONDO)  # errore senza chiamate: costo nullo
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.spesa_utente == D(0)
+    assert letto.domande_oggi == 1
+
+
+async def test_messaggi_dell_utente_e_di_tutti(fabbrica: Fabbrica) -> None:
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    await _domanda_e_risposta(fabbrica, io, ADESSO, "0.10")
+    await _domanda_e_risposta(fabbrica, altro, ADESSO, "0.25")
+    await _domanda_e_risposta(fabbrica, altro, ADESSO + UN_SECONDO * 5, "0.05")
+    await _job(fabbrica, altro, ADESSO, costo="1")
+
+    mio, suo = await _consumo(fabbrica, io), await _consumo(fabbrica, altro)
+
+    assert (mio.spesa_utente, mio.spesa_globale, mio.domande_oggi) == (D("0.10"), D("1.40"), 1)
+    assert (suo.spesa_utente, suo.spesa_globale, suo.domande_oggi) == (D("1.30"), D("1.40"), 2)

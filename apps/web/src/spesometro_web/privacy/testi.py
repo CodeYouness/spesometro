@@ -29,7 +29,8 @@ SEZIONI = (
         (
             "I dati servono solo a gestire la tua spesa domestica dentro l'app: estrarre le righe "
             "degli scontrini e le offerte dei volantini, abbinarle ai tuoi prodotti, stimare il "
-            "magazzino e preparare la lista. Base giuridica: esecuzione del servizio che hai "
+            "magazzino, preparare la lista e rispondere alle domande che fai alla chat sui tuoi "
+            "dati. Base giuridica: esecuzione del servizio che hai "
             "chiesto (art. 6(1)(b) GDPR).",
         ),
     ),
@@ -38,7 +39,8 @@ SEZIONI = (
         (
             "Foto e screenshot degli scontrini, PDF e immagini dei volantini; le righe e le "
             "offerte estratte; catalogo, magazzino, liste e preferenze (catene, carte fedeltà, "
-            "allergie e diete che scegli di indicare); l'account (email e identificativo).",
+            "allergie e diete che scegli di indicare); le domande e le risposte della chat; "
+            "l'account (email e identificativo).",
         ),
     ),
     Sezione(
@@ -55,7 +57,8 @@ SEZIONI = (
         "Conservazione",
         (
             "Gli originali caricati restano al massimo 7 giorni e sono eliminati quando confermi "
-            "lo scontrino o il volantino. Le righe estratte e gli altri dati restano finché "
+            "lo scontrino o il volantino. Le righe estratte, i messaggi della chat (anche delle "
+            "conversazioni chiuse con «Nuova conversazione») e gli altri dati restano finché "
             "l'account esiste. Un backup settimanale cifrato del database è conservato per 30 "
             "giorni.",
         ),
@@ -113,7 +116,8 @@ SUB_PROCESSOR = (
     ),
     SubProcessor(
         "Mistral AI",
-        "Modelli alternativi per estrazione e abbinamento",
+        "Chat sui dati e ricerca nei volantini (embedding); modelli alternativi per "
+        "estrazione e abbinamento",
         "UE (Svezia)",
         "https://legal.mistral.ai/terms/data-processing-addendum",
     ),

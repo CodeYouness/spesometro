@@ -8,7 +8,9 @@ la risposta campo e pulsanti disabilitati e «Sto cercando…»; nessuno streami
 
 La risposta (`rispondi`) gira in un task di NiceGUI (`background_tasks`) atteso con
 `asyncio.shield`: se l'utente lascia la pagina, la risposta si calcola e si salva comunque; la
-ritrova alla prossima apertura. `CancelledError` sale sempre. Col database giù un messaggio, non
+ritrova alla prossima apertura. Prima del modello i limiti della chat (ADR 0030, 0031: tetti di
+spesa, 40 domande al giorno per la demo): una domanda rifiutata non si salva e il messaggio
+compare come avviso. `CancelledError` sale sempre. Col database giù un messaggio, non
 un errore. Senza provider (manca `MISTRAL_API_KEY`) la pagina dice «Chat non configurata».
 
 Selettori per i test: `chat-messaggi` (contenitore, figli in ordine), `messaggio-utente`,
@@ -42,6 +44,7 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.chat import testi
 from spesometro_web.cornice import cornice
+from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
 
@@ -206,6 +209,7 @@ def registra(
                     ),
                     orologio=orologio,
                     oggi=oggi,
+                    demo=e_account_demo(user_id),
                 )
             except DomandaNonValida:
                 return _Avviso(testi.TESTO_TROPPO_LUNGA, "warning")

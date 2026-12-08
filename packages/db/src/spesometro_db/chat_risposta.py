@@ -30,6 +30,12 @@ from spesometro_core.chat import (
     unisci_fonti,
 )
 from spesometro_core.enumerazioni import RuoloChat
+from spesometro_core.guardrail import (
+    DOMANDA_IN_CHAT,
+    Rifiutato,
+    ammissione,
+    messaggio_rifiuto,
+)
 from spesometro_core.provider.chat import (
     MessaggioChat,
     ProviderChat,
@@ -48,25 +54,31 @@ from spesometro_db.chat import (
 )
 from spesometro_db.chat_strumenti import EsitoTool, StrumentiChat
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.guardrail import consumo, segnala_rifiuto
 
 __all__ = ["StrumentiChat", "rispondi"]
 
 log = logging.getLogger(__name__)
 
-# --- Ammissione (ticket 07) -------------------------------------------------------------------
+# --- Ammissione (ticket 07, limiti della chat) ---------------------------------------------
 
 
 async def controlla_ammissione_chat(
-    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, oggi: date
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, adesso: datetime, demo: bool
 ) -> str | None:
-    """Il messaggio di rifiuto della domanda, o `None` se è ammessa.
+    """Il messaggio di rifiuto della domanda, o `None` se è ammessa (ADR 0030, 0031).
 
-    TODO(07, dopo il merge della PR #23 dei guardrail): regola di ammissione con la richiesta
-    «domanda in chat» (tetti di spesa del giorno, che sommano `job.risultato.costo_usd` e
-    `chat_message.costo_usd`; quota demo di `QUOTA_DEMO_DOMANDE = 40` domande al giorno). Oggi
-    ammette sempre.
+    Regola pura `ammissione` con la richiesta «domanda in chat»: tetti di spesa del giorno
+    italiano (`Job` più messaggi della chat), poi per la demo `QUOTA_DEMO_DOMANDE` domande al
+    giorno; non conta nei caricamenti né nei `Job` della demo. `log.warning` al primo rifiuto
+    del giorno per tetto, come gli altri ingressi.
     """
-    del session_factory, user_id, oggi
+    async with session_factory() as session:
+        letto = await consumo(session, user_id=user_id, adesso=adesso)
+    esito = ammissione(letto, DOMANDA_IN_CHAT, demo=demo)
+    if isinstance(esito, Rifiutato):
+        segnala_rifiuto(esito, user_id=user_id, adesso=adesso)
+        return messaggio_rifiuto(esito)
     return None
 
 
@@ -134,10 +146,15 @@ async def rispondi(
     strumenti: StrumentiChat,
     orologio: Callable[[], datetime],
     oggi: date,
+    demo: bool = False,
 ) -> Risposto | Rifiutata:
-    """Risponde a `domanda` nella conversazione aperta dell'utente e salva lo scambio."""
+    """Risponde a `domanda` nella conversazione aperta dell'utente e salva lo scambio. Prima
+    del modello i limiti (`controlla_ammissione_chat`; `demo`: l'utente è l'account demo): una
+    domanda rifiutata non chiama il modello e non si salva."""
     testo_domanda = redigi_domanda(domanda)
-    rifiuto = await controlla_ammissione_chat(session_factory, user_id=user_id, oggi=oggi)
+    rifiuto = await controlla_ammissione_chat(
+        session_factory, user_id=user_id, adesso=orologio(), demo=demo
+    )
     if rifiuto is not None:
         return Rifiutata(rifiuto)
     domanda_il = orologio()

@@ -99,7 +99,7 @@ async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_jo
     await _job(fabbrica, costo="0.50")
     await entra(user)
 
-    with caplog.at_level(logging.WARNING, logger="spesometro_web.guardrail"):
+    with caplog.at_level(logging.WARNING, logger="spesometro_db.guardrail"):
         await _carica_scontrino(user)
         await user.should_see(TETTO_UTENTE, retries=ATTESA)
 

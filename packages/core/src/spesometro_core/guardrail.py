@@ -1,9 +1,9 @@
 """Guardrail come regole pure (SPEC §4.2, §4.3; spec guardrail S4; ADR 0030).
 
 Prima di ogni azione dell'utente che accoda lavoro per i modelli l'app legge il consumo (dalla
-tabella `job`, in `spesometro_db.guardrail`) e chiede qui se l'azione è ammessa. Ordine dei
-controlli: tetto globale → tetto utente → quota demo → caricamenti all'ora. Nessuna query e
-nessun orologio: l'istante lo passa chi chiama.
+tabella `job` e dai messaggi della chat, in `spesometro_db.guardrail`) e chiede qui se l'azione
+è ammessa. Ordine dei controlli: tetto globale → tetto utente → quota demo (lavori, o domande per
+la chat) → caricamenti all'ora. Nessuna query e nessun orologio: l'istante lo passa chi chiama.
 """
 
 from dataclasses import dataclass
@@ -17,14 +17,15 @@ from spesometro_core.scontrino import FUSO_DEGLI_SCONTRINI
 TETTO_UTENTE_USD = Decimal("0.50")
 TETTO_GLOBALE_USD = Decimal("2.00")
 QUOTA_DEMO_JOB = 30
+QUOTA_DEMO_DOMANDE = 40  # domande in chat al giorno, separate dai `Job` (ADR 0031)
 CARICAMENTI_ORA = 10
 FINESTRA_CARICAMENTI = timedelta(minutes=60)
 
 # Il «giorno» dei tetti e della quota: giorno di calendario in Italia, come gli scontrini.
 FUSO_DEI_LIMITI = FUSO_DEGLI_SCONTRINI
 
-# I tipi di `Job` che chiamano un `Provider` (fonte unica). Il ricalcolo del magazzino e il grafo
-# della lista non chiamano modelli e non contano.
+# I tipi di `Job` che chiamano un `Provider` o l'`Incorporatore` degli embedding (fonte unica).
+# Il ricalcolo del magazzino e il grafo della lista non chiamano modelli e non contano.
 TIPI_JOB_LLM = frozenset(
     {
         "estrazione_scontrino",
@@ -33,6 +34,7 @@ TIPI_JOB_LLM = frozenset(
         "estrazione_pagina_volantino",
         "matching_volantino",
         "matching_offerte_valide",
+        "embedding_offerte",
     }
 )
 # Un caricamento è il `Job` che nasce da un file dell'utente: scontrino o volantino.
@@ -41,30 +43,39 @@ TIPI_CARICAMENTO = frozenset({"estrazione_scontrino", "preparazione_volantino"})
 
 @dataclass(frozen=True, slots=True)
 class Consumo:
-    """Ciò che conta per i limiti, letto dai `Job`: spesa del giorno italiano (dell'utente e di
-    tutti), `Job` LLM dell'utente nel giorno, caricamenti nell'ultima ora e l'istante del più
-    vecchio di questi (`None` se nessuno)."""
+    """Ciò che conta per i limiti, letto dai `Job` e dai messaggi della chat: spesa del giorno
+    italiano (dell'utente e di tutti; `Job` più messaggi), `Job` LLM dell'utente nel giorno,
+    caricamenti nell'ultima ora e l'istante del più vecchio di questi (`None` se nessuno),
+    domande in chat dell'utente nel giorno."""
 
     spesa_utente: Decimal
     spesa_globale: Decimal
     job_llm_oggi: int
     caricamenti_ultima_ora: int
     primo_caricamento: datetime | None = None
+    domande_oggi: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Richiesta:
     """L'azione da ammettere: quanti `Job` LLM accoda (1 per scontrino, preparazione, riprova,
-    riabbina; le pagine per la conferma di un volantino) e se è un caricamento."""
+    riabbina; le pagine per la conferma di un volantino), se è un caricamento e se è una domanda
+    in chat (0 `Job`, conta nella quota delle domande della demo e non in quella dei `Job`)."""
 
     job_llm: int
     caricamento: bool = False
+    domanda_chat: bool = False
+
+
+# Una domanda in chat: nessun `Job`, non è un caricamento.
+DOMANDA_IN_CHAT = Richiesta(job_llm=0, domanda_chat=True)
 
 
 class Motivo(StrEnum):
     TETTO_GLOBALE = "tetto_globale"
     TETTO_UTENTE = "tetto_utente"
     QUOTA_DEMO = "quota_demo"
+    QUOTA_DEMO_DOMANDE = "quota_demo_domande"
     CARICAMENTI = "caricamenti"
 
 
@@ -93,9 +104,9 @@ type Ammissione = Ammesso | Rifiutato
 
 def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool) -> Ammissione:
     """Se l'azione è ammessa. I tetti di spesa valgono quando la spesa li ha già raggiunti (non
-    si stima il costo dell'azione); la quota demo se `Job` di oggi + `Job` dell'azione > 30; i
-    caricamenti se quelli dell'ultima ora sono già ≥ 10. La demo passa anche dai tetti e dai
-    caricamenti, come tutti."""
+    si stima il costo dell'azione); la quota demo se `Job` di oggi + `Job` dell'azione > 30 (per
+    una domanda in chat: domande di oggi + 1 > 40); i caricamenti se quelli dell'ultima ora sono
+    già ≥ 10. La demo passa anche dai tetti e dai caricamenti, come tutti."""
 
     def rifiutato(motivo: Motivo, riprova_alle: datetime | None = None) -> Rifiutato:
         spesa = consumo.spesa_globale if motivo is Motivo.TETTO_GLOBALE else consumo.spesa_utente
@@ -105,7 +116,10 @@ def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool) -> Ammissi
         return rifiutato(Motivo.TETTO_GLOBALE)
     if consumo.spesa_utente >= TETTO_UTENTE_USD:
         return rifiutato(Motivo.TETTO_UTENTE)
-    if demo and consumo.job_llm_oggi + richiesta.job_llm > QUOTA_DEMO_JOB:
+    if demo and richiesta.domanda_chat:
+        if consumo.domande_oggi + 1 > QUOTA_DEMO_DOMANDE:
+            return rifiutato(Motivo.QUOTA_DEMO_DOMANDE)
+    elif demo and consumo.job_llm_oggi + richiesta.job_llm > QUOTA_DEMO_JOB:
         return rifiutato(Motivo.QUOTA_DEMO)
     if richiesta.caricamento and consumo.caricamenti_ultima_ora >= CARICAMENTI_ORA:
         primo = consumo.primo_caricamento
@@ -134,6 +148,10 @@ def messaggio_rifiuto(rifiuto: Rifiutato) -> str:
             return (
                 f"L'account demo ha usato i {QUOTA_DEMO_JOB} lavori di oggi "
                 f"(questo ne chiede {rifiuto.job_richiesti}). Riprova domani."
+            )
+        case Motivo.QUOTA_DEMO_DOMANDE:
+            return (
+                f"L'account demo ha fatto le {QUOTA_DEMO_DOMANDE} domande di oggi. Riprova domani."
             )
         case Motivo.CARICAMENTI:
             prima = f"Hai caricato {CARICAMENTI_ORA} file nell'ultima ora."
