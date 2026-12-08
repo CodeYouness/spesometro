@@ -148,3 +148,30 @@ def test_prima_i_finiti_poi_in_casa_per_fine_stimata_in_fondo_i_non_stimabili() 
 
 def test_la_data_dell_ultimo_acquisto_e_all_italiana() -> None:
     assert testi.testo_ultimo_acquisto(date(2026, 11, 3)) == "ultimo acquisto: 03/11/2026"
+
+
+def test_tre_sezioni_e_titolo_dai_dati() -> None:
+    finiti = [_voce(n, comprato=date(2026, 11, 10)) for n in ("zucchero", "acqua")]
+    yogurt = _voce("yogurt", comprato=date(2026, 11, 20))  # finisce il 27/11: entro 7 giorni
+    riso = _voce("riso", comprato=OGGI, durata=30)
+    sale = _voce(
+        "sale", comprato=date(2026, 11, 1), durata=None, tipo_durata=TipoDurata.NON_DEPERIBILE
+    )
+    righe = testi.voci_in_ordine([sale, riso, yogurt, *finiti], oggi=OGGI)
+
+    sezioni = testi.sezioni(righe, oggi=OGGI)
+
+    assert [(nome, [v.nome_gruppo for v, _ in r]) for nome, r in sezioni] == [
+        ("Probabilmente finito", ["acqua", "zucchero"]),
+        ("Finisce entro 7 giorni", ["yogurt"]),
+        ("In casa", ["riso", "sale"]),
+    ]
+    assert testi.titolo_magazzino(righe, oggi=OGGI) == "2 probabilmente finiti, 1 in esaurimento"
+
+
+def test_titolo_senza_niente_che_finisce_e_al_singolare() -> None:
+    riso = testi.voci_in_ordine([_voce("riso", comprato=OGGI, durata=30)], oggi=OGGI)
+    assert testi.titolo_magazzino(riso, oggi=OGGI) == "Niente sta finendo"
+    assert testi.sezioni(riso, oggi=OGGI)[0][0] == "In casa"
+    acqua = testi.voci_in_ordine([_voce("acqua", comprato=date(2026, 11, 10))], oggi=OGGI)
+    assert testi.titolo_magazzino(acqua, oggi=OGGI) == "1 probabilmente finito"

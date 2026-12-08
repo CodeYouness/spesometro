@@ -279,3 +279,17 @@ p { text-wrap: pretty; }
   .sc-motivi { padding-left: 0; }
   .sc-scontrino-riga .sc-link-azione { margin-left: 0; }
 }
+
+/* /magazzino. */
+.sc-registro .sc-intestazione { border-top: 1px solid var(--sc-inchiostro); }
+.sc-registro .sc-intestazione:first-child { border-top: 0; }
+.sc-riga-magazzino { grid-template-columns: minmax(0, 1fr) 110px 200px 260px; }
+.sc-quantita-casa { font-family: var(--sc-mono); font-stretch: 75%; font-size: 15px; font-weight: 600; }
+.sc-quantita-incerta { color: var(--sc-grigio); text-decoration: underline dashed; text-underline-offset: 4px; }
+.sc-nascosta { display: none !important; }
+.sc-mostra-tutti { padding: 10px 20px; }
+.sc-campo-scadenza { width: 150px; }
+.sc-azioni-magazzino { justify-content: flex-end; }
+@media (max-width: 767px) {
+  .sc-riga-magazzino > :nth-child(3), .sc-riga-magazzino > :nth-child(4) { grid-column: 1 / -1; justify-content: flex-start; }
+}
