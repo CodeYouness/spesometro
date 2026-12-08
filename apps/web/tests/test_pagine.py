@@ -224,5 +224,19 @@ async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
     await user.should_see(marker="link-volantini")
     await user.should_see(marker="link-offerte")
     await user.should_not_see(marker="bozze-aperte")
+    # Cornice e home «Scaffale» (design-ui): voci del telefono, menu, colonna «Da fare».
+    for marker in (
+        "frase-apertura",
+        "da-fare",
+        "legenda",
+        "barra-offerte",
+        "barra-lista",
+        "barra-foto",
+        "barra-magazzino",
+        "barra-chat",
+        "menu-volantini",
+        "link-privacy",
+    ):
+        await user.should_see(marker=marker)
     assert "ConnectionRefusedError" in caplog.text
     assert "LATTE" not in caplog.text

@@ -120,7 +120,7 @@ p { text-wrap: pretty; }
 .sc-voce-attiva { color: var(--sc-inchiostro); border-bottom-color: var(--sc-inchiostro); }
 .sc-bottone-nero { background: var(--sc-inchiostro); color: var(--sc-carta); text-decoration: none;
   font-weight: 600; font-size: 14px; padding: 10px 16px; border-radius: 2px; white-space: nowrap; }
-.sc-bottone-nero:hover { color: var(--sc-carta); background: #000; }
+.sc-bottone-nero:hover { color: var(--sc-carta); opacity: 0.85; }
 .sc-barra-basso.q-footer { background: transparent; color: var(--sc-inchiostro); padding: 0; }
 @media (max-width: 767px) {
   .sc-barra-basso.q-footer { position: fixed; left: 0; right: 0; bottom: 0; background: var(--sc-carta);
@@ -206,7 +206,7 @@ p { text-wrap: pretty; }
 
 /* Scontrino: una catena della lista. */
 .sc-scontrini { display: flex; flex-wrap: wrap; gap: 24px; align-items: flex-start; width: 100%; }
-.sc-scontrino { background: var(--sc-carta); width: 100%; max-width: 440px; padding: 16px 16px 28px;
+.sc-scontrino { background: var(--sc-carta); width: 100%; max-width: 420px; padding: 16px 16px 28px;
   border: 1px dashed var(--sc-grigio); border-bottom: 0; box-shadow: 0 1px 0 var(--sc-riga);
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 8px), 95% 100%, 90% calc(100% - 8px), 85% 100%,
     80% calc(100% - 8px), 75% 100%, 70% calc(100% - 8px), 65% 100%, 60% calc(100% - 8px), 55% 100%,

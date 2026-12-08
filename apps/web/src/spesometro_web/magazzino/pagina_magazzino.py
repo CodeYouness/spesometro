@@ -56,8 +56,7 @@ from spesometro_web.magazzino import testi
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.stile.componenti import confidenza, etichetta, macchina, titolo
-from spesometro_web.stile.verdetto import tacche
+from spesometro_web.stile.componenti import confidenza, etichetta, link_azione, macchina, titolo
 
 log = logging.getLogger(__name__)
 
@@ -138,9 +137,9 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             intestazione_titolo = ui.element("div")
             with ui.row().classes("items-center gap-3") as intestazione:
                 stato_ricalcolo = ui.row().classes("items-center")
-                ui.button(testi.TESTO_RICALCOLA_ORA, on_click=lambda: ricalcola_ora()).props(
-                    "outline no-caps color=primary"
-                ).mark("ricalcola-ora")
+                link_azione(testi.TESTO_RICALCOLA_ORA, lambda: ricalcola_ora()).mark(
+                    "ricalcola-ora"
+                )
 
         @ui.refreshable
         async def contenuto() -> None:
@@ -184,9 +183,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                 fondo.delete()
 
             with ui.element("div").classes("sc-mostra-tutti") as fondo:
-                ui.button(f"Mostra tutti ({quante})", on_click=scopri).props(
-                    "flat dense no-caps color=secondary"
-                ).classes("sc-link-azione").mark("mostra-tutti")
+                link_azione(f"Mostra tutti ({quante})", scopri).mark("mostra-tutti")
 
         def legenda_confidenza() -> None:
             with ui.row().classes("items-center gap-4 sc-legenda-magazzino"):
@@ -228,23 +225,16 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                         ).classes(
                             "sc-quantita-casa" + (" sc-quantita-incerta" if livello == 0 else "")
                         )
-                with ui.row().classes("items-center no-wrap gap-2"):
-                    with ui.element("span").classes("sc-tacche").props('aria-hidden="true"'):
-                        piene = tacche(voce.stima.livello_confidenza.value)
-                        for i in range(3):
-                            ui.element("span").classes(
-                                "sc-tacca" + (" sc-tacca-piena" if i < piene else "")
-                            )
-                    ui.label(testi.testo_livello(livello, voce.stima.livello_confidenza)).classes(
-                        "sc-mono"
+                with ui.element("div"):
+                    confidenza(
+                        voce.stima.livello_confidenza.value,
+                        testi.testo_livello(livello, voce.stima.livello_confidenza),
                     ).mark(f"livello-{gruppo}")
                 with ui.row().classes("items-center gap-2 sc-azioni-magazzino"):
                     if con_e_finito(adesso, voce.stima.data_ultimo_acquisto, oggi=oggi):
-                        ui.button(
-                            testi.TESTO_E_FINITO, on_click=lambda g=gruppo: e_finito(g)
-                        ).props("flat dense no-caps color=secondary").classes(
-                            "sc-link-azione"
-                        ).mark(f"e-finito-{gruppo}")
+                        link_azione(testi.TESTO_E_FINITO, lambda g=gruppo: e_finito(g)).mark(
+                            f"e-finito-{gruppo}"
+                        )
                     if voce.tipo_durata is TipoDurata.SCADENZA_REALE:
                         scadenza = voce.stima.scadenza_reale
                         campo = (
@@ -256,11 +246,8 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                             .classes("sc-campo-scadenza")
                             .mark(f"scadenza-{gruppo}")
                         )
-                        ui.button(
-                            testi.TESTO_SALVA,
-                            on_click=lambda v=voce, c=campo: salva_scadenza(v, c.value),
-                        ).props("flat dense no-caps color=secondary").classes(
-                            "sc-link-azione"
+                        link_azione(
+                            testi.TESTO_SALVA, lambda v=voce, c=campo: salva_scadenza(v, c.value)
                         ).mark(f"salva-scadenza-{gruppo}")
             return riga
 

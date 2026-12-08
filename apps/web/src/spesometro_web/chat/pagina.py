@@ -47,7 +47,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.stile.componenti import macchina, titolo
+from spesometro_web.stile.componenti import bottone_primario, etichetta, link_azione, titolo
 
 log = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def registra(
         if provider is None:
             ui.label(testi.TESTO_NON_CONFIGURATA).mark("chat-non-configurata")
             return None
-        macchina(testi.TESTO_SOLA_LETTURA).classes("sc-sola-lettura")
+        etichetta(testi.TESTO_SOLA_LETTURA).classes("sc-sola-lettura")
 
         try:
             async with session_factory() as session:
@@ -123,9 +123,7 @@ def registra(
                 ui.label(testi.TESTO_CONVERSAZIONE_VUOTA).classes("sc-secondario")
                 with ui.row().classes("gap-2"):
                     for i, esempio in enumerate(testi.DOMANDE_DI_ESEMPIO):
-                        ui.button(esempio, on_click=lambda e=esempio: chiedi(e)).props(
-                            "outline no-caps color=primary"
-                        ).mark(f"esempio-{i}")
+                        link_azione(esempio, lambda e=esempio: chiedi(e)).mark(f"esempio-{i}")
 
         with elenco:
             for messaggio in messaggi:
@@ -143,16 +141,12 @@ def registra(
                 .mark("domanda")
             )
             pulsante = (
-                ui.button(testi.TESTO_CHIEDI, on_click=lambda: chiedi(campo.value))
-                .props("unelevated no-caps color=primary")
+                bottone_primario(testi.TESTO_CHIEDI, lambda: chiedi(campo.value))
                 .classes("sc-chiedi")
                 .mark("chiedi")
             )
-        nuova = (
-            ui.button(testi.TESTO_NUOVA_CONVERSAZIONE, on_click=lambda: nuova_conversazione())
-            .props("flat dense no-caps color=secondary")
-            .classes("sc-link-azione")
-            .mark("nuova-conversazione")
+        nuova = link_azione(testi.TESTO_NUOVA_CONVERSAZIONE, lambda: nuova_conversazione()).mark(
+            "nuova-conversazione"
         )
         in_corso = False
 

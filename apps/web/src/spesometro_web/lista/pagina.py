@@ -35,7 +35,14 @@ from spesometro_web.lista.servizio import ListaNonDisponibile, ServizioLista
 from spesometro_web.orologio import Orologio
 from spesometro_web.preferenze import PERCORSO_PREFERENZE
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.stile.componenti import etichetta, macchina, titolo, titolo_sezione
+from spesometro_web.stile.componenti import (
+    bottone_primario,
+    etichetta,
+    link_azione,
+    macchina,
+    titolo,
+    titolo_sezione,
+)
 
 log = logging.getLogger(__name__)
 
@@ -87,9 +94,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                     ui.clipboard.write(testo)
                     ui.notify(testi.TESTO_COPIATA)
 
-                ui.button("Copia la lista", on_click=copia).props(
-                    "flat dense no-caps color=secondary"
-                ).classes("sc-link-azione").mark("copia")
+                link_azione("Copia", copia).mark("copia")
 
         @ui.refreshable
         async def proposta() -> None:
@@ -107,9 +112,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
             if aperta is None:
                 with ui.column().classes("sc-carta sc-vuota gap-3"):
                     ui.label(testi.TESTO_NESSUNA_PROPOSTA).classes("sc-secondario")
-                    ui.button(testi.TESTO_PREPARA, on_click=prepara).props(
-                        "unelevated no-caps color=primary"
-                    ).mark("prepara")
+                    bottone_primario(testi.TESTO_PREPARA, prepara).mark("prepara")
                 return
             lista_id, dati = aperta
             _mostra_proposta(lista_id, dati)
@@ -161,24 +164,19 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                         if r.get("non_rivisto"):
                             badge_non_rivisto()
                 with ui.row().classes("gap-3"):
-                    ui.button("togli", on_click=lambda t=togli: rispondi(lista_id, t)).props(
-                        "flat dense no-caps color=secondary"
-                    ).classes("sc-link-azione").mark(f"togli-{chiave}")
+                    link_azione("togli", lambda t=togli: rispondi(lista_id, t)).mark(
+                        f"togli-{chiave}"
+                    )
                     if not sola_scorta:
-                        ui.button(
-                            testi.TESTO_NE_HO_ANCORA.lower(),
-                            on_click=lambda r=r: ne_ho_ancora(lista_id, r),
-                        ).props("flat dense no-caps color=secondary").classes(
-                            "sc-link-azione"
+                        link_azione(
+                            testi.TESTO_NE_HO_ANCORA.lower(), lambda r=r: ne_ho_ancora(lista_id, r)
                         ).mark(f"ne-ho-ancora-{chiave}")
 
         def _mostra_proposta(lista_id: uuid.UUID, dati: dict[str, Any]) -> None:
             if dati.get("vuota"):
                 with ui.column().classes("sc-carta sc-vuota gap-3"):
                     ui.label(testi.TESTO_LISTA_VUOTA).mark("lista-vuota")
-                    ui.button(
-                        "Scarta", on_click=lambda: rispondi(lista_id, {"azione": "scarta"})
-                    ).props("flat dense no-caps color=secondary").classes("sc-link-azione").mark(
+                    link_azione("Scarta", lambda: rispondi(lista_id, {"azione": "scarta"})).mark(
                         "scarta"
                     )
                 return
@@ -222,16 +220,11 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 await rispondi(lista_id, {"azione": "modifica", "quantita": quantita})
 
             with ui.row().classes("items-center gap-4"):
-                ui.button(
-                    testi.TESTO_APPROVO,
-                    on_click=lambda: rispondi(lista_id, {"azione": "approva"}),
-                ).props("unelevated no-caps color=primary").mark("approva")
-                ui.button("Ricalcola", on_click=ricalcola).props(
-                    "flat dense no-caps color=secondary"
-                ).classes("sc-link-azione").mark("ricalcola")
-                ui.button(
-                    "Scarta", on_click=lambda: rispondi(lista_id, {"azione": "scarta"})
-                ).props("flat dense no-caps color=secondary").classes("sc-link-azione").mark(
+                bottone_primario(
+                    testi.TESTO_APPROVO, lambda: rispondi(lista_id, {"azione": "approva"})
+                ).mark("approva")
+                link_azione("Ricalcola", ricalcola).mark("ricalcola")
+                link_azione("Scarta", lambda: rispondi(lista_id, {"azione": "scarta"})).mark(
                     "scarta"
                 )
                 ui.link("Soglia di viaggio e catene", PERCORSO_PREFERENZE).classes("text-sm").mark(
@@ -271,12 +264,10 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 titolo_sezione(testi.TESTO_DOMANDA_NON_LO_COMPRO)
                 ui.label(testi.testo_spiega_non_lo_compro(r["nome"]))
                 with ui.row().classes("items-center gap-4"):
-                    ui.button(testi.TESTO_PER_ORA_NO, on_click=per_ora_no).props(
-                        "unelevated no-caps color=primary"
-                    ).mark("per-ora-no")
-                    ui.button(testi.TESTO_NON_LO_COMPRO_PIU, on_click=non_lo_compro).props(
-                        "flat dense no-caps color=secondary"
-                    ).classes("sc-link-azione").mark("non-lo-compro-piu")
+                    link_azione(testi.TESTO_PER_ORA_NO, per_ora_no).mark("per-ora-no")
+                    bottone_primario(testi.TESTO_NON_LO_COMPRO_PIU, non_lo_compro).mark(
+                        "non-lo-compro-piu"
+                    )
             # Chiuso (anche col clic fuori, NiceGUI 4.0) non serve più: niente dialoghi accumulati.
             dialogo.on_value_change(lambda e: None if e.value else dialogo.delete())
             dialogo.open()

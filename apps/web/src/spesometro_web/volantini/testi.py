@@ -159,11 +159,6 @@ TESTI_ETICHETTA = {
     Etichetta.SOLO_SCONTO: "Multi-acquisto: solo lo sconto dichiarato",
     Etichetta.SERVE_CARTA: "Serve la carta fedeltà",
 }
-COLORI_ETICHETTA = {
-    Etichetta.CONVIENE: "positive",
-    Etichetta.NON_CONVIENE: "negative",
-    Etichetta.ANOMALO: "warning",
-}
 TESTO_PIU_BASSA = "Il più basso tra le catene questa settimana"
 TESTO_DA_CONFERMARE = "Abbinamento da confermare"
 TESTO_A_CONFEZIONE = "confronto a confezione"

@@ -27,7 +27,7 @@ from starlette.responses import RedirectResponse
 from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.stile.componenti import etichetta, macchina, titolo
+from spesometro_web.stile.componenti import etichetta, link_azione, macchina, titolo
 from spesometro_web.stile.componenti import verdetto as componente_verdetto
 from spesometro_web.volantini.testi import (
     NESSUN_VALORE,
@@ -95,9 +95,7 @@ def mostra_offerta(
                     ui.label(f"confidenza {testo_confidenza(offerta.confidenza)}").classes(
                         "sc-mono sc-secondario"
                     )
-                    ui.button("Non è questo", on_click=stacca).props(
-                        "flat dense no-caps color=secondary"
-                    ).classes("sc-link-azione").mark(f"non-e-questo-{offerta.id}")
+                    link_azione("Non è questo", stacca).mark(f"non-e-questo-{offerta.id}")
             condizione = testo_condizione(
                 offerta.condizione, offerta.quantita_minima, offerta.limite_pezzi
             )
@@ -107,6 +105,8 @@ def mostra_offerta(
                 validita = testo_validita(offerta.validita_da, offerta.validita_a)
                 if validita != validita_comune:
                     ui.label(validita).classes("sc-mono sc-secondario")
+            if offerta.pagina is not None:
+                ui.label(f"volantino, pagina {offerta.pagina}").classes("sc-mono sc-secondario")
         prezzo = euro(offerta.prezzo_confezione) if offerta.prezzo_confezione is not None else "—"
         ui.label(prezzo).classes("sc-prezzo-riga sc-destra")
         with ui.column().classes("gap-0 items-end sc-destra"):

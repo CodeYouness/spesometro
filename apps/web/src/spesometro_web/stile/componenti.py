@@ -5,6 +5,9 @@ ci attaccano i propri selettori (`.mark`) come prima. Le classi `sc-*` stanno in
 `static/scaffale.css`.
 """
 
+from collections.abc import Callable
+from typing import Any
+
 from nicegui import ui
 from spesometro_core.verdetto import Verdetto
 
@@ -39,15 +42,30 @@ def verdetto(valore: Verdetto) -> ui.element:
     return contenitore
 
 
-def confidenza(livello: str) -> ui.element:
-    """Tre tacche (piene quante la confidenza) con la parola accanto: «▮▮▯ media»."""
+def link_azione(testo: str, on_click: Callable[..., Any]) -> ui.button:
+    """Azione secondaria: un link blu (DESIGN.md, «Bottoni»), mai un badge."""
+    return (
+        ui.button(testo, on_click=on_click)
+        .props("flat dense no-caps color=secondary")
+        .classes("sc-link-azione")
+    )
+
+
+def bottone_primario(testo: str, on_click: Callable[..., Any]) -> ui.button:
+    """L'azione principale della schermata: nero pieno."""
+    return ui.button(testo, on_click=on_click).props("unelevated no-caps color=primary")
+
+
+def confidenza(livello: str, testo: str | None = None) -> ui.label:
+    """Tre tacche (piene quante la confidenza) con la parola accanto: «▮▮▯ media». Restituisce
+    l'etichetta del testo (`testo`, o la parola), su cui le pagine mettono il selettore."""
     piene = tacche(livello)
-    with ui.element("span").classes("inline-flex items-center") as contenitore:
+    with ui.element("span").classes("inline-flex items-center"):
         with ui.element("span").classes("sc-tacche").props('aria-hidden="true"'):
             for i in range(3):
                 ui.element("span").classes("sc-tacca" + (" sc-tacca-piena" if i < piene else ""))
-        ui.label(livello).classes("sc-mono")
-    return contenitore
+        parola = ui.label(testo or livello).classes("sc-mono")
+    return parola
 
 
 def titolo(testo: str) -> ui.label:

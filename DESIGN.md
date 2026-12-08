@@ -190,7 +190,7 @@ Niente ombre morbide, niente vetro, niente gradienti. Una sola ombra, dura: `0 1
   | nella norma | carta, bordo pieno 1 px inchiostro | = e scarto |
   | non conviene | carta, bordo 2 px rosso, testo rosso | ▲ e scarto |
   | storico insufficiente | carta, bordo tratteggiato grigio | ? |
-- **Etichetta della macchina** (`sc-etichetta-macchina`): «non rivisto», «abbinamento da confermare», «stima provvisoria»: rettangolo con bordo tratteggiato, mono maiuscolo grigio. Mai un'azione.
+- **Etichetta della macchina** (`sc-macchina`): «non rivisto», «abbinamento da confermare», «stima provvisoria»: rettangolo con bordo tratteggiato, mono maiuscolo grigio. Mai un'azione.
 - **Scontrino** (`sc-scontrino`): una catena, righe con quantità, gruppo, prezzo e motivo sotto in mono; totale in doppia altezza; tratteggiato da proposta, pieno da approvato con «Approvata da te» in blu penna.
 - **Riga di registro** (`sc-registro`): una voce per riga, filetto tratteggiato tra le righe, numeri allineati a destra.
 - **Confidenza**: tacche ▮▮▮ alta, ▮▮▯ media, ▮▯▯ bassa, sempre con la parola accanto. Quantità con «≈» sotto il livello 2; al livello 0 in grigio, sottolineata a trattini.

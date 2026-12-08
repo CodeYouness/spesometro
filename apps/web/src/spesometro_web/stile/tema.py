@@ -22,12 +22,13 @@ ROSSO_PREZZO = "#A1260D"
 GRIGIO_STIMA = "#66625A"
 BLU_PENNA = "#1B3FA6"
 DEMO_TESTO = "#7A5200"
+DEMO_FONDO = "#FFF4C2"
 
 # Così i componenti Quasar esistenti (bottoni, notify, dialog, input) prendono la palette.
 COLORI_QUASAR = {
     "primary": INCHIOSTRO,
     "secondary": BLU_PENNA,
-    "accent": GIALLO_OFFERTA,
+    "accent": INCHIOSTRO,  # il giallo resta solo al verdetto «conviene» (DESIGN.md)
     "dark": INCHIOSTRO,
     "positive": INCHIOSTRO,
     "negative": ROSSO_PREZZO,

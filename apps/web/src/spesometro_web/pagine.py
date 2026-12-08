@@ -173,7 +173,8 @@ def registra_pagine(
         if user_id is None:
             return RedirectResponse("/login")
         cornice(user_id)
-        etichetta(riga_del_giorno(oggi_in_italia(orologio())))
+        oggi = oggi_in_italia(orologio())
+        riga = etichetta(riga_del_giorno(oggi))
         frase = titolo(TESTO_NESSUNA_OFFERTA).mark("frase-apertura")
         with ui.element("div").classes("sc-home"):
             principale = ui.column().classes("sc-home-principale")
@@ -208,6 +209,9 @@ def registra_pagine(
             frase.set_text(TESTO_OFFERTE_NON_LETTE)
         else:
             frase.set_text(frase_apertura(stato_volantini.offerte))
+            riga.set_text(
+                riga_del_giorno(oggi, (o.offerta.catena for o in stato_volantini.offerte))
+            )
             with principale:
                 mostra_offerte_home(stato_volantini.offerte)
             with laterale:
