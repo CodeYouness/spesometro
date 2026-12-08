@@ -293,3 +293,8 @@ p { text-wrap: pretty; }
 @media (max-width: 767px) {
   .sc-riga-magazzino > :nth-child(3), .sc-riga-magazzino > :nth-child(4) { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.sc-chat { width: 100%; max-width: 760px; }
+.sc-risposta-errore { color: var(--sc-grigio); border-color: var(--sc-riga); }
+.sc-sola-lettura { margin-bottom: 8px; white-space: normal; max-width: 100%; }
+.sc-campo-chat .q-field { flex: 1; }
+.sc-chiedi.q-btn { height: 56px; padding: 0 20px; }

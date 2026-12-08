@@ -6,6 +6,7 @@ from typing import Any
 from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, fonti_da_json, riga_fonti
 
 TITOLO = "Chat"
+TESTO_SOPRATITOLO = "Domande sui tuoi dati, risposte con le fonti"
 TESTO_NON_CONFIGURATA = "Chat non configurata: manca la chiave del servizio."
 TESTO_NON_DISPONIBILE = "La chat non si può leggere ora: riprova tra poco."
 TESTO_SEGNAPOSTO = "Chiedi dei tuoi acquisti, delle offerte o del magazzino"

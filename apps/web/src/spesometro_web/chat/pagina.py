@@ -1,7 +1,7 @@
 """Pagina `/chat` (ADR 0031): la conversazione aperta dell'utente con la chat sui dati.
 
-Utente dalla sessione, mai dall'URL. Messaggi della conversazione aperta (domanda a destra,
-risposta a sinistra con la riga «Fonti» in piccolo, errori in grigio), campo di testo (al più
+Utente dalla sessione, mai dall'URL. Messaggi della conversazione aperta (domanda in nero a destra,
+risposta su carta tratteggiata con le «Fonti» a piede, errori in grigio), campo di testo (al più
 `LUNGHEZZA_MASSIMA_DOMANDA` caratteri, controllati anche lato server) con invio da tastiera e
 «Chiedi», «Nuova conversazione». A conversazione vuota, tre domande d'esempio cliccabili. Durante
 la risposta campo e pulsanti disabilitati e «Sto cercando…»; nessuno streaming.
@@ -16,7 +16,7 @@ un errore. Senza provider (manca `MISTRAL_API_KEY`) la pagina dice «Chat non co
 Selettori per i test: `chat-messaggi` (contenitore, figli in ordine), `messaggio-utente`,
 `messaggio-risposta`, `messaggio-errore`, `fonti`, `chat-vuota`, `esempio-0`..`esempio-2`,
 `domanda`, `chiedi`, `nuova-conversazione`, `sto-cercando`, `chat-non-configurata`,
-`chat-non-disponibile`, `link-home`.
+`chat-non-disponibile` (`link-home` è nella cornice).
 """
 
 import asyncio
@@ -47,6 +47,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import etichetta, macchina, titolo
 
 log = logging.getLogger(__name__)
 
@@ -63,23 +64,20 @@ class _Avviso:
 
 
 def mostra_messaggio(messaggio: MessaggioSalvato) -> None:
-    """Un messaggio nel contenitore corrente: domanda a destra, risposta a sinistra con le
-    fonti, errori in grigio."""
+    """Un messaggio nel contenitore corrente: domanda in un blocco nero a destra (scritta da te),
+    risposta su carta tratteggiata (scritta dalla macchina) con le «Fonti» a piede, errori in
+    grigio."""
     if messaggio.ruolo is RuoloChat.UTENTE:
-        with ui.chat_message(sent=True).mark("messaggio-utente"):
+        with ui.element("div").classes("sc-domanda").mark("messaggio-utente"):
             ui.label(messaggio.testo)
         return
     if messaggio.errore:
-        with (
-            ui.chat_message(sent=False)
-            .props("bg-color=grey-3 text-color=grey-8")
-            .mark("messaggio-errore")
-        ):
-            ui.label(messaggio.testo)
+        with ui.element("div").classes("sc-risposta sc-risposta-errore").mark("messaggio-errore"):
+            ui.label(messaggio.testo).classes("sc-risposta-testo")
         return
-    with ui.chat_message(sent=False).mark("messaggio-risposta"):
-        ui.label(senza_grassetto(messaggio.testo)).style("white-space: pre-wrap")
-        ui.label(testi.riga_delle_fonti(messaggio.fonti)).classes("text-caption").mark("fonti")
+    with ui.element("div").classes("sc-risposta").mark("messaggio-risposta"):
+        ui.label(senza_grassetto(messaggio.testo)).classes("sc-risposta-testo")
+        ui.label(testi.riga_delle_fonti(messaggio.fonti)).classes("sc-fonti sc-mono").mark("fonti")
 
 
 def registra(
@@ -97,17 +95,17 @@ def registra(
         cornice(user_id)
 
         # Le notifiche partono da qui: i bottoni possono sparire col ridisegno.
-        avvisi = ui.label(testi.TITOLO).classes("text-2xl")
+        etichetta(testi.TESTO_SOPRATITOLO)
+        avvisi = titolo(testi.TITOLO)
 
         def avvisa(testo: str, tipo: str | None = None) -> None:
             with avvisi:
                 ui.notify(testo, type=tipo)
 
-        ui.link("Home", "/").mark("link-home")
         if provider is None:
             ui.label(testi.TESTO_NON_CONFIGURATA).mark("chat-non-configurata")
             return None
-        ui.label(testi.TESTO_SOLA_LETTURA).classes("text-caption")
+        macchina(testi.TESTO_SOLA_LETTURA).classes("sc-sola-lettura")
 
         try:
             async with session_factory() as session:
@@ -117,17 +115,18 @@ def registra(
             ui.label(testi.TESTO_NON_DISPONIBILE).mark("chat-non-disponibile")
             return None
 
-        elenco = ui.column().classes("w-full max-w-2xl").mark("chat-messaggi")
-        esempi = ui.column().mark("chat-vuota")
+        elenco = ui.column().classes("sc-chat gap-4").mark("chat-messaggi")
+        esempi = ui.column().classes("sc-chat gap-2").mark("chat-vuota")
 
         def mostra_esempi() -> None:
             esempi.clear()
             with esempi:
-                ui.label(testi.TESTO_CONVERSAZIONE_VUOTA)
-                for i, esempio in enumerate(testi.DOMANDE_DI_ESEMPIO):
-                    ui.button(esempio, on_click=lambda e=esempio: chiedi(e)).props(
-                        "flat no-caps"
-                    ).mark(f"esempio-{i}")
+                ui.label(testi.TESTO_CONVERSAZIONE_VUOTA).classes("sc-secondario")
+                with ui.row().classes("gap-2"):
+                    for i, esempio in enumerate(testi.DOMANDE_DI_ESEMPIO):
+                        ui.button(esempio, on_click=lambda e=esempio: chiedi(e)).props(
+                            "outline no-caps color=primary"
+                        ).mark(f"esempio-{i}")
 
         with elenco:
             for messaggio in messaggi:
@@ -135,21 +134,25 @@ def registra(
         if not messaggi:
             mostra_esempi()
 
-        attesa = ui.row().classes("items-center")
-        with ui.row().classes("items-center w-full max-w-2xl"):
+        attesa = ui.row().classes("items-center sc-mono")
+        with ui.row().classes("items-start no-wrap sc-chat sc-campo-chat gap-2"):
             campo = (
                 ui.input(placeholder=testi.TESTO_SEGNAPOSTO)
-                .props(f"maxlength={LUNGHEZZA_MASSIMA_DOMANDA} counter")
+                .props(f"maxlength={LUNGHEZZA_MASSIMA_DOMANDA} counter outlined")
                 .classes("grow")
                 .on("keydown.enter", lambda: chiedi(campo.value))
                 .mark("domanda")
             )
-            pulsante = ui.button(testi.TESTO_CHIEDI, on_click=lambda: chiedi(campo.value)).mark(
-                "chiedi"
+            pulsante = (
+                ui.button(testi.TESTO_CHIEDI, on_click=lambda: chiedi(campo.value))
+                .props("unelevated no-caps color=primary")
+                .classes("sc-chiedi")
+                .mark("chiedi")
             )
         nuova = (
             ui.button(testi.TESTO_NUOVA_CONVERSAZIONE, on_click=lambda: nuova_conversazione())
-            .props("flat")
+            .props("flat dense no-caps color=secondary")
+            .classes("sc-link-azione")
             .mark("nuova-conversazione")
         )
         in_corso = False
