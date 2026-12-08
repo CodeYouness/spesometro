@@ -50,13 +50,13 @@ Guardrail e pagina privacy (spec `.scratch/guardrail-s4/spec.md`, ticket in `.sc
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-1 | Guardrail: tetto di spesa, quota demo, caricamenti all'ora, /health, /privacy | 6 h | ticket 01–05 fatti, 06 dopo il merge (variabili `PRIVACY_*` su Railway, UptimeRobot, verifica sul deploy) | S3-4 |
+| S4-1 | Guardrail: tetto di spesa, quota demo, caricamenti all'ora, /health, /privacy | 6 h | ticket 01–05 fatti, PR #23 unita (8/12, con la #24); 06: `/health` e `/privacy` verificati sul deploy, restano UptimeRobot e LangSmith (Youness) | S3-4 |
 
 Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scratch/chat-minimale/issues/`, ADR 0031).
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | ticket 01–06 e 08 fatti (7/12), migrazione 0008; 07 (tetti e quota demo di 40 domande, `embedding_offerte` tra i tipi LLM) fatto l'8/12 dopo la PR #23; 09 dopo il merge (0008 in produzione, `python -m spesometro_db.embedding`, tre domande sul deploy) | S4-1 |
+| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata) | S4-1 |
 
 ## Facoltativi
 

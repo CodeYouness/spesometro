@@ -27,7 +27,7 @@ from datetime import date
 
 from nicegui import background_tasks, ui
 from spesometro_core import RuoloChat
-from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA
+from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, senza_grassetto
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.chat import MessaggioSalvato, archivia_conversazione, messaggi_aperti
@@ -78,7 +78,7 @@ def mostra_messaggio(messaggio: MessaggioSalvato) -> None:
             ui.label(messaggio.testo)
         return
     with ui.chat_message(sent=False).mark("messaggio-risposta"):
-        ui.label(messaggio.testo).style("white-space: pre-wrap")
+        ui.label(senza_grassetto(messaggio.testo)).style("white-space: pre-wrap")
         ui.label(testi.riga_delle_fonti(messaggio.fonti)).classes("text-caption").mark("fonti")
 
 
