@@ -79,6 +79,8 @@ async def test_prepara_mostra_la_proposta_per_catena_e_approva(
     user.find(marker="approva").click()
 
     await user.should_see(marker="approvata")
+    await user.should_see(marker="approvata-da-te")
+    await user.should_see("Approvata da te,")
     await user.should_see(marker="copia")
     await user.should_see(marker="prepara")
     assert await _stati(fabbrica) == ["approvata"]

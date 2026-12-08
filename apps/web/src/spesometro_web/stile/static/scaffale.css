@@ -256,3 +256,26 @@ p { text-wrap: pretty; }
 @media (max-width: 767px) {
   .sc-riga-offerta > :nth-child(3) { grid-column: 1; justify-self: start; text-align: left; align-items: flex-start; }
 }
+
+/* /lista. */
+.sc-intestazione-scontrino { display: flex; justify-content: space-between; align-items: baseline;
+  border-bottom: 1px solid var(--sc-inchiostro); padding-bottom: 8px; width: 100%; }
+.sc-quantita { flex: none; width: 96px; }
+.sc-campo-quantita { width: 56px; }
+.sc-campo-quantita .q-field__control { height: 32px; min-height: 32px; padding: 0 6px; }
+.sc-campo-quantita .q-field__native { padding: 0; min-height: 32px; }
+.sc-costo { flex: none; text-align: right; }
+.sc-motivi { padding-left: 104px; }
+.sc-motivi .sc-mono, .sc-motivi .sc-etichetta { font-size: 12px; }
+.sc-scontrino-riga .sc-link-azione { margin-left: 100px; }
+.sc-scontrino-riga .sc-link-azione + .sc-link-azione { margin-left: 0; }
+.sc-avviso { border-color: var(--sc-rosso); color: var(--sc-rosso); }
+.sc-totale-lista { font-stretch: 62%; font-weight: 800; font-size: 32px; line-height: 1.1; }
+.sc-testo-lista { white-space: pre-line; font-size: 14px; }
+.sc-scontrino-approvato .sc-scontrino-totale { font-size: 22px; }
+.sc-vuota { max-width: 560px; padding: 20px; }
+.sc-dialogo.q-card { border-radius: 0; box-shadow: none; border: 1px solid var(--sc-inchiostro); max-width: 440px; }
+@media (max-width: 767px) {
+  .sc-motivi { padding-left: 0; }
+  .sc-scontrino-riga .sc-link-azione { margin-left: 0; }
+}

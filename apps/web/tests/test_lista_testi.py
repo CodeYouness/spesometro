@@ -70,9 +70,15 @@ def test_nomi_e_numeri() -> None:
     assert testi.numero(testi.Decimal("1.50")) == "1,5"
 
 
-def test_data_di_approvazione_in_ora_italiana() -> None:
+def test_approvata_da_te_in_ora_italiana() -> None:
     quando = datetime(2026, 12, 5, 17, 30, tzinfo=UTC)
-    assert testi.testo_data_approvazione(quando) == "Approvata il 05/12/2026 alle 18:30"
+    assert testi.testo_approvata_da_te(quando) == "Approvata da te, 05/12/2026 alle 18:30"
+
+
+def test_catena_abituale_e_viaggio_in_piu() -> None:
+    proposta = {"abituale": "lidl", "catene": ["lidl", "coop"]}
+    assert testi.testo_ruolo_catena(proposta, "lidl") == "abituale"
+    assert testi.testo_ruolo_catena(proposta, "coop") == "+1 viaggio"
 
 
 def test_la_riga_di_sola_scorta_ha_una_chiave_propria() -> None:
