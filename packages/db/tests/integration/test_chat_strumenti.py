@@ -373,6 +373,17 @@ async def test_confronta_prezzi_sulla_demo(fabbrica: Fabbrica) -> None:
     assert m["prezzo_piu_basso_noto"]["da"] == "pagato_in_media"
     lidl = next(c for c in m["per_catena"] if c["catena"] == "lidl")
     assert "anomalo" in lidl["offerta"]["fuori_dal_prezzo_piu_basso"]
+    # Le stesse catene che si aspetta il golden set della chat (q22, q23).
+    for testo, catena in (("pane", "lidl"), ("prosciutto", "lidl")):
+        dati = json.loads(
+            (await strumenti.esegui("confronta_prezzi", f'{{"testo": "{testo}"}}')).testo
+        )
+        assert dati["gruppi"][0]["prezzo_piu_basso_noto"]["catena"] == catena, testo
+    prosciutto = json.loads(
+        (await strumenti.esegui("confronta_prezzi", '{"testo": "prosciutto"}')).testo
+    )["gruppi"][0]
+    coop = next(c for c in prosciutto["per_catena"] if c["catena"] == "coop")
+    assert "carta" in coop["offerta"]["fuori_dal_prezzo_piu_basso"]
 
 
 async def test_confronta_prezzi_senza_acquisti_lo_dice(fabbrica: Fabbrica) -> None:

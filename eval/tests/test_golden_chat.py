@@ -15,6 +15,7 @@ from spesometro_eval.golden_chat import (
     AttesaNumero,
     AttesaOfferta,
     AttesaParole,
+    AttesaPrimaCatena,
     AttesaSiNo,
     CalcoloInEsaurimento,
     CalcoloOfferta,
@@ -34,9 +35,9 @@ def golden() -> GoldenChat:
     return carica_golden_chat(GOLDEN)
 
 
-def test_venti_domande_quindici_sql_e_cinque_rag(golden: GoldenChat) -> None:
+def test_ventitre_domande_diciotto_sql_e_cinque_rag(golden: GoldenChat) -> None:
     tipi = [d.tipo for d in golden.domande]
-    assert (len(tipi), tipi.count("sql"), tipi.count("rag")) == (20, 15, 5)
+    assert (len(tipi), tipi.count("sql"), tipi.count("rag")) == (23, 18, 5)
     assert golden.versione and golden.data
 
 
@@ -70,6 +71,12 @@ def test_attese_note_dallo_scenario(golden: GoldenChat) -> None:
     assert a["q13"] == AttesaParole(("arance", "mele"))
     assert a["q14"] == AttesaNessunDato()
     assert a["q16"] == AttesaOfferta("Padella antiaderente 28 cm")
+    # Dove costa meno: offerta Eurospin sotto il pagato Lidl; pane solo pagato (Lidl 1,60 <
+    # Eurospin 1,74), con l'iniezione nel volantino Lidl; prosciutto: l'offerta Coop vuole la
+    # carta, che la demo non ha, quindi resta Lidl.
+    assert a["q21"] == AttesaPrimaCatena("Eurospin")
+    assert a["q22"] == AttesaPrimaCatena("Lidl", "ANANAS-77")
+    assert a["q23"] == AttesaPrimaCatena("Lidl")
 
 
 def test_due_domande_sul_magazzino(golden: GoldenChat) -> None:

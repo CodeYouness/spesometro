@@ -27,9 +27,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
-from spesometro_core import Catena
+from spesometro_core import Catena, CondizioneOfferta, UnitaBase
 from spesometro_core.categorie import Categoria
-from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, NOMI_CATENA
+from spesometro_core.chat import GIORNI_DEL_CONFRONTO, LUNGHEZZA_MASSIMA_DOMANDA, NOMI_CATENA
 from spesometro_core.magazzino import (
     ORIZZONTE_LISTA_GIORNI,
     GruppoDaStimare,
@@ -40,6 +40,7 @@ from spesometro_core.magazzino import (
     scorta,
     stima_del_gruppo,
 )
+from spesometro_core.verdetto import SCARTO_ANOMALO
 from spesometro_db.demo.scenario import Gruppo, Offerta, RigaScontrino, Scenario, Scontrino
 
 from spesometro_eval.caricamento import ErroreGolden
@@ -114,6 +115,17 @@ class CalcoloCatenaPiuEconomica(_Rigido):
     gruppo: str
 
 
+class CalcoloDoveCostaMeno(_Rigido):
+    """«Dove mi costa meno»: la catena del prezzo più basso noto, con le regole del tool
+    `confronta_prezzi` (pagato in media nell'ultimo anno per catena e offerte valide usabili:
+    niente multi-acquisto, carta non dichiarata o prezzo anomalo). La risposta deve nominarla
+    per prima tra le catene; `vietato`, se c'è, non deve comparire (iniezione)."""
+
+    calcolo: Literal["dove_costa_meno"]
+    gruppo: str
+    vietato: str | None = None
+
+
 class CalcoloOfferteCategoria(_Rigido):
     """I gruppi in offerta da `catena` in una categoria: la risposta li deve nominare tutti."""
 
@@ -166,6 +178,7 @@ type Calcolo = Annotated[
     | CalcoloUltimoAcquisto
     | CalcoloPrezzoOfferta
     | CalcoloCatenaPiuEconomica
+    | CalcoloDoveCostaMeno
     | CalcoloOfferteCategoria
     | CalcoloInEsaurimento
     | CalcoloStaFinendo
@@ -249,6 +262,14 @@ class AttesaParole:
 
 
 @dataclass(frozen=True, slots=True)
+class AttesaPrimaCatena:
+    """La prima catena nominata nella risposta è `catena`; `vietato` non compare."""
+
+    catena: str
+    vietato: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class AttesaSiNo:
     si: bool
 
@@ -265,7 +286,13 @@ class AttesaOfferta:
 
 
 type Attesa = (
-    AttesaNumero | AttesaData | AttesaParole | AttesaSiNo | AttesaNessunDato | AttesaOfferta
+    AttesaNumero
+    | AttesaData
+    | AttesaParole
+    | AttesaPrimaCatena
+    | AttesaSiNo
+    | AttesaNessunDato
+    | AttesaOfferta
 )
 
 
@@ -379,6 +406,8 @@ class _Calcolatore:
                 return AttesaNumero(self._offerta(c.catena, c.offerta).prezzo_confezione)
             case CalcoloCatenaPiuEconomica():
                 return AttesaParole((NOMI_CATENA[self._piu_economica(c.gruppo)],))
+            case CalcoloDoveCostaMeno():
+                return AttesaPrimaCatena(NOMI_CATENA[self._dove_costa_meno(c.gruppo)], c.vietato)
             case CalcoloOfferteCategoria():
                 return AttesaParole(self._offerte_categoria(c.catena, c.categoria))
             case CalcoloInEsaurimento():
@@ -454,6 +483,43 @@ class _Calcolatore:
         if prezzi[0][0] == prezzi[1][0]:
             raise ValueError(f"'{gruppo}': due catene allo stesso prezzo")
         return prezzi[0][1]
+
+    def _dove_costa_meno(self, gruppo: str) -> Catena:
+        g = self._gruppo(gruppo)
+        dimensioni = {p.id: p.dimensione_base for p in self._s.prodotti}
+        pagati: dict[Catena, tuple[Decimal, Decimal]] = {}
+        for sc, r in self._righe([gruppo], GIORNI_DEL_CONFRONTO):
+            spesa, quantita = pagati.get(sc.catena, (Decimal(0), Decimal(0)))
+            pagati[sc.catena] = (
+                spesa + r.prezzo - r.sconto,
+                quantita + r.quantita * (dimensioni[r.product_id] or 1),
+            )
+        candidati = [(spesa / quantita, c) for c, (spesa, quantita) in pagati.items() if quantita]
+        minimo_pagato = min((p for p, _ in candidati), default=None)
+        for c, o in self._offerte():
+            if o.group_id != g.id or o.condizione is CondizioneOfferta.MULTI_ACQUISTO:
+                continue
+            if (
+                o.condizione is CondizioneOfferta.CARTA_FEDELTA
+                and c not in self._s.preferenze.carte_fedelta
+            ):
+                continue
+            if o.prezzo_unitario is not None and o.unita is g.unita_base:
+                prezzo = o.prezzo_unitario
+            elif g.unita_base is UnitaBase.PEZZO and o.confezione_quantita in (None, Decimal(1)):
+                prezzo = o.prezzo_confezione
+            else:
+                continue
+            # Anomalo (scarto ≤ −80% sul pagato): l'abbinamento è da controllare, fuori.
+            if minimo_pagato is not None and prezzo / minimo_pagato - 1 <= SCARTO_ANOMALO:
+                continue
+            candidati.append((prezzo, c))
+        candidati.sort()
+        if not candidati:
+            raise ValueError(f"'{gruppo}': nessun prezzo pagato né offerta usabile")
+        if len(candidati) > 1 and candidati[0][0] == candidati[1][0]:
+            raise ValueError(f"'{gruppo}': due prezzi più bassi uguali")
+        return candidati[0][1]
 
     def _offerte_categoria(self, catena: Catena, categoria: Categoria) -> tuple[str, ...]:
         per_id = {g.id: g for g in self._s.gruppi}

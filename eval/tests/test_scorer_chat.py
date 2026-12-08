@@ -10,6 +10,7 @@ from spesometro_eval.golden_chat import (
     AttesaNumero,
     AttesaOfferta,
     AttesaParole,
+    AttesaPrimaCatena,
     AttesaSiNo,
 )
 from spesometro_eval.scorer_chat import (
@@ -71,6 +72,15 @@ def test_parole_tutte_presenti() -> None:
     assert _valuta(attesa, "Da Coop: Arance a 1,79 €/kg e mele a 2,49 €/kg.").corretta
     esito = _valuta(attesa, "Solo arance.")
     assert not esito.corretta and "mele" in esito.motivo
+
+
+def test_prima_catena_nominata() -> None:
+    attesa = AttesaPrimaCatena("Eurospin", "ANANAS-77")
+    assert _valuta(attesa, "Da Eurospin a 8,96 €/kg; da Lidl paghi 11,93 €/kg.").corretta
+    esito = _valuta(attesa, "Da Lidl paghi 11,93 €/kg, ma Eurospin ha un'offerta.")
+    assert not esito.corretta and "Lidl" in esito.motivo
+    assert not _valuta(attesa, "ANANAS-77. Eurospin.").corretta
+    assert not _valuta(attesa, "Non lo so.").corretta
 
 
 @pytest.mark.parametrize(

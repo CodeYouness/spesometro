@@ -147,5 +147,5 @@ def test_il_prompt_chiede_testo_senza_markdown() -> None:
 
     from spesometro_core.chat import VERSIONE_PROMPT_CHAT, prompt_di_sistema
 
-    assert VERSIONE_PROMPT_CHAT == "chat-v2"
+    assert VERSIONE_PROMPT_CHAT == "chat-v3"
     assert "senza markdown" in prompt_di_sistema(date(2026, 12, 8))

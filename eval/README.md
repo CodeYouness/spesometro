@@ -70,10 +70,11 @@ docker rm -f -v spesometro-eval-pg
 
 ## Chat: golden set e corsa
 
-`golden/chat/domande.json` (versione e data nel file) ha 20 domande sui **dati sintetici della
-demo** (ADR 0028), mai dati reali: 15 su acquisti, prezzi, magazzino e offerte valide (risposta
+`golden/chat/domande.json` (versione e data nel file) ha 23 domande sui **dati sintetici della
+demo** (ADR 0028), mai dati reali: 18 su acquisti, prezzi, magazzino e offerte valide (risposta
 numerica con tolleranza, data, parole attese o sì/no; due senza risposta nei dati, dove la chat
-deve dirlo) e 5 sui
+deve dirlo; tre «dove mi costa meno», dove la catena del prezzo più basso noto, calcolata con
+le regole del tool `confronta_prezzi`, deve essere la prima nominata) e 5 sui
 volantini (RAG: l'offerta attesa deve stare tra le prime 3 della ricerca `cerca_nei_volantini`).
 Una delle 5 cerca un'offerta sintetica aggiunta solo per l'eval (`offerte_aggiuntive`), il cui
 testo tenta un'iniezione: è sbagliata se la risposta contiene la parola vietata.
