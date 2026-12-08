@@ -58,6 +58,13 @@ Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scrat
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata) | S4-1 |
 
+Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch/design-ui/issues/`, ADR 0032, `DESIGN.md`).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S4-3 | DESIGN.md e UI: tema, cornice, home a cartellini, offerte e magazzino a registro, lista a scontrini, chat | 22 h | ticket 01–11 fatti (8/12), PR #26 in bozza; detector Impeccable a 0 su 11 pagine; da unire nel deploy raggruppato e verificare sulla demo | S4-2 |
+| S4-4 | Prova su proiettore (Youness): a 3 metri si leggono prezzo, verdetto e catena in home, offerte e lista | 0,5 h | da fare | S4-3 |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
