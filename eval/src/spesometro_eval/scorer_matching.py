@@ -263,3 +263,51 @@ def valuta_matching(
             {k: r.gruppo for k, r in rigiocate.items()},
         ),
     )
+
+
+PASSI_AUTO_ACCETTATI = (Passo.ALIAS, Passo.TRIGRAMMI)
+"""Auto-accettazione (SPEC §5): righe abbinate a un prodotto senza modello, per alias o per
+trigrammi sopra la soglia alta. Il «non prodotto» per regola non conta."""
+
+
+@dataclass
+class PuntoNelTempo:
+    """Uno scontrino del rigioco, in ordine di data: righe auto-accettate e quante giuste."""
+
+    scontrino: str
+    righe: int = 0
+    auto: int = 0
+    giuste: int = 0
+    """Tra le `auto`: abbinate a un prodotto che il rigioco ha già dato a una riga precedente
+    con la stessa etichetta."""
+
+    @property
+    def quota(self) -> float | None:
+        return self.auto / self.righe if self.righe else None
+
+    @property
+    def precision(self) -> float | None:
+        return self.giuste / self.auto if self.auto else None
+
+
+def nel_tempo(golden: GoldenMatching, predizione: PredizioneMatching) -> list[PuntoNelTempo]:
+    """Tasso di auto-accettazione scontrino dopo scontrino (SPEC §5): quanto il matching impara.
+
+    Gli scontrini stanno nell'ordine del rigioco (per data); le righe non annotate si ignorano.
+    """
+    annotate = {(f.stem, e.riga): e for f, a in golden.annotazioni for e in a.righe}
+    assegnati: dict[str, set[str]] = defaultdict(set)
+    punti: dict[str, PuntoNelTempo] = {}
+    for r in predizione.righe:
+        etichetta = annotate.get((r.scontrino, r.riga))
+        if etichetta is None:
+            continue
+        punto = punti.setdefault(r.scontrino, PuntoNelTempo(r.scontrino))
+        punto.righe += 1
+        if r.passo in PASSI_AUTO_ACCETTATI:
+            punto.auto += 1
+            prodotto = etichetta.prodotto
+            punto.giuste += prodotto is not None and r.prodotto in assegnati[prodotto]
+        if etichetta.prodotto is not None and r.prodotto is not None:
+            assegnati[etichetta.prodotto].add(r.prodotto)
+    return list(punti.values())

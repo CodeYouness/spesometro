@@ -63,7 +63,8 @@ Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S4-3 | DESIGN.md e UI: tema, cornice, home a cartellini, offerte e magazzino a registro, lista a scontrini, chat | 22 h | fatto (8/12): ticket 01–11, PR #26 unita e verificata sulla demo in produzione; pagina di accesso ridisegnata nella PR successiva; detector Impeccable a 0 | S4-2 |
-| S4-4 | Prova su proiettore (Youness): a 3 metri si leggono prezzo, verdetto e catena in home, offerte e lista | 0,5 h | da fare | S4-3 |
+| S4-4 | Prova su proiettore (Youness): a 3 metri si leggono prezzo, verdetto e catena in home, offerte e lista | 0,5 h | fatto (8/12): tutto leggibile | S4-3 |
+| S4-5 | Eval finale: chat Mistral e Haiku ×3, simulatore di famiglie (magazzino, verdetto, carrello), matching nel tempo, `make eval` e report finale unico | 14 h | fatto (8/12): PR #29, `eval/reports/report-finale-2026-12-08.md`, 0,13 USD | S4-2 |
 
 ## Facoltativi
 

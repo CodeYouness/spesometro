@@ -17,6 +17,8 @@ from spesometro_eval.scorer_matching import (
     PRECISION_SOGLIA_ALTA,
     QUOTA_SOGLIA_BASSA,
     MetricheMatching,
+    PuntoNelTempo,
+    nel_tempo,
     valuta_matching,
 )
 
@@ -95,6 +97,7 @@ def costruisci_report_matching(
         ]
         righe += _sezione_curva(colonne, metriche)
         righe += _sezione_soglia_bassa(colonne, metriche)
+        righe += sezione_nel_tempo(golden, ordinate)
     righe += ["", "## Limiti del golden set e del metodo", ""]
     righe += [f"- {limite}" for limite in [*testata.limiti, *LIMITI_DEL_METODO]]
     return "\n".join(righe) + "\n"
@@ -223,4 +226,40 @@ def _sezione_soglia_bassa(
         f"{percentuale(QUOTA_SOGLIA_BASSA)}.",
         "",
         *_tabella("Soglia", colonne, righe),
+    ]
+
+
+def sezione_nel_tempo(
+    golden: GoldenMatching, predizioni: Sequence[PredizioneMatching]
+) -> list[str]:
+    """Una tabella: scontrini in ordine di data, per modello «senza modello / righe (giuste)»."""
+    if not predizioni:
+        return []
+    per_modello = [{p.scontrino: p for p in nel_tempo(golden, pr)} for pr in predizioni]
+    scontrini = list(dict.fromkeys(s for punti in per_modello for s in punti))
+
+    def cella(punti: dict[str, PuntoNelTempo], scontrino: str) -> str:
+        p = punti.get(scontrino)
+        if p is None:
+            return "—"
+        giuste = f", giuste {p.giuste}" if p.auto else ""
+        return f"{p.auto}/{p.righe} ({percentuale(p.quota)}{giuste})"
+
+    colonne = [f"`{p.modello}` ({p.versione_prompt})" for p in predizioni]
+    return [
+        "",
+        "## Matching nel tempo",
+        "",
+        "Scontrini nell'ordine del rigioco (per data): righe auto-accettate (alias, o trigrammi "
+        "sopra la soglia alta) sulle righe annotate, e quante di quelle sono giuste. Se il "
+        "matching impara, la quota sale scontrino dopo scontrino.",
+        "",
+        *_tabella(
+            "Scontrino",
+            colonne,
+            [
+                (f"{n}. `{s}`", [cella(punti, s) for punti in per_modello])
+                for n, s in enumerate(scontrini, start=1)
+            ],
+        ),
     ]

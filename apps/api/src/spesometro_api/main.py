@@ -45,7 +45,7 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         provider_testo=impostazioni.provider_testo,
         orologio=orologio_utc,
         storage_volantini=_storage_volantini,
-        incorporatore=impostazioni.provider_chat,
+        incorporatore=impostazioni.incorporatore,
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
     try:
@@ -103,9 +103,9 @@ mount_ui(
     caricamento_volantini_acceso=impostazioni.caricamento_volantini_acceso,
     servizio_lista=_servizio_lista,
     demo_user_id=impostazioni.demo_user_id,
-    # Chat ed embedding: Mistral, se c'è `MISTRAL_API_KEY` (ADR 0031).
+    # Chat da `CHAT_PROVIDER`, embedding Mistral; tutti e due solo con `MISTRAL_API_KEY`.
     provider_chat=impostazioni.provider_chat,
-    incorporatore=impostazioni.provider_chat,
+    incorporatore=impostazioni.incorporatore,
     privacy_titolare=impostazioni.privacy_titolare,
     privacy_contatto=impostazioni.privacy_contatto,
 )

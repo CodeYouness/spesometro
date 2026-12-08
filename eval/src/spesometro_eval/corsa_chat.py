@@ -9,7 +9,6 @@ Alla fine il database si elimina, anche se la corsa si interrompe.
 Usa la rete (modello e embedding): mai in CI (SPEC §4.2).
 """
 
-import asyncio
 import json
 import uuid
 from collections.abc import Callable
@@ -22,7 +21,6 @@ from pydantic import BaseModel
 from spesometro_core import Fonte, StatoProvenienza
 from spesometro_core.chat import VERSIONE_PROMPT_CHAT
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
-from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import archivia_conversazione
 from spesometro_db.chat_risposta import Rifiutata, rispondi
 from spesometro_db.chat_strumenti import EsitoTool, StrumentiChat
@@ -31,16 +29,12 @@ from spesometro_db.demo.seed import ripristina_demo
 from spesometro_db.embedding import incorpora_offerte
 from spesometro_db.models import Offer
 from sqlalchemy import insert
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_eval.golden_chat import GoldenChat, OffertaAggiuntiva
-from spesometro_eval.rigioco_matching import migra, sul_server
+from spesometro_eval.rigioco_matching import Fabbrica, su_database_usa_e_getta
 
 CARTELLA_PREDIZIONE = "chat"
 NOME_PREDIZIONE = "risposte.json"
-
-type Fabbrica = async_sessionmaker[AsyncSession]
 
 
 class RispostaRegistrata(BaseModel):
@@ -196,35 +190,43 @@ def corri_su_database_nuovo(
     url_server: str, golden: GoldenChat, *, oggi: date, servizi: Servizi
 ) -> PredizioneChat:
     """Database `chat_<id>` nuovo sul server di `url_server`, migrato, eliminato alla fine."""
-    nome = f"chat_{uuid.uuid4().hex[:12]}"
-    url = make_url(url_server).set(database=nome).render_as_string(hide_password=False)
-    sul_server(url_server, f'CREATE DATABASE "{nome}"')
-    try:
-        migra(url)
-        return asyncio.run(_corri_su(url, golden, oggi=oggi, servizi=servizi))
-    finally:
-        sul_server(url_server, f'DROP DATABASE IF EXISTS "{nome}" WITH (FORCE)')
-
-
-async def _corri_su(
-    url: str, golden: GoldenChat, *, oggi: date, servizi: Servizi
-) -> PredizioneChat:
-    engine = create_engine(url, pool_size=2)
-    try:
-        return await corri(
-            create_session_factory(engine),
+    return su_database_usa_e_getta(
+        url_server,
+        "chat",
+        lambda fabbrica: corri(
+            fabbrica,
             golden,
             oggi=oggi,
             provider=servizi.provider,
             incorporatore=servizi.incorporatore,
-        )
-    finally:
-        await engine.dispose()
+        ),
+    )
 
 
-def scrivi_predizione(cartella_base: Path, predizione: PredizioneChat) -> Path:
-    """`<cartella_base>/<modello>/chat/risposte.json` (sovrascrive la precedente)."""
-    destinazione = cartella_base / predizione.modello / CARTELLA_PREDIZIONE / NOME_PREDIZIONE
+def scrivi_predizione(
+    cartella_base: Path, predizione: PredizioneChat, *, giro: int | None = None
+) -> Path:
+    """`<cartella_base>/<modello>/chat/risposte.json`, o `.../chat/giro-<n>/risposte.json` per
+    una corsa ripetuta (sovrascrive la precedente)."""
+    cartella = cartella_base / predizione.modello / CARTELLA_PREDIZIONE
+    if giro is not None:
+        cartella = cartella / f"giro-{giro}"
+    destinazione = cartella / NOME_PREDIZIONE
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
     return destinazione
+
+
+def leggi_predizioni_chat(cartella_base: Path) -> dict[str, list[PredizioneChat]]:
+    """Modello → le sue corse: `<modello>/chat/risposte.json` e `<modello>/chat/giro-*/...`,
+    in ordine di nome. Il modello è quello scritto nella predizione."""
+    per_modello: dict[str, list[PredizioneChat]] = {}
+    if not cartella_base.is_dir():
+        return per_modello
+    for cartella in sorted(p for p in cartella_base.iterdir() if p.is_dir()):
+        chat = cartella / CARTELLA_PREDIZIONE
+        file = sorted(chat.glob(NOME_PREDIZIONE)) + sorted(chat.glob(f"giro-*/{NOME_PREDIZIONE}"))
+        for f in file:
+            predizione = PredizioneChat.model_validate_json(f.read_text())
+            per_modello.setdefault(predizione.modello, []).append(predizione)
+    return per_modello

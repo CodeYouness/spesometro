@@ -143,13 +143,42 @@ def test_senza_chiave_mistral_la_chat_e_spenta_con_un_avviso(
     impostazioni = Impostazioni.da_ambiente(COMPLETE)
 
     assert impostazioni.provider_chat is None
+    assert impostazioni.incorporatore is None
     assert "MISTRAL_API_KEY mancante" in caplog.text
+
+
+def test_senza_chiave_mistral_la_chat_e_spenta_anche_con_chat_anthropic() -> None:
+    impostazioni = Impostazioni.da_ambiente(COMPLETE | {"CHAT_PROVIDER": "anthropic"})
+
+    assert impostazioni.provider_chat is None
+
+
+def test_chat_anthropic_usa_haiku_e_gli_embedding_restano_mistral() -> None:
+    impostazioni = Impostazioni.da_ambiente(
+        COMPLETE | {"MISTRAL_API_KEY": "chiave-finta", "CHAT_PROVIDER": "anthropic"}
+    )
+
+    assert isinstance(impostazioni.provider_chat, ProviderAnthropic)
+    assert isinstance(impostazioni.incorporatore, ProviderMistral)
+
+
+def test_chat_provider_sconosciuto_ferma_l_avvio_nominandolo() -> None:
+    with pytest.raises(RuntimeError, match="CHAT_PROVIDER"):
+        Impostazioni.da_ambiente(
+            COMPLETE | {"MISTRAL_API_KEY": "chiave-finta", "CHAT_PROVIDER": "gpt"}
+        )
+
+
+def test_chat_provider_sconosciuto_ferma_l_avvio_anche_senza_chiave_mistral() -> None:
+    with pytest.raises(RuntimeError, match="CHAT_PROVIDER"):
+        Impostazioni.da_ambiente(COMPLETE | {"CHAT_PROVIDER": "gpt"})
 
 
 def test_con_chiave_mistral_la_chat_usa_mistral_anche_con_testo_anthropic() -> None:
     impostazioni = Impostazioni.da_ambiente(COMPLETE | {"MISTRAL_API_KEY": "chiave-finta"})
 
     assert isinstance(impostazioni.provider_chat, ProviderMistral)
+    assert isinstance(impostazioni.incorporatore, ProviderMistral)
     assert "chiave-finta" not in repr(impostazioni)
 
 

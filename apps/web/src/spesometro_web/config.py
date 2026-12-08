@@ -7,10 +7,15 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from spesometro_core.provider.base import Provider
+from spesometro_core.provider.chat import ProviderChat
 from spesometro_core.provider.mistral_provider import ProviderMistral
 from spesometro_core.provider.selezione import (
+    PROVIDER_CHAT_AMMESSI,
+    PROVIDER_CHAT_PREDEFINITO,
+    VARIABILE_PROVIDER_CHAT,
     ErroreConfigurazioneProvider,
     crea_provider,
+    crea_provider_chat,
     crea_provider_testo,
 )
 
@@ -36,9 +41,12 @@ class Impostazioni:
     # L'account demo (`DEMO_USER_ID`, facoltativa): le sue pagine mostrano la fascia
     # «storico sintetico» (ADR 0028). Il seed legge la stessa variabile.
     demo_user_id: uuid.UUID | None = None
-    # Chat ed embedding delle offerte (ADR 0031): sempre Mistral, con `MISTRAL_API_KEY`. Senza
-    # chiave `None`: `/chat` dice «Chat non configurata», nessun embedding; l'app parte lo stesso.
-    provider_chat: ProviderMistral | None = field(default=None, repr=False)
+    # Embedding delle offerte (ADR 0031): sempre Mistral, con `MISTRAL_API_KEY`. Il modello della
+    # chat da `CHAT_PROVIDER` (default `mistral`; `anthropic` = Haiku 5.5, precisazione dell'ADR
+    # 0031). Senza `MISTRAL_API_KEY` tutti e due `None`: `/chat` dice «Chat non configurata»,
+    # nessun embedding; l'app parte lo stesso.
+    provider_chat: ProviderChat | None = field(default=None, repr=False)
+    incorporatore: ProviderMistral | None = field(default=None, repr=False)
     # Titolare e contatto della pagina `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`,
     # facoltative): fuori dal repo pubblico; senza, la pagina dice «da configurare».
     privacy_titolare: str | None = None
@@ -67,6 +75,7 @@ class Impostazioni:
                 ambiente, VARIABILE_CARICAMENTO_VOLANTINI
             ),
             demo_user_id=_demo_user_id(ambiente),
+            incorporatore=_incorporatore(ambiente),
             provider_chat=_provider_chat(ambiente),
             privacy_titolare=ambiente.get("PRIVACY_TITOLARE", "").strip() or None,
             privacy_contatto=ambiente.get("PRIVACY_CONTATTO", "").strip() or None,
@@ -108,9 +117,7 @@ def _demo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
         ) from None
 
 
-def _provider(
-    crea: Callable[[Mapping[str, str]], Provider], ambiente: Mapping[str, str]
-) -> Provider:
+def _provider[T](crea: Callable[[Mapping[str, str]], T], ambiente: Mapping[str, str]) -> T:
     """Il provider scelto; senza la sua chiave l'avvio si ferma nominando la variabile."""
     try:
         return crea(ambiente)
@@ -122,11 +129,24 @@ def _provider(
 log = logging.getLogger(__name__)
 
 
-def _provider_chat(ambiente: Mapping[str, str]) -> ProviderMistral | None:
-    """Mistral per la chat e gli embedding se c'è `MISTRAL_API_KEY`; altrimenti `None` e un
-    avviso nei log (il resto dell'app parte comunque)."""
+def _incorporatore(ambiente: Mapping[str, str]) -> ProviderMistral | None:
+    """Mistral per gli embedding se c'è `MISTRAL_API_KEY`; altrimenti `None` e un avviso nei
+    log (il resto dell'app parte comunque)."""
     chiave = ambiente.get("MISTRAL_API_KEY", "").strip()
     if not chiave:
         log.warning("MISTRAL_API_KEY mancante: chat ed embedding delle offerte spenti")
         return None
     return ProviderMistral(chiave)
+
+
+def _provider_chat(ambiente: Mapping[str, str]) -> ProviderChat | None:
+    """Il modello della chat da `CHAT_PROVIDER`; `None` senza `MISTRAL_API_KEY`, perché la
+    ricerca nei volantini usa gli embedding Mistral con qualunque modello. Valore sconosciuto o
+    chiave del modello scelto mancante: l'avvio si ferma, come per `TEXT_PROVIDER`."""
+    nome = ambiente.get(VARIABILE_PROVIDER_CHAT) or PROVIDER_CHAT_PREDEFINITO
+    if nome not in PROVIDER_CHAT_AMMESSI:  # anche senza chiave Mistral: errore all'avvio
+        ammessi = ", ".join(sorted(PROVIDER_CHAT_AMMESSI))
+        raise RuntimeError(f"{VARIABILE_PROVIDER_CHAT}={nome!r} non è noto (ammessi: {ammessi})")
+    if not ambiente.get("MISTRAL_API_KEY", "").strip():
+        return None
+    return _provider(crea_provider_chat, ambiente)

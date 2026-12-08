@@ -4,8 +4,34 @@ Golden set, scorer e report dell'estrazione e del matching. Solo sviluppo e CI: 
 nell'immagine Docker.
 
 - [Come annotare il golden set](COME_ANNOTARE.md)
-- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat} --help`
+- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat,report-chat,simulatore,controlla,spesa,report-finale} --help`
 - `esempi/`: annotazioni sintetiche (scontrino, pagina di volantino, etichette e coppie del matching)
+
+## `make eval`: giro completo e report finale
+
+`make eval` (dalla radice del repo, **mai in CI**) fa un giro completo coi modelli di
+produzione e scrive un solo report, `eval/reports/report-finale-<data>.md`:
+
+1. `controlla`: ci sono `ANTHROPIC_API_KEY` e `MISTRAL_API_KEY`, e `EVAL_DATABASE_URL` è locale;
+2. estrazione di scontrini e pagine del golden set con Haiku 5.5 medium (immagini in `data/`);
+3. rigioco del matching con Haiku 5.5 xhigh;
+4. chat: 3 giri con Mistral Small 4 e 3 con Haiku 5.5 (`GIRI_CHAT=3`);
+5. simulatore di famiglie (senza modelli);
+6. `report-finale`: riepilogo di 8 righe (una per modulo della SPEC §5), una sezione per modulo
+   con le sue tabelle e i suoi limiti, costo reale per provider, link ai confronti già nel repo.
+
+Predizioni e risposte vanno in `data/eval-finale/<data>/` (fuori da git). Prima di ogni passo a
+pagamento `spesa` somma il costo già speso nella cartella e ferma tutto se supera
+`TETTO_EVAL` (default 1,00 USD). Un passo fallito si rilancia da solo: `make eval-chat`,
+`make eval-sim`, `make eval-report` (stesso giorno, o `GIORNO=AAAA-MM-GG`).
+
+```sh
+# Postgres usa e getta avviato come sotto (punto 1), poi:
+export ANTHROPIC_API_KEY=...  MISTRAL_API_KEY=...   # mai nel repo
+export EVAL_DATABASE_URL=postgresql://postgres:eval@127.0.0.1:55432/postgres
+make eval                      # stima 0,30–0,60 USD
+docker rm -f -v spesometro-eval-pg
+```
 
 ## Matching: rigioco e report
 
@@ -13,7 +39,9 @@ nell'immagine Docker.
 di data, a catalogo vuoto, con la stessa orchestrazione del `Job` di matching e il modello di
 testo scelto (`--provider` o `TEXT_PROVIDER`, default `mistral`; chiave in `MISTRAL_API_KEY` o
 `ANTHROPIC_API_KEY`). Scrive `data/predizioni/<modello>/matching/rigioco.json`, fuori da git.
-`report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`.
+`report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`,
+con la sezione «Matching nel tempo»: scontrino dopo scontrino (per data), quante righe sono
+auto-accettate (alias, o trigrammi sopra la soglia alta) e quante di queste sono giuste.
 
 Il rigioco ha bisogno di un **Postgres usa e getta in locale**, che il comando non avvia: l'URL
 arriva da `--database-url` o da `EVAL_DATABASE_URL` (mai da `DATABASE_URL`, che è quella
@@ -68,9 +96,45 @@ serve `MISTRAL_API_KEY`): **mai in CI**. Scrive le risposte in
 `data/predizioni/<modello>/chat/risposte.json` (fuori da git) e il report in
 `eval/reports/report-chat-<versione>-<data>.md`.
 
+Il modello della chat si sceglie con `--provider {mistral,anthropic}` (default `CHAT_PROVIDER`,
+altrimenti `mistral`; `anthropic` = Haiku 5.5 a effort basso, serve anche `ANTHROPIC_API_KEY`).
+Gli embedding sono sempre `mistral-embed`. Con `--giri N` le corse sono N, indipendenti, ognuna
+su un database nuovo: risposte in `<modello>/chat/giro-<n>/` e nessun report per corsa;
+`report-chat` legge tutte le corse di tutti i modelli e scrive
+`eval/reports/report-chat-<versione>-<data>-modelli.md` (media ± deviazione per modello).
+
 ```sh
 # Postgres usa e getta avviato come sopra (punto 1), poi:
 export MISTRAL_API_KEY=...            # mai nel repo
 uv run spesometro-eval chat           # --oggi AAAA-MM-GG per seminare un altro giorno
+uv run spesometro-eval chat --provider anthropic --giri 3   # serve anche ANTHROPIC_API_KEY
+uv run spesometro-eval report-chat
+docker rm -f -v spesometro-eval-pg
+```
+
+## Simulatore: magazzino, verdetto e carrello
+
+`spesometro-eval simulatore` (ADR 0033) genera dal seme `--seme` (default 1) `--famiglie`
+famiglie sintetiche (default 20) con **consumo e prezzi veri nascosti**: 12–25 gruppi della demo,
+una catena abituale visitata ogni settimana e altre ogni 3–5, consumo con rumore, dimenticanze,
+vacanze, offerte con e senza carta fedeltà. Lo stesso seme dà sempre le stesse famiglie.
+
+Ogni famiglia passa dal database come nell'app: su un database `sim_<id>` nel **Postgres usa e
+getta in locale** (stesse regole della chat: solo host locali, mai `DATABASE_URL`) la scrive con
+`scrivi_scenario`, ricalcola il magazzino, legge verdetti e lista ottimizzata alle soglie di
+viaggio 5 € e 0 €; alla fine elimina il database. Nessuna rete, nessun costo: si può lanciare
+anche senza chiavi.
+
+Il report `eval/reports/report-simulatore-<data>.md` confronta con la verità:
+
+- **magazzino**: «finito» contro «in casa» per livello di stima (0, 1, 2), stime non possibili,
+  errore in giorni sulla fine prevista;
+- **verdetto**: quante offerte hanno un prezzo di riferimento, precision e recall di «conviene»
+  (vero = almeno 10% sotto il prezzo vero nell'abituale), 20 verdetti da guardare a mano;
+- **carrello**: risparmio vero della lista (ai prezzi veri) contro quello dichiarato, famiglie
+  con un secondo negozio, proposte che costano più dell'abituale.
+
+```sh
+uv run spesometro-eval simulatore     # --famiglie 2 per una prova veloce, --oggi AAAA-MM-GG
 docker rm -f -v spesometro-eval-pg
 ```

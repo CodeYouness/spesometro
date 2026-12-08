@@ -9,7 +9,7 @@ per riga diventa una `PredizioneMatching` (ticket 19).
 import asyncio
 import os
 import uuid
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, time
 from decimal import Decimal
@@ -218,35 +218,44 @@ async def rigioca(
     return predizione_matching(posizioni, esiti, modello=provider.modello)
 
 
-def rigioca_su_database_nuovo(
-    url_server: str, provider: Provider, scontrini: Sequence[ScontrinoDaRigiocare]
-) -> PredizioneMatching:
-    """Crea un database nuovo sul server di `url_server`, lo porta all'ultima revisione con
-    Alembic, ci rigioca gli scontrini e alla fine lo elimina, anche se il rigioco fallisce.
+type Fabbrica = async_sessionmaker[AsyncSession]
 
-    Così il catalogo parte vuoto a ogni esecuzione e il database di `url_server` non si tocca.
-    Docker non si avvia né si cerca: il server deve essere già acceso.
+
+def su_database_usa_e_getta[T](
+    url_server: str, prefisso: str, corri: Callable[[Fabbrica], Awaitable[T]]
+) -> T:
+    """Crea `<prefisso>_<id>` sul server di `url_server`, lo porta all'ultima revisione con
+    Alembic, ci esegue `corri` e alla fine lo elimina, anche se `corri` fallisce.
+
+    Così ogni corsa parte da un database vuoto e quello di `url_server` non si tocca. Docker non
+    si avvia né si cerca: il server deve essere già acceso. Un solo event loop per tutta la
+    corsa: i client degli SDK non sopravvivono al loro loop.
     """
-    nome = f"rigioco_{uuid.uuid4().hex[:12]}"
+    nome = f"{prefisso}_{uuid.uuid4().hex[:12]}"
     url = make_url(url_server).set(database=nome).render_as_string(hide_password=False)
     sul_server(url_server, f'CREATE DATABASE "{nome}"')
     try:
         migra(url)
-        # Un solo event loop per tutte le chiamate al provider: i client degli SDK non
-        # sopravvivono al loro loop.
-        return asyncio.run(_rigioca_su(url, provider, scontrini))
+
+        async def esegui() -> T:
+            engine = create_engine(url, pool_size=2)
+            try:
+                return await corri(create_session_factory(engine))
+            finally:
+                await engine.dispose()
+
+        return asyncio.run(esegui())
     finally:
         sul_server(url_server, f'DROP DATABASE IF EXISTS "{nome}" WITH (FORCE)')
 
 
-async def _rigioca_su(
-    url: str, provider: Provider, scontrini: Sequence[ScontrinoDaRigiocare]
+def rigioca_su_database_nuovo(
+    url_server: str, provider: Provider, scontrini: Sequence[ScontrinoDaRigiocare]
 ) -> PredizioneMatching:
-    engine = create_engine(url, pool_size=2)
-    try:
-        return await rigioca(create_session_factory(engine), provider, scontrini)
-    finally:
-        await engine.dispose()
+    """Il rigioco su un database `rigioco_<id>` usa e getta: il catalogo parte vuoto."""
+    return su_database_usa_e_getta(
+        url_server, "rigioco", lambda fabbrica: rigioca(fabbrica, provider, scontrini)
+    )
 
 
 def sul_server(url_server: str, sql: str) -> None:
