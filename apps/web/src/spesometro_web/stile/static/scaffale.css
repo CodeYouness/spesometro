@@ -298,3 +298,8 @@ p { text-wrap: pretty; }
 .sc-sola-lettura { margin-bottom: 8px; white-space: normal; max-width: 100%; }
 .sc-campo-chat .q-field { flex: 1; }
 .sc-chiedi.q-btn { height: 56px; padding: 0 20px; }
+
+/* Pagine di servizio: i sottotitoli di oggi (`text-lg`) come titoli di sezione. */
+.nicegui-content .text-lg { font-stretch: 75%; font-weight: 700; font-size: 20px; line-height: 1.2;
+  letter-spacing: -0.01em; margin-top: 8px; }
+.q-uploader { border-radius: 0; box-shadow: none; border: 1px solid var(--sc-inchiostro); }

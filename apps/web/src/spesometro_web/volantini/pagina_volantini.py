@@ -14,6 +14,7 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.volantini.pagina_caricamento import PERCORSO_CARICAMENTO_VOLANTINI
 from spesometro_web.volantini.pagina_preparazione import percorso_volantino
 from spesometro_web.volantini.pagina_volantino import PERCORSO_VOLANTINI, stato_di
@@ -43,13 +44,8 @@ def registra(*, session_factory: FabbricaSessioni) -> None:
         if user_id is None:
             return RedirectResponse("/login")
         cornice(user_id)
-        ui.label("Volantini").classes("text-2xl")
-        with ui.row():
-            ui.link("Home", "/").mark("link-home")
-            ui.link("Carica un volantino", PERCORSO_CARICAMENTO_VOLANTINI).mark(
-                "link-carica-volantino"
-            )
-            ui.link("Offerte", "/offerte").mark("link-offerte")
+        titolo_pagina("Volantini")
+        ui.link("Carica un volantino", PERCORSO_CARICAMENTO_VOLANTINI).mark("link-carica-volantino")
         try:
             volantini = await volantini_dell_utente(session_factory, user_id=user_id)
         except (SQLAlchemyError, OSError) as errore:

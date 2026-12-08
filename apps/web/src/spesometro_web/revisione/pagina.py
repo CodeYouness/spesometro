@@ -76,6 +76,7 @@ from spesometro_web.revisione.messe_da_parte import rimetti_da_abbinare
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
 
@@ -330,11 +331,10 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             aggiorna=aggiorna,
             ricalcola=ricalcola,
         )
-        ui.label("Coda di revisione").classes("text-2xl")
+        titolo_pagina("Coda di revisione")
         ui.label(
             "Ciò che il matching ha deciso da solo, dai casi meno sicuri. "
             "I dati sono già usati: qui li confermi."
         )
-        ui.link("Home", "/").mark("link-home")
         await elenco()
         return None

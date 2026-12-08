@@ -20,6 +20,7 @@ from spesometro_web.privacy.testi import (
     testo_contatto,
     testo_titolare,
 )
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +31,7 @@ def registra(*, titolare: str | None, contatto: str | None) -> None:
 
     @ui.page(PERCORSO_PRIVACY)
     def privacy() -> None:
-        ui.label(TITOLO).classes("text-2xl")
+        titolo_pagina(TITOLO)
         ui.label(INTRO)
         ui.label(testo_titolare(titolare)).mark("privacy-titolare")
         ui.label(testo_contatto(contatto)).mark("privacy-contatto")
