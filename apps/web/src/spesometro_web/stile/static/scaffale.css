@@ -232,3 +232,18 @@ p { text-wrap: pretty; }
 
 /* Login. */
 .sc-accesso { max-width: 400px; width: 100%; margin: 48px auto 0; padding: 24px; gap: 16px; }
+
+/* Home. */
+.sc-home { display: flex; flex-wrap: wrap; gap: 32px; width: 100%; align-items: flex-start; }
+.sc-home-principale { flex: 999 1 600px; min-width: 0; gap: 24px; }
+.sc-home-laterale { flex: 1 1 280px; gap: 16px; }
+.sc-voce-da-fare { color: var(--sc-inchiostro); text-decoration: none; border-bottom: 1px dashed var(--sc-riga);
+  padding-bottom: 8px; width: 100%; }
+.sc-voce-da-fare:hover { color: var(--sc-blu); }
+.sc-riga-home { grid-template-columns: 110px minmax(0, 1fr) 90px 230px; }
+.sc-campione { width: 28px; height: 18px; flex: none; box-sizing: border-box; }
+.sc-campione-conviene { background: var(--sc-giallo); }
+.sc-campione-norma { background: var(--sc-carta); border: 1px solid var(--sc-inchiostro); }
+.sc-campione-non-conviene { background: var(--sc-carta); border: 2px solid var(--sc-rosso); }
+.sc-campione-storico { background: var(--sc-carta); border: 1px dashed var(--sc-grigio); }
+.sc-campione-persona { background: var(--sc-blu); }

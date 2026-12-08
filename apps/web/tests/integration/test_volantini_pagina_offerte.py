@@ -265,6 +265,6 @@ async def test_home_le_offerte_che_ti_riguardano_prima_il_risparmio_maggiore(
     ordine = [
         figlio.text
         for figlio in colonna.descendants()
-        if isinstance(getattr(figlio, "text", None), str) and figlio.text.startswith("Coop")
+        if isinstance(getattr(figlio, "text", None), str) and figlio.text.startswith("Coop,")
     ]
     assert ordine == testi_in_ordine

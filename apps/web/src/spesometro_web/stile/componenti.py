@@ -61,3 +61,23 @@ def titolo_sezione(testo: str) -> ui.label:
     elemento = ui.label(testo).classes("sc-titolo-sezione")
     elemento.tag = "h2"
     return elemento
+
+
+def legenda() -> ui.element:
+    """«Come si legge»: i quattro verdetti, il tratteggio e il blu (DESIGN.md, «Overview»)."""
+    voci = (
+        ("conviene", "conviene: −10% o meglio rispetto a quanto paghi tu"),
+        ("norma", "nella norma"),
+        ("non-conviene", "non conviene"),
+        ("storico", "tratteggio: deciso dalla macchina, non rivisto"),
+        ("persona", "blu: confermato da te"),
+    )
+    with ui.column().classes("sc-carta w-full gap-2 q-pa-md").mark("legenda") as contenitore:
+        etichetta("Come si legge")
+        for variante, testo in voci:
+            with ui.row().classes("items-center no-wrap gap-3"):
+                ui.element("span").classes(f"sc-campione sc-campione-{variante}").props(
+                    'aria-hidden="true"'
+                )
+                ui.label(testo).classes("text-sm")
+    return contenitore
