@@ -247,3 +247,12 @@ p { text-wrap: pretty; }
 .sc-campione-non-conviene { background: var(--sc-carta); border: 2px solid var(--sc-rosso); }
 .sc-campione-storico { background: var(--sc-carta); border: 1px dashed var(--sc-grigio); }
 .sc-campione-persona { background: var(--sc-blu); }
+
+/* /offerte. */
+.sc-riga-offerta { grid-template-columns: minmax(0, 1fr) 100px 120px 210px; align-items: start; }
+.sc-riga-offerta .sc-riga-dettagli { grid-column: 1 / -1; }
+.sc-riga-offerta .sc-riga-dettagli:empty { display: none; }
+.sc-link-azione.q-btn { padding: 0 4px; min-height: 0; font-size: 14px; font-weight: 500; }
+@media (max-width: 767px) {
+  .sc-riga-offerta > :nth-child(3) { grid-column: 1; justify-self: start; text-align: left; align-items: flex-start; }
+}

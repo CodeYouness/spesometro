@@ -5,12 +5,18 @@ Funzioni pure, testate senza NiceGUI. Le etichette e le regole restano quelle di
 """
 
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from enum import StrEnum
 
 from spesometro_core.verdetto import Etichetta, Verdetto
 
-from spesometro_web.volantini.testi import percentuale
+
+def percentuale(scarto: Decimal) -> str:
+    """«−18%», «+7%», «0%»: arrotondata all'intero, segno meno tipografico."""
+    intero = int((scarto * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
+    if intero < 0:
+        return f"−{-intero}%"
+    return f"+{intero}%" if intero > 0 else "0%"
 
 
 class Segno(StrEnum):
