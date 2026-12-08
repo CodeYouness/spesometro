@@ -648,8 +648,13 @@ def _chat(args: argparse.Namespace, servizi: Servizi | None) -> int:
     attese_chat(golden, scenario(oggi))  # golden set valido per questo giorno
     if args.giri < 1:
         raise ErroreRigioco("--giri deve essere almeno 1")
+    # Client nuovi a ogni corsa: ogni corsa ha il suo event loop, e i client degli SDK non
+    # sopravvivono al loro loop (con lo stesso client la seconda corsa fallisce).
+    nuovi = servizi is None
     servizi = servizi or _servizi_chat(args.provider)
     for giro in range(1, args.giri + 1):
+        if nuovi and giro > 1:
+            servizi = _servizi_chat(args.provider)
         try:
             predizione = corri_su_database_nuovo(url, golden, oggi=oggi, servizi=servizi)
         except _ERRORI_DEL_SERVIZIO as e:

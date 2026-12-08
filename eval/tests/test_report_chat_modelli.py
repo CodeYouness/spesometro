@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
+import pytest
 from spesometro_eval.corsa_chat import (
     PredizioneChat,
     RispostaRegistrata,
@@ -70,3 +71,29 @@ def test_lettura_delle_corse_singole_e_ripetute(tmp_path: Path) -> None:
     }
     assert (tmp_path / "claude-haiku-5-5" / "chat" / "giro-2" / "risposte.json").is_file()
     assert leggi_predizioni_chat(tmp_path / "manca") == {}
+
+
+def test_ogni_giro_della_chat_ha_client_nuovi(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ogni corsa ha il suo event loop: con gli stessi client la seconda fallirebbe."""
+    from spesometro_eval import cli
+
+    creati: list[object] = []
+    usati: list[object] = []
+
+    def servizi(_nome: str | None) -> object:
+        creati.append(object())
+        return creati[-1]
+
+    def corsa(_url: str, _golden: object, *, oggi: date, servizi: object) -> PredizioneChat:
+        usati.append(servizi)
+        return _corsa("mistral-small-2603", "x")
+
+    monkeypatch.setattr(cli, "_servizi_chat", servizi)
+    monkeypatch.setattr(cli, "corri_su_database_nuovo", corsa)
+    argomenti = ["chat", "--giri", "3", "--oggi", OGGI.isoformat(), "--out", str(tmp_path)]
+    argomenti += ["--database-url", "postgresql://u@127.0.0.1/p"]
+
+    assert cli.main(argomenti) == 0
+    assert len(creati) == 3 and usati == creati
