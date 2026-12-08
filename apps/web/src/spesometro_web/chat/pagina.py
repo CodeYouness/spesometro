@@ -47,7 +47,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
-from spesometro_web.stile.componenti import etichetta, macchina, titolo
+from spesometro_web.stile.componenti import macchina, titolo
 
 log = logging.getLogger(__name__)
 
@@ -95,7 +95,6 @@ def registra(
         cornice(user_id)
 
         # Le notifiche partono da qui: i bottoni possono sparire col ridisegno.
-        etichetta(testi.TESTO_SOPRATITOLO)
         avvisi = titolo(testi.TITOLO)
 
         def avvisa(testo: str, tipo: str | None = None) -> None:

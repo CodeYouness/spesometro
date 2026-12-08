@@ -12,7 +12,7 @@ from nicegui import app, ui
 CARTELLA_STATICA = Path(__file__).parent / "static"
 PERCORSO_STATICO = "/stile"
 
-BANCO = "#ECE8DF"
+BANCO = "#E4E5E2"
 CARTA = "#FFFFFF"
 INCHIOSTRO = "#16161A"
 INCHIOSTRO_2 = "#56534C"

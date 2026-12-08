@@ -3,7 +3,7 @@ version: alpha
 name: Scaffale
 description: "Spesometro: l'offerta è un cartellino da scaffale, la lista è uno scontrino che approvi tu."
 colors:
-  banco: "#ECE8DF"
+  banco: "#E4E5E2"
   carta: "#FFFFFF"
   inchiostro: "#16161A"
   inchiostro-2: "#56534C"
@@ -17,7 +17,7 @@ colors:
   primary: "#16161A"
   secondary: "#1B3FA6"
   surface: "#FFFFFF"
-  background: "#ECE8DF"
+  background: "#E4E5E2"
   error: "#A1260D"
 typography:
   prezzo:
@@ -143,7 +143,7 @@ Tono: asciutto, tipografico, come la grafica italiana della spesa (Albe Steiner 
 
 ## Colors
 
-- `banco` è il fondo della pagina, il piano su cui stanno le carte; `carta` è il bianco di cartellini, scontrini e righe.
+- `banco` è il fondo della pagina, il piano su cui stanno le carte: il grigio freddo della lamiera dello scaffale, non un beige (il detector di Impeccable segnala il fondo crema come scelta di riflesso; cambiato l'8/12 da #ECE8DF); `carta` è il bianco di cartellini, scontrini e righe.
 - `inchiostro` per testo, prezzi e bottoni primari; `inchiostro-2` per il testo secondario e «nella norma».
 - `riga` solo per filetti e tratteggi, mai per testo.
 - `giallo-offerta` **solo** come fondo del verdetto «conviene». Contare i gialli in una schermata: se uno non è un verdetto, va tolto.
@@ -152,7 +152,7 @@ Tono: asciutto, tipografico, come la grafica italiana della spesa (Albe Steiner 
 - `blu-penna` per ciò che ha fatto o può fare una persona: link, approvato, rivisto.
 - Le catene (Lidl, Eurospin, Coop) **non hanno colore**: nome in maiuscolo e posizione. Il giallo pieno ricorda i loro marchi e resta sul verdetto.
 
-Contrasti (WCAG 2): inchiostro su carta 18,0; su banco 14,8; su giallo 12,8. Blu penna su carta 9,1. Rosso su carta 7,5. Grigio-stima su carta 6,1, su banco 5,0.
+Contrasti (WCAG 2): inchiostro su carta 18,0; su banco 14,3; su giallo 12,8. Blu penna su carta 9,1. Rosso su carta 7,5. Grigio-stima su carta 6,1, su banco 4,8.
 
 ## Typography
 

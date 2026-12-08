@@ -39,7 +39,7 @@
 }
 
 :root {
-  --sc-banco: #ECE8DF;
+  --sc-banco: #E4E5E2;
   --sc-carta: #FFFFFF;
   --sc-inchiostro: #16161A;
   --sc-inchiostro-2: #56534C;
@@ -67,8 +67,8 @@ body {
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
-a, .q-link { color: var(--sc-blu); }
-a:hover { color: var(--sc-inchiostro); }
+a, .q-link, .nicegui-link { color: var(--sc-blu); }
+a:hover, .nicegui-link:hover { color: var(--sc-inchiostro); opacity: 1; }
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
 
@@ -303,3 +303,6 @@ p { text-wrap: pretty; }
 .nicegui-content .text-lg { font-stretch: 75%; font-weight: 700; font-size: 20px; line-height: 1.2;
   letter-spacing: -0.01em; margin-top: 8px; }
 .q-uploader { border-radius: 0; box-shadow: none; border: 1px solid var(--sc-inchiostro); }
+.sc-prosa { max-width: 560px; }
+.sc-modulo .q-field { min-width: 300px; }
+.q-chip { border-radius: 2px; height: auto; padding: 4px 10px; }

@@ -73,7 +73,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             return None
         dedotta = catena_abituale(None, giorni, oggi=oggi_in_italia(orologio()))
 
-        with ui.column().mark("preferenze"):
+        with ui.column().classes("sc-modulo").mark("preferenze"):
             ui.label("Lista").classes("text-lg")
             catena = ui.select(
                 testi.opzioni_catena_abituale(dedotta),

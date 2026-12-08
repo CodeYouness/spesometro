@@ -96,3 +96,12 @@ def test_i_percorsi_della_cornice_sono_quelli_delle_pagine() -> None:
 )
 def test_voce_attiva(percorso: str, voce: str, attiva: bool) -> None:
     assert cornice.voce_attiva(percorso, voce) is attiva
+
+
+def test_il_tema_e_i_font_sono_pubblici_anche_al_login() -> None:
+    from spesometro_web.middleware import percorso_pubblico
+    from spesometro_web.stile.tema import PERCORSO_STATICO
+
+    assert percorso_pubblico(f"{PERCORSO_STATICO}/scaffale.css")
+    assert percorso_pubblico(f"{PERCORSO_STATICO}/fonts/archivo-latin.woff2")
+    assert not percorso_pubblico("/stilefinto")

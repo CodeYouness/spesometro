@@ -32,20 +32,22 @@ def registra(*, titolare: str | None, contatto: str | None) -> None:
     @ui.page(PERCORSO_PRIVACY)
     def privacy() -> None:
         titolo_pagina(TITOLO)
-        ui.label(INTRO)
-        ui.label(testo_titolare(titolare)).mark("privacy-titolare")
-        ui.label(testo_contatto(contatto)).mark("privacy-contatto")
-        for sezione in SEZIONI:
-            ui.label(sezione.titolo).classes("text-lg")
-            for paragrafo in sezione.paragrafi:
-                ui.label(paragrafo)
-        ui.label(TITOLO_SUB_PROCESSOR).classes("text-lg")
-        with ui.column().mark("sub-processor"):
-            for fornitore in SUB_PROCESSOR:
-                with ui.row().classes("items-baseline gap-2"):
-                    ui.label(f"{fornitore.nome}: {fornitore.ruolo}, {fornitore.sede}.")
-                    ui.link("DPA", fornitore.dpa, new_tab=True).mark(
-                        f"dpa-{fornitore.nome.split()[0].lower()}"
-                    )
-        ui.label(NOTA_TRASFERIMENTI)
+        # Righe di lettura sotto gli 80 caratteri.
+        with ui.column().classes("sc-prosa gap-3"):
+            ui.label(INTRO)
+            ui.label(testo_titolare(titolare)).mark("privacy-titolare")
+            ui.label(testo_contatto(contatto)).mark("privacy-contatto")
+            for sezione in SEZIONI:
+                ui.label(sezione.titolo).classes("text-lg")
+                for paragrafo in sezione.paragrafi:
+                    ui.label(paragrafo)
+            ui.label(TITOLO_SUB_PROCESSOR).classes("text-lg")
+            with ui.column().mark("sub-processor"):
+                for fornitore in SUB_PROCESSOR:
+                    with ui.row().classes("items-baseline gap-2"):
+                        ui.label(f"{fornitore.nome}: {fornitore.ruolo}, {fornitore.sede}.")
+                        ui.link("DPA", fornitore.dpa, new_tab=True).mark(
+                            f"dpa-{fornitore.nome.split()[0].lower()}"
+                        )
+            ui.label(NOTA_TRASFERIMENTI)
         ui.link("Accedi", "/login").mark("link-login")

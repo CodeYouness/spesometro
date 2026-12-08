@@ -133,7 +133,6 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             return RedirectResponse("/login")
         cornice(user_id)
 
-        etichetta("Offerte valide oggi, una riga ciascuna")
         titolo("Offerte")
         stato = {"tutte": False}
         interruttore = ui.switch("Tutte, anche quelle non abbinate").mark("offerte-tutte")

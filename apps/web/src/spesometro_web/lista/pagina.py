@@ -51,7 +51,6 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
         cornice(user_id)
 
         # Le notifiche partono da qui: il bottone premuto può essere già sparito con un refresh.
-        etichetta(testi.TESTO_SOPRATITOLO)
         avvisi = titolo("Lista")
 
         def avvisa(testo: str, tipo: str | None = None) -> None:
