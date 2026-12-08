@@ -23,6 +23,8 @@ Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il prog
 | Account demo con storico sintetico (`python -m spesometro_db.demo`) | fatto |
 | Chat sui dati: tool in sola lettura e ricerca nei volantini (`/chat`; embedding mancanti con `python -m spesometro_db.embedding`) | in corso |
 
+L'app è su **https://spesometro.younesslijassi.com** (accesso solo con account; nessuna registrazione aperta).
+
 L'account demo usa uno storico **sintetico**, generato da script (4 mesi di scontrini e tre volantini della settimana, nessun dato reale) e dichiarato da una fascia su ogni pagina. Le credenziali sono nel documento di consegna, non qui.
 
 L'avanzamento ticket per ticket è in [BACKLOG.md](BACKLOG.md).
