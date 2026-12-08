@@ -231,7 +231,6 @@ p { text-wrap: pretty; }
 .sc-fonti { border-top: 1px dashed var(--sc-inchiostro); margin: 0 14px; padding: 8px 0 10px; }
 
 /* Login. */
-.sc-accesso { max-width: 400px; width: 100%; margin: 48px auto 0; padding: 24px; gap: 16px; }
 
 /* Home. */
 .sc-home { display: flex; flex-wrap: wrap; gap: 32px; width: 100%; align-items: flex-start; }
@@ -306,3 +305,24 @@ p { text-wrap: pretty; }
 .sc-prosa { max-width: 560px; }
 .sc-modulo .q-field { min-width: 300px; }
 .q-chip { border-radius: 2px; height: auto; padding: 4px 10px; }
+
+/* /login (DESIGN.md, «Accesso»): presentazione a sinistra, riquadro a destra. */
+.sc-accesso-pagina { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 80px;
+  align-items: center; width: 100%; max-width: 1200px; margin: 0 auto; padding: 56px 0 24px; }
+.sc-accesso-presentazione { gap: 24px; }
+.sc-accesso-frase { margin: 0; font-stretch: 62%; font-weight: 800; font-size: 60px; line-height: .98;
+  max-width: 620px; text-wrap: balance; }
+.sc-accesso-spiegazione { font-size: 17px; line-height: 1.5; max-width: 520px; }
+.sc-accesso-cartellino { width: 260px; flex: none; }
+.sc-accesso-legenda { max-width: 230px; padding-top: 4px; }
+.sc-accesso { padding: 28px; gap: 16px; }
+.sc-errore-accesso { color: var(--sc-rosso); font-size: 14px; }
+.sc-errore-accesso:not(:empty) { border-left: 3px solid var(--sc-rosso); padding: 4px 10px; }
+.sc-bottone-accedi.q-btn { height: 48px; font-size: 15px; }
+.sc-nota-demo { white-space: normal; text-align: left; text-transform: none; letter-spacing: 0; font-size: 12px; border: 1px dashed var(--sc-demo-testo); padding: 10px 12px; }
+@media (max-width: 767px) {
+  .sc-accesso-pagina { grid-template-columns: 1fr; gap: 24px; padding: 12px 0; }
+  .sc-accesso-frase { font-size: 38px; }
+  .sc-accesso-spiegazione { font-size: 15px; }
+  .sc-accesso { padding: 20px 16px; }
+}

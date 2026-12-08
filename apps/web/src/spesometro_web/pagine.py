@@ -32,6 +32,11 @@ from spesometro_web.matching.riprova import (
     testo_scontrino,
 )
 from spesometro_web.orologio import Orologio
+from spesometro_web.presentazione_accesso import (
+    TESTO_DEMO,
+    TESTO_REGISTRAZIONE,
+    mostra_presentazione,
+)
 from spesometro_web.privacy import PERCORSO_PRIVACY
 from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
@@ -154,16 +159,32 @@ def registra_pagine(
                 return
             errore.set_text(messaggio_per(esito))
 
-        email = ui.input("Email").props("type=email autocomplete=username").mark("email")
-        password = (
-            ui.input("Password", password=True, password_toggle_button=True)
-            .props("autocomplete=current-password")
-            .on("keydown.enter", prova)
-            .mark("password")
-        )
-        ui.button("Accedi", on_click=prova).mark("accedi")
-        errore = ui.label().classes("text-negative").mark("errore")
-        ui.link("Privacy", PERCORSO_PRIVACY).mark("link-privacy")
+        with ui.element("div").classes("sc-accesso-pagina"):
+            mostra_presentazione()
+            with ui.column().classes("sc-carta sc-accesso"):
+                accedi_titolo = ui.label("Accedi").classes("sc-titolo-sezione")
+                accedi_titolo.tag = "h2"
+                email = (
+                    ui.input("Email")
+                    .props("type=email autocomplete=username outlined stack-label")
+                    .classes("w-full")
+                    .mark("email")
+                )
+                password = (
+                    ui.input("Password", password=True, password_toggle_button=True)
+                    .props("autocomplete=current-password outlined stack-label")
+                    .classes("w-full")
+                    .on("keydown.enter", prova)
+                    .mark("password")
+                )
+                errore = ui.label().classes("sc-errore-accesso").mark("errore")
+                ui.button("Accedi", on_click=prova).props(
+                    "unelevated no-caps color=primary"
+                ).classes("w-full sc-bottone-accedi").mark("accedi")
+                ui.label(TESTO_DEMO).classes("sc-fascia-demo sc-etichetta sc-nota-demo")
+                with ui.row().classes("w-full justify-between items-center"):
+                    ui.label(TESTO_REGISTRAZIONE).classes("text-sm sc-secondario")
+                    ui.link("Privacy", PERCORSO_PRIVACY).classes("text-sm").mark("link-privacy")
         return None
 
     @ui.page(HOME)

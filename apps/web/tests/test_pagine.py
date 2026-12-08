@@ -240,3 +240,14 @@ async def test_col_database_giu_la_home_si_apre_senza_elenco_delle_bozze(
         await user.should_see(marker=marker)
     assert "ConnectionRefusedError" in caplog.text
     assert "LATTE" not in caplog.text
+
+
+async def test_la_pagina_di_accesso_dice_cosa_fa_l_app(user: User) -> None:
+    from spesometro_web.presentazione_accesso import TESTO_FRASE
+
+    await user.open("/login")
+
+    await user.should_see(TESTO_FRASE)
+    await user.should_see(marker="esempio")
+    await user.should_see("Account demo con storico sintetico")
+    await user.should_see(marker="link-privacy")
