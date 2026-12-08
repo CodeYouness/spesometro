@@ -153,3 +153,11 @@ def _riga(report: str, metrica: str) -> list[str]:
         if r.startswith("|") and celle[0] == metrica:
             return celle[1:]
     raise AssertionError(f"riga '{metrica}' assente dal report:\n{report}")
+
+
+def test_sezione_del_matching_nel_tempo() -> None:
+    report = costruisci_report_matching(golden(), [MISTRAL, HAIKU])
+
+    assert "## Matching nel tempo" in report
+    sezione = report.split("## Matching nel tempo")[1].split("## Limiti")[0]
+    assert sezione.count("| 1. `") == 1 and "| 2. `" in sezione

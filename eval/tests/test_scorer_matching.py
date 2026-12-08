@@ -9,7 +9,7 @@ from spesometro_core.decisione_matching import Passo
 from spesometro_eval import modelli
 from spesometro_eval.caricamento import GoldenMatching
 from spesometro_eval.modelli import AnnotazioneMatching, CoppieMatching, PredizioneMatching
-from spesometro_eval.scorer_matching import valuta_matching
+from spesometro_eval.scorer_matching import nel_tempo, valuta_matching
 
 NP = "non-prodotto"
 """Segnaposto di `golden`: la riga è annotata «non prodotto»."""
@@ -337,3 +337,31 @@ def test_senza_rigioco_nessuna_riga_valutata_e_tutto_conta_come_errore() -> None
     assert m.prodotto.recall == 0.0
     assert m.prodotto.precision is None
     assert m.prodotto.f1 == 0.0  # coppie attese e nessuna trovata: F1 nullo, non n/d
+
+
+def test_nel_tempo_quota_senza_modello_e_giuste_per_scontrino() -> None:
+    g = golden(
+        {
+            "s1": [("latte", "latte"), ("pane", "pane"), NP],
+            "s2": [("latte", "latte"), ("pane", "pane"), ("uova", "uova")],
+        }
+    )
+    p = predizione(
+        [
+            riga("s1", 1, "p1"),
+            riga("s1", 2, "p2"),
+            riga("s1", 3, None, passo=Passo.NON_PRODOTTO),
+            riga("s2", 1, "p1", passo=Passo.ALIAS),
+            riga("s2", 2, "p1", passo=Passo.TRIGRAMMI),  # pane abbinato al latte: sbagliata
+            riga("s2", 3, "p3"),
+            riga("s9", 1, "p9"),  # non annotata: ignorata
+        ]
+    )
+
+    punti = nel_tempo(g, p)
+
+    assert [(x.scontrino, x.righe, x.senza_modello, x.giuste) for x in punti] == [
+        ("s1", 3, 1, 1),
+        ("s2", 3, 2, 1),
+    ]
+    assert punti[1].quota == 2 / 3 and punti[1].precision == 0.5

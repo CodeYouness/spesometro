@@ -263,3 +263,50 @@ def valuta_matching(
             {k: r.gruppo for k, r in rigiocate.items()},
         ),
     )
+
+
+@dataclass(frozen=True)
+class PuntoNelTempo:
+    """Uno scontrino del rigioco, in ordine di data: righe risolte senza modello e giuste."""
+
+    scontrino: str
+    righe: int
+    senza_modello: int
+    giuste: int
+    """Tra le `senza_modello`: «non prodotto» su una riga annotata così, alias e trigrammi su
+    un prodotto già dato dal rigioco a una riga precedente con la stessa etichetta."""
+
+    @property
+    def quota(self) -> float | None:
+        return self.senza_modello / self.righe if self.righe else None
+
+    @property
+    def precision(self) -> float | None:
+        return self.giuste / self.senza_modello if self.senza_modello else None
+
+
+def nel_tempo(golden: GoldenMatching, predizione: PredizioneMatching) -> list[PuntoNelTempo]:
+    """Auto-accettazione scontrino dopo scontrino (SPEC §5): quanto il matching impara.
+
+    Gli scontrini stanno nell'ordine del rigioco (per data); le righe non annotate si ignorano.
+    """
+    annotate = {(f.stem, e.riga): e for f, a in golden.annotazioni for e in a.righe}
+    assegnati: dict[str, set[str]] = defaultdict(set)
+    punti: dict[str, list[int]] = {}
+    for r in predizione.righe:
+        etichetta = annotate.get((r.scontrino, r.riga))
+        if etichetta is None:
+            continue
+        conta = punti.setdefault(r.scontrino, [0, 0, 0])
+        conta[0] += 1
+        if r.passo in PASSI_SENZA_MODELLO:
+            conta[1] += 1
+            if r.passo is Passo.NON_PRODOTTO:
+                conta[2] += etichetta.prodotto is None
+            else:
+                conta[2] += (
+                    etichetta.prodotto is not None and r.prodotto in assegnati[etichetta.prodotto]
+                )
+        if etichetta.prodotto is not None and r.prodotto is not None:
+            assegnati[etichetta.prodotto].add(r.prodotto)
+    return [PuntoNelTempo(s, *c) for s, c in punti.items()]
