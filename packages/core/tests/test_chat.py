@@ -25,12 +25,13 @@ from spesometro_core.chat import (
 )
 
 
-def test_quattro_tool_con_schema_senza_titoli_e_senza_campi_in_piu() -> None:
-    assert [t.nome for t in TOOL_CHAT] == [
+def test_cinque_tool_con_schema_senza_titoli_e_senza_campi_in_piu() -> None:
+    assert sorted(t.nome for t in TOOL_CHAT) == [
         "acquisti",
-        "offerte_valide",
-        "magazzino",
         "cerca_nei_volantini",
+        "confronta_prezzi",
+        "magazzino",
+        "offerte_valide",
     ]
     for tool in TOOL_CHAT:
         schema = tool.schema()
@@ -146,5 +147,5 @@ def test_il_prompt_chiede_testo_senza_markdown() -> None:
 
     from spesometro_core.chat import VERSIONE_PROMPT_CHAT, prompt_di_sistema
 
-    assert VERSIONE_PROMPT_CHAT == "chat-v2"
+    assert VERSIONE_PROMPT_CHAT == "chat-v3"
     assert "senza markdown" in prompt_di_sistema(date(2026, 12, 8))

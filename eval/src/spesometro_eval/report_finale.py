@@ -52,7 +52,7 @@ LIMITI = [
     "estrazione e matching hanno margini larghi.",
     "Magazzino, verdetto e carrello sono misurati su famiglie simulate (ADR 0033), non su "
     "famiglie vere: valgono per il modello di consumo del simulatore.",
-    "La chat è misurata su 20 domande scritte da noi sui dati sintetici della demo.",
+    "La chat è misurata su 23 domande scritte da noi sui dati sintetici della demo.",
     "Forecasting non fatto: facoltativo nella SPEC, nessuna libreria in produzione (ADR 0009).",
 ]
 

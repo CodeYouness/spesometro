@@ -651,6 +651,8 @@ class OffertaLetta:
     sconto_dichiarato: Decimal | None = None
     # Per le fonti della chat (ADR 0031).
     pagina: int | None = None
+    # Per il filtro per categoria della chat: la categoria del gruppo abbinato.
+    categoria_gruppo: str | None = None
 
 
 def _offerte_lette() -> Any:
@@ -678,6 +680,7 @@ def _offerte_lette() -> Any:
             Offer.confezione_unita,
             Offer.sconto_dichiarato,
             Offer.pagina,
+            ProductGroup.categoria.label("categoria_gruppo"),
         )
         .join(Flyer, (Flyer.user_id == Offer.user_id) & (Flyer.id == Offer.flyer_id))
         .outerjoin(

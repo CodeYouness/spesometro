@@ -26,7 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from spesometro_db.base import DIMENSIONI_EMBEDDING, VettoreEmbedding
 from spesometro_db.lista import prezzi_pagati
 from spesometro_db.magazzino import RigaValida, righe_valide, voci_magazzino
-from spesometro_db.models import ChatConversation, ChatMessage, Offer, Product, ProductGroup
+from spesometro_db.models import ChatConversation, ChatMessage, Flyer, Offer, Product, ProductGroup
 
 # Somiglianza minima (`word_similarity` di `pg_trgm`) come la ricerca della revisione: sotto,
 # solo i nomi che contengono il testo cercato.
@@ -74,6 +74,7 @@ class PrezzoPerCatena:
     catena: Catena
     prezzo_medio_per_unita: Decimal
     scontrini: int
+    ultimo: date
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +144,7 @@ def aggrega_acquisti(
                             / sum((r.quantita_in_unita_base for r in rr), Decimal(0))
                         ),
                         len({r.receipt_id for r in rr}),
+                        max(r.data_ora.date() for r in rr),
                     )
                     for catena, rr in sorted(per_catena.items())
                 ),
@@ -244,13 +246,17 @@ async def offerte_vicine(
     vettore: Sequence[float],
     valide_il: date | None,
     limite: int,
+    catena: Catena | None = None,
 ) -> list[tuple[uuid.UUID, float]]:
     """Le `limite` offerte dell'utente con embedding più vicine a `vettore` (distanza coseno,
-    scansione esatta: nessun indice, ADR 0010), valide il giorno `valide_il` se dato."""
+    scansione esatta: nessun indice, ADR 0010), valide il giorno `valide_il` se dato, solo di
+    `catena` se data."""
     distanza = _distanza(vettore).label("distanza")
     query = select(Offer.id, distanza).where(Offer.user_id == user_id, Offer.embedding.is_not(None))
     if valide_il is not None:
         query = query.where(Offer.validita_da <= valide_il, Offer.validita_a >= valide_il)
+    if catena is not None:
+        query = query.join(Flyer, Flyer.id == Offer.flyer_id).where(Flyer.catena == catena.value)
     righe = await session.execute(query.order_by(distanza, Offer.id).limit(limite))
     return [(r.id, float(r.distanza)) for r in righe]
 
