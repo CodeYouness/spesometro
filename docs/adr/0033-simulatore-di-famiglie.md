@@ -1,0 +1,5 @@
+# 0033 — Magazzino, verdetto e carrello misurati su famiglie simulate con verità nascosta
+
+**Contesto:** SPEC §5 chiede di misurare magazzino, verdetto e lista ottimizzata, ma non esistono scontrini reali con consumi e prezzi noti, e misurarli sulla demo (ADR 0028) sarebbe circolare. Grilling dell'8/12 (Q2–Q4).
+**Decisione:** `spesometro_eval.simulatore` genera da un seme famiglie sintetiche deterministiche (gruppi della demo, consumo e prezzi veri nascosti, dimenticanze, vacanze, offerte con e senza carta); `spesometro-eval simulatore` le scrive su un Postgres locale usa e getta con le funzioni dell'app (`scrivi_scenario`, `ricalcola_magazzino`, `offerte_con_verdetto`, `ottimizza`) e confronta ciò che l'app mostra con la verità: finito/in casa e giorni di errore per livello, precision/recall di «conviene», risparmio vero della lista alle soglie di viaggio 5 € e 0 €.
+**Conseguenze:** costo zero e nessun dato reale; le cifre valgono per il modello di consumo del simulatore (regolare, una persona sola che compra), non per famiglie vere: il report lo dichiara nei limiti. Cambiare le regole del simulatore cambia i numeri: il seme e la versione stanno nel report.

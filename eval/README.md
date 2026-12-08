@@ -83,3 +83,30 @@ uv run spesometro-eval chat --provider anthropic --giri 3   # serve anche ANTHRO
 uv run spesometro-eval report-chat
 docker rm -f -v spesometro-eval-pg
 ```
+
+## Simulatore: magazzino, verdetto e carrello
+
+`spesometro-eval simulatore` (ADR 0033) genera dal seme `--seme` (default 1) `--famiglie`
+famiglie sintetiche (default 20) con **consumo e prezzi veri nascosti**: 12–25 gruppi della demo,
+una catena abituale visitata ogni settimana e altre ogni 3–5, consumo con rumore, dimenticanze,
+vacanze, offerte con e senza carta fedeltà. Lo stesso seme dà sempre le stesse famiglie.
+
+Ogni famiglia passa dal database come nell'app: su un database `sim_<id>` nel **Postgres usa e
+getta in locale** (stesse regole della chat: solo host locali, mai `DATABASE_URL`) la scrive con
+`scrivi_scenario`, ricalcola il magazzino, legge verdetti e lista ottimizzata alle soglie di
+viaggio 5 € e 0 €; alla fine elimina il database. Nessuna rete, nessun costo: si può lanciare
+anche senza chiavi.
+
+Il report `eval/reports/report-simulatore-<data>.md` confronta con la verità:
+
+- **magazzino**: «finito» contro «in casa» per livello di stima (0, 1, 2), stime non possibili,
+  errore in giorni sulla fine prevista;
+- **verdetto**: quante offerte hanno un prezzo di riferimento, precision e recall di «conviene»
+  (vero = almeno 10% sotto il prezzo vero nell'abituale), 20 verdetti da guardare a mano;
+- **carrello**: risparmio vero della lista (ai prezzi veri) contro quello dichiarato, famiglie
+  con un secondo negozio, proposte che costano più dell'abituale.
+
+```sh
+uv run spesometro-eval simulatore     # --famiglie 2 per una prova veloce, --oggi AAAA-MM-GG
+docker rm -f -v spesometro-eval-pg
+```

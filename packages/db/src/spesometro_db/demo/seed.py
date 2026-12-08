@@ -66,6 +66,13 @@ async def _cancella(session: AsyncSession, user_id: uuid.UUID) -> None:
     await session.execute(delete(User).where(User.id == user_id))
 
 
+async def scrivi_scenario(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> None:
+    """Scrive `s` per un utente nuovo `user_id`, nella transazione di chi chiama. Nessuna
+    guardia: la usano la demo (dopo il controllo di `DEMO_USER_ID`) e il simulatore dell'eval,
+    sul suo database usa e getta (ADR 0033)."""
+    await _scrivi(session, user_id, s)
+
+
 async def _scrivi(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> None:
     p = s.preferenze
     await session.execute(

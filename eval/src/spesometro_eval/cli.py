@@ -47,6 +47,8 @@ from spesometro_eval.caricamento import (
 )
 from spesometro_eval.corsa_chat import Servizi, corri_su_database_nuovo, leggi_predizioni_chat
 from spesometro_eval.corsa_chat import scrivi_predizione as scrivi_predizione_chat
+from spesometro_eval.corsa_simulatore import corri_su_database_nuovo as corri_simulatore
+from spesometro_eval.corsa_simulatore import scrivi_predizione as scrivi_predizione_simulatore
 from spesometro_eval.golden_chat import attese as attese_chat
 from spesometro_eval.golden_chat import carica_golden_chat
 from spesometro_eval.modelli import (
@@ -67,6 +69,7 @@ from spesometro_eval.report_chat import (
     valuta_predizione,
 )
 from spesometro_eval.report_matching import costruisci_report_matching
+from spesometro_eval.report_simulatore import costruisci_report_simulatore
 from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
     VARIABILE_DATABASE,
@@ -251,6 +254,23 @@ def _parser() -> argparse.ArgumentParser:
         type=int,
         default=1,
         help="corse indipendenti; con più di una le risposte vanno in <modello>/chat/giro-<n>/",
+    )
+
+    sim = sub.add_parser(
+        "simulatore",
+        help="famiglie simulate su un Postgres usa e getta: magazzino, verdetto, carrello",
+    )
+    sim.add_argument("--seme", type=int, default=1)
+    sim.add_argument("--famiglie", type=int, default=20)
+    sim.add_argument("--oggi", type=date.fromisoformat, help="giorno della corsa, AAAA-MM-GG")
+    sim.add_argument(
+        "--out", type=Path, default=DATA / "simulatore", help="cartella degli esiti (fuori da git)"
+    )
+    sim.add_argument("--report", type=Path, default=REPORTS, help="cartella del report")
+    sim.add_argument(
+        OPZIONE_DATABASE,
+        dest="database_url",
+        help=f"server Postgres locale (o {VARIABILE_DATABASE})",
     )
 
     report_chat = sub.add_parser(
@@ -618,6 +638,20 @@ def _chat(args: argparse.Namespace, servizi: Servizi | None) -> int:
     return 0
 
 
+def _simulatore(args: argparse.Namespace) -> int:
+    url = url_del_database(args.database_url, os.environ)
+    if args.famiglie < 1:
+        raise ErroreRigioco("--famiglie deve essere almeno 1")
+    oggi = args.oggi or oggi_in_italia()
+    predizione = corri_simulatore(url, seme=args.seme, n=args.famiglie, oggi=oggi)
+    esiti = scrivi_predizione_simulatore(args.out, predizione)
+    args.report.mkdir(parents=True, exist_ok=True)
+    report = args.report / f"report-simulatore-{oggi.isoformat()}.md"
+    report.write_text(costruisci_report_simulatore(predizione))
+    print(f"OK: {args.famiglie} famiglie, esiti in {esiti}, report in {report}")
+    return 0
+
+
 def _report_chat(args: argparse.Namespace) -> int:
     golden = carica_golden_chat(args.golden)
     per_modello = leggi_predizioni_chat(args.predizioni)
@@ -646,6 +680,7 @@ def main(
         "report-matching": _report_matching,
         "report-ripetizioni": _report_ripetizioni,
         "report-chat": _report_chat,
+        "simulatore": _simulatore,
     }
     try:
         if args.comando == "estrai":
