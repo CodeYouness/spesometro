@@ -31,6 +31,7 @@ from spesometro_web.pagine import FunzioneAccesso, registra_pagine
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
+from spesometro_web.stile import applica_tema
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
@@ -76,6 +77,7 @@ def mount_ui(
     pubblica `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`).
     """
     imposta_account_demo(demo_user_id)
+    applica_tema()
     registra_pagine(
         accedi=accedi,
         orologio=orologio,

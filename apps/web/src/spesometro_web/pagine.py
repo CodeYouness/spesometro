@@ -11,7 +11,6 @@ from nicegui import app, ui
 from spesometro_core import StatoJob
 from starlette.responses import RedirectResponse
 
-from spesometro_web.chat import PERCORSO_CHAT
 from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
@@ -20,8 +19,6 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
-from spesometro_web.lista.pagina import PERCORSO_LISTA
-from spesometro_web.magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
     LetturaMatchingHome,
@@ -34,15 +31,12 @@ from spesometro_web.matching.riprova import (
     testo_scontrino,
 )
 from spesometro_web.orologio import Orologio
-from spesometro_web.preferenze import PERCORSO_PREFERENZE
 from spesometro_web.privacy import PERCORSO_PRIVACY
 from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
-from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA, euro, scontrino_della_bozza
 from spesometro_web.sessione import (
-    CHIAVE_EMAIL,
     apri_sessione,
     sessione_presente,
     utente_corrente_id,
@@ -168,21 +162,6 @@ def registra_pagine(
             return RedirectResponse("/login")
         cornice(user_id)
 
-        def esci() -> None:
-            app.storage.user.clear()
-            ui.navigate.to("/login")
-
-        ui.label("Spesometro").classes("text-2xl")
-        ui.label(app.storage.user[CHIAVE_EMAIL]).mark("email-utente")
-        ui.link("Carica uno scontrino", PERCORSO_CARICAMENTO).mark("link-caricamento")
-        # Fuori da ciò che legge il database: visibili anche col database giù.
-        ui.link("Magazzino", PERCORSO_MAGAZZINO).mark("link-magazzino")
-        ui.link("Lista", PERCORSO_LISTA).mark("link-lista")
-        ui.link("Preferenze", PERCORSO_PREFERENZE).mark("link-preferenze")
-        ui.link("Volantini", "/volantini").mark("link-volantini")
-        ui.link("Offerte", "/offerte").mark("link-offerte")
-        ui.link("Chat", PERCORSO_CHAT).mark("link-chat")
-        ui.button("Esci", on_click=esci).mark("esci")
         try:
             bozze = await bozze_aperte(user_id)
         except asyncio.CancelledError:

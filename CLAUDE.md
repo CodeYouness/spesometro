@@ -47,6 +47,7 @@ Dettagli in `docs/adr/`.
 - **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`
 - **Matching con Claude Haiku 5.5 a effort `xhigh`** (`TEXT_PROVIDER=anthropic` di default; Mistral selezionabile). → `0027-matching-con-haiku.md`
 - **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
+- **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni
