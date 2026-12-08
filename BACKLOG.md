@@ -62,7 +62,7 @@ Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-3 | DESIGN.md e UI: tema, cornice, home a cartellini, offerte e magazzino a registro, lista a scontrini, chat | 22 h | ticket 01–11 fatti (8/12), PR #26 in bozza; detector Impeccable a 0 su 11 pagine; da unire nel deploy raggruppato e verificare sulla demo | S4-2 |
+| S4-3 | DESIGN.md e UI: tema, cornice, home a cartellini, offerte e magazzino a registro, lista a scontrini, chat | 22 h | fatto (8/12): ticket 01–11, PR #26 unita e verificata sulla demo in produzione; pagina di accesso ridisegnata nella PR successiva; detector Impeccable a 0 | S4-2 |
 | S4-4 | Prova su proiettore (Youness): a 3 metri si leggono prezzo, verdetto e catena in home, offerte e lista | 0,5 h | da fare | S4-3 |
 
 ## Facoltativi

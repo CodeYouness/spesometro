@@ -196,6 +196,7 @@ Niente ombre morbide, niente vetro, niente gradienti. Una sola ombra, dura: `0 1
 - **Confidenza**: tacche ▮▮▮ alta, ▮▮▯ media, ▮▯▯ bassa, sempre con la parola accanto. Quantità con «≈» sotto il livello 2; al livello 0 in grigio, sottolineata a trattini.
 - **Bottoni**: primario nero pieno, testo normale (mai maiuscolo); secondari come link blu. Un'azione non è mai un badge («non è questo» è un link).
 - **Fascia demo** (`sc-fascia-demo`): prima riga di ogni pagina della demo, come la striscia «copia non fiscale»: «STORICO SINTETICO · ACCOUNT DEMO GENERATO DA SCRIPT».
+- **Accesso** (`/login`, `sc-accesso-*`): a sinistra logotipo, la frase «Ti dice se un'offerta conviene a te, non al volantino.», due righe su cosa fa l'app e un cartellino d'esempio con la legenda dei colori (solo desktop); a destra il riquadro bianco con i campi, «Accedi» nero a tutta larghezza, l'errore in rosso con filetto a sinistra e la nota sull'account demo nei colori della fascia demo. Nessun dato: la pagina è pubblica.
 - **Fonti della chat**: piede mono dello scontrino-risposta, sotto un filetto tratteggiato.
 - Un'unica animazione: lo scontrino approvato sale di 12 px in 200 ms (nessuna con `prefers-reduced-motion`).
 
