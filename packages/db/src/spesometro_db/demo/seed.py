@@ -70,10 +70,6 @@ async def scrivi_scenario(session: AsyncSession, user_id: uuid.UUID, s: Scenario
     """Scrive `s` per un utente nuovo `user_id`, nella transazione di chi chiama. Nessuna
     guardia: la usano la demo (dopo il controllo di `DEMO_USER_ID`) e il simulatore dell'eval,
     sul suo database usa e getta (ADR 0033)."""
-    await _scrivi(session, user_id, s)
-
-
-async def _scrivi(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> None:
     p = s.preferenze
     await session.execute(
         insert(User).values(
@@ -253,7 +249,7 @@ async def ripristina_demo(
     s = scenario(oggi)
     async with session_factory() as session, session.begin():
         await _cancella(session, user_id)
-        await _scrivi(session, user_id, s)
+        await scrivi_scenario(session, user_id, s)
         await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
     async with session_factory() as session:
         voci = await voci_magazzino(session, user_id=user_id)

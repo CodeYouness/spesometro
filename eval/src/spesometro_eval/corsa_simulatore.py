@@ -9,7 +9,6 @@ la proposta, non l'approvazione). Alla fine il database si elimina. Nessun model
 rete: costo zero.
 """
 
-import asyncio
 import uuid
 from datetime import date
 from decimal import Decimal
@@ -19,21 +18,16 @@ from pydantic import BaseModel
 from spesometro_core import Catena
 from spesometro_core.lista import aggiungi_scorta_extra, catena_abituale, ottimizza
 from spesometro_core.magazzino import scorta
-from spesometro_db import create_engine, create_session_factory
 from spesometro_db.demo.seed import scrivi_scenario
 from spesometro_db.lista import leggi_dati_per_la_lista
 from spesometro_db.magazzino import ricalcola_magazzino, voci_magazzino
 from spesometro_db.verdetti import offerte_con_verdetto
-from sqlalchemy.engine import make_url
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_eval.rigioco_matching import migra, sul_server
+from spesometro_eval.rigioco_matching import Fabbrica, su_database_usa_e_getta
 from spesometro_eval.simulatore import Famiglia, famiglie
 
 NOME_PREDIZIONE = "simulatore.json"
 SOGLIE_DI_VIAGGIO = (Decimal(5), Decimal(0))
-
-type Fabbrica = async_sessionmaker[AsyncSession]
 
 
 class VoceLetta(BaseModel):
@@ -163,22 +157,9 @@ def corri_su_database_nuovo(
     url_server: str, *, seme: int, n: int, oggi: date
 ) -> PredizioneSimulatore:
     """Database `sim_<id>` nuovo sul server di `url_server`, migrato, eliminato alla fine."""
-    nome = f"sim_{uuid.uuid4().hex[:12]}"
-    url = make_url(url_server).set(database=nome).render_as_string(hide_password=False)
-    sul_server(url_server, f'CREATE DATABASE "{nome}"')
-    try:
-        migra(url)
-        return asyncio.run(_corri_su(url, seme=seme, n=n, oggi=oggi))
-    finally:
-        sul_server(url_server, f'DROP DATABASE IF EXISTS "{nome}" WITH (FORCE)')
-
-
-async def _corri_su(url: str, *, seme: int, n: int, oggi: date) -> PredizioneSimulatore:
-    engine = create_engine(url, pool_size=2)
-    try:
-        return await corri(create_session_factory(engine), seme=seme, n=n, oggi=oggi)
-    finally:
-        await engine.dispose()
+    return su_database_usa_e_getta(
+        url_server, "sim", lambda fabbrica: corri(fabbrica, seme=seme, n=n, oggi=oggi)
+    )
 
 
 def scrivi_predizione(cartella: Path, predizione: PredizioneSimulatore) -> Path:

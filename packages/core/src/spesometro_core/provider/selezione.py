@@ -51,6 +51,8 @@ _FABBRICHE_CHAT: dict[str, tuple[str, Callable[[str], ProviderChat]]] = {
     "mistral": ("MISTRAL_API_KEY", ProviderMistral),
 }
 
+PROVIDER_CHAT_AMMESSI = frozenset(_FABBRICHE_CHAT)
+
 
 def crea_provider(env: Mapping[str, str] | None = None) -> Provider:
     """Il provider di visione, da `VISION_PROVIDER`."""

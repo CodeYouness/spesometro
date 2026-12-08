@@ -183,8 +183,8 @@ def metriche_verdetto(
         veri_positivi=sum(g.conviene_davvero for g in conviene),
         falsi_positivi=sum(not g.conviene_davvero for g in conviene),
         falsi_negativi=sum(
-            g.conviene_davvero and g.etichetta != Etichetta.CONVIENE.value for g in confrontati
-        ),
+            g.conviene_davvero and g.etichetta != Etichetta.CONVIENE.value for g in giudicati
+        ),  # recall su tutte le offerte che convengono, anche senza riferimento
         matrice=dict(Counter((g.etichetta, g.conviene_davvero) for g in giudicati)),
         giudicati=giudicati,
     )
@@ -218,9 +218,9 @@ def carrello_famiglia(f: Famiglia, p: PropostaLetta) -> CarrelloFamiglia:
         if r.group_id not in v.gruppi:
             continue
         # La scorta extra, senza l'app, si comprerebbe più avanti a prezzo pieno nell'abituale.
-        pieno = v.gruppi[r.group_id].prezzi[p.abituale]
+        pieno = v.gruppi[r.group_id].prezzi[v.abituale]
         costo_abituale += (r.quantita - r.scorta_extra) * v.prezzo_vero(
-            r.group_id, p.abituale
+            r.group_id, v.abituale
         ) + r.scorta_extra * pieno
         costo_proposta += r.quantita * v.prezzo_vero(r.group_id, r.catena)
     return CarrelloFamiglia(

@@ -40,8 +40,8 @@ di data, a catalogo vuoto, con la stessa orchestrazione del `Job` di matching e 
 testo scelto (`--provider` o `TEXT_PROVIDER`, default `mistral`; chiave in `MISTRAL_API_KEY` o
 `ANTHROPIC_API_KEY`). Scrive `data/predizioni/<modello>/matching/rigioco.json`, fuori da git.
 `report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`,
-con la sezione «Matching nel tempo»: scontrino dopo scontrino (per data), quante righe si
-risolvono senza modello (regola, alias, trigrammi) e quante di queste sono giuste.
+con la sezione «Matching nel tempo»: scontrino dopo scontrino (per data), quante righe sono
+auto-accettate (alias, o trigrammi sopra la soglia alta) e quante di queste sono giuste.
 
 Il rigioco ha bisogno di un **Postgres usa e getta in locale**, che il comando non avvia: l'URL
 arriva da `--database-url` o da `EVAL_DATABASE_URL` (mai da `DATABASE_URL`, che è quella

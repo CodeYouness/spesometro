@@ -339,7 +339,7 @@ def test_senza_rigioco_nessuna_riga_valutata_e_tutto_conta_come_errore() -> None
     assert m.prodotto.f1 == 0.0  # coppie attese e nessuna trovata: F1 nullo, non n/d
 
 
-def test_nel_tempo_quota_senza_modello_e_giuste_per_scontrino() -> None:
+def test_nel_tempo_quota_auto_accettata_e_giuste_per_scontrino() -> None:
     g = golden(
         {
             "s1": [("latte", "latte"), ("pane", "pane"), NP],
@@ -360,8 +360,8 @@ def test_nel_tempo_quota_senza_modello_e_giuste_per_scontrino() -> None:
 
     punti = nel_tempo(g, p)
 
-    assert [(x.scontrino, x.righe, x.senza_modello, x.giuste) for x in punti] == [
-        ("s1", 3, 1, 1),
+    assert [(x.scontrino, x.righe, x.auto, x.giuste) for x in punti] == [
+        ("s1", 3, 0, 0),  # il «non prodotto» per regola non è auto-accettazione
         ("s2", 3, 2, 1),
     ]
     assert punti[1].quota == 2 / 3 and punti[1].precision == 0.5

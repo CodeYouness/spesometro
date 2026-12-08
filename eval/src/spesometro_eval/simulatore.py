@@ -109,7 +109,8 @@ class Verita:
         g = self.gruppi[group_id]
         prezzo = g.prezzi[catena]
         for o in self.offerte.values():
-            if o.group_id == group_id and o.catena is catena and not o.serve_carta:
+            usabile = not o.serve_carta or catena in self.carte
+            if o.group_id == group_id and o.catena is catena and usabile:
                 prezzo = min(prezzo, o.prezzo_unitario)
         return prezzo
 
@@ -179,7 +180,8 @@ def famiglie(seme: int, n: int, oggi: date) -> list[Famiglia]:
 def _famiglia(seme: int, indice: int, oggi: date) -> Famiglia:
     rng = random.Random(f"spesometro-simulatore/{seme}/{indice}")
     abituale = rng.choice(CATENE)
-    altre = [c for c in CATENE if c is not abituale and rng.random() < 0.75]
+    possibili = [c for c in CATENE if c is not abituale]
+    altre = rng.sample(possibili, rng.randint(1, min(2, len(possibili))))
     passi = {abituale: (6, 8), **{c: (21, 35) for c in altre}}
     spese: dict[int, Catena] = {}
     for c in [abituale, *altre]:
@@ -215,7 +217,10 @@ def _famiglia(seme: int, indice: int, oggi: date) -> Famiglia:
         )
 
     inizio_vacanza = rng.randint(15, 100)
-    vacanza = set(range(inizio_vacanza, inizio_vacanza + 7)) if rng.random() < 0.5 else set()
+    durata_vacanza = rng.randint(14, 21)
+    vacanza = (
+        set(range(inizio_vacanza, inizio_vacanza + durata_vacanza)) if rng.random() < 0.5 else set()
+    )
     righe: dict[int, list[RigaScontrino]] = {}
     for giorni_fa in range(STORICO_GIORNI, 0, -1):
         giorno = oggi - timedelta(days=giorni_fa)
@@ -312,7 +317,7 @@ def _riga(
     confezioni: int,
     rng: random.Random,
 ) -> RigaScontrino:
-    oscillazione = D(str(round(rng.uniform(0.97, 1.03), 3)))
+    oscillazione = D(str(round(rng.uniform(0.95, 1.05), 3)))
     prezzo_unita = p.prezzi[catena] * oscillazione
     if p.voce.peso_variabile:
         quantita = (p.q_conf * confezioni * D(str(round(rng.uniform(0.95, 1.05), 3)))).quantize(
@@ -415,7 +420,7 @@ def _volantini(
             prezzo_conf = _euro(unitario * confezione)
             if prezzo_conf <= 0:
                 continue
-            carta = catena is not abituale and rng.random() < 0.1
+            carta = rng.random() < 0.1  # usabile solo nell'abituale (la carta della famiglia)
             unita_conf = p.voce.unita_base
             if p.voce.dimensione is None and not p.voce.peso_variabile:
                 unita_conf = UnitaBase.PEZZO

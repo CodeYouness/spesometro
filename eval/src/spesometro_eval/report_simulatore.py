@@ -71,6 +71,10 @@ def sezione_magazzino(righe: Sequence[MetricheMagazzino]) -> list[str]:
     return testo
 
 
+def _giusto(valore: bool | None) -> str:
+    return "" if valore is None else "sì" if valore else "NO"
+
+
 def sezione_verdetto(m: MetricheVerdetto) -> list[str]:
     soglia = f"{SOGLIA_CONVIENE * 100:.0f}%"
     testo = [
@@ -80,7 +84,8 @@ def sezione_verdetto(m: MetricheVerdetto) -> list[str]:
         f"con un confronto): **{m.con_riferimento}** ({_pct(m.quota_con_riferimento)}).",
         "",
         f"«Conviene davvero»: scarto vero ≤ {soglia} sul prezzo che la famiglia paga di solito "
-        "(scaffale della catena dove compra il gruppo). Sulle offerte con un confronto:",
+        "(scaffale della catena dove compra il gruppo). Precision sulle «conviene», recall su "
+        "tutte le offerte che convengono davvero (anche quelle senza riferimento):",
         "",
         f"- Precision di «conviene»: **{_pct(m.precision)}** "
         f"({m.veri_positivi} giuste su {m.veri_positivi + m.falsi_positivi})",
@@ -97,19 +102,20 @@ def sezione_verdetto(m: MetricheVerdetto) -> list[str]:
         "",
         f"### {VERDETTI_DA_CONTROLLARE} verdetti da controllare a mano",
         "",
-        "Le prime offerte con un confronto, in ordine di famiglia (SPEC §5: «controllo a mano di "
-        "20 verdetti»). Prezzo per unità base del gruppo.",
+        "Le offerte della prima famiglia (SPEC §5: «controllo a mano di 20 verdetti»). Prezzo "
+        "per unità base del gruppo; «Giusto» vuoto senza un confronto.",
         "",
         "| Famiglia | Offerta | Catena | Prezzo | Riferimento | Etichetta | Scarto app | "
         "Scarto vero | Giusto |",
         "|---|---|---|---|---|---|---|---|---|",
     ]
-    da_mostrare = [g for g in m.giudicati if g.giusto is not None][:VERDETTI_DA_CONTROLLARE]
+    prima = min((g.famiglia for g in m.giudicati), default=None)
+    da_mostrare = [g for g in m.giudicati if g.famiglia == prima][:VERDETTI_DA_CONTROLLARE]
     for g in da_mostrare:
         testo.append(
             f"| {g.famiglia} | {_cella(g.testo)} | {g.catena} | {_euro(g.prezzo_unitario)} | "
             f"{_euro(g.riferimento)} | {g.etichetta} | {_scarto(g.scarto_app)} | "
-            f"{_scarto(g.scarto_vero)} | {'sì' if g.giusto else 'NO'} |"
+            f"{_scarto(g.scarto_vero)} | {_giusto(g.giusto)} |"
         )
     return testo
 
@@ -120,9 +126,9 @@ def sezione_carrello(righe: Sequence[MetricheCarrello]) -> list[str]:
         "",
         "Per ogni famiglia la lista proposta dall'app (stesse funzioni del grafo, senza "
         "approvazione), costata ai prezzi veri di oggi: catena scelta riga per riga (offerta "
-        "compresa se usabile) contro tutta la lista nell'abituale dedotta dall'app, con la scorta "
-        "extra a prezzo pieno (senza l'app la si comprerebbe più avanti, senza offerta). 2 negozi "
-        "al massimo.",
+        "compresa se usabile) contro tutta la lista nell'abituale vera della famiglia, con la "
+        "scorta extra a prezzo pieno (senza l'app la si comprerebbe più avanti, senza offerta). "
+        "2 negozi al massimo.",
         "",
         "| Soglia di viaggio | Famiglie | Spesa tutta nell'abituale | Risparmio vero | "
         "Risparmio vero (%) | Risparmio dichiarato | Con un secondo negozio | "
@@ -144,6 +150,8 @@ def sezione_carrello(righe: Sequence[MetricheCarrello]) -> list[str]:
 LIMITI = [
     "## Limiti",
     "",
+    "- Nessuna offerta multi-acquisto: le offerte sono a prezzo semplice, una su dieci con la "
+    "carta fedeltà (usabile solo nell'abituale, l'unica carta della famiglia).",
     "- Dati sintetici: consumo, prezzi e offerte vengono da un generatore con regole scelte da "
     "noi (`spesometro_eval.simulatore`), non da famiglie vere. Misurano le regole dell'app su "
     "abitudini plausibili, non l'app sul mondo.",

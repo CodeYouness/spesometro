@@ -10,6 +10,9 @@ from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import ProviderChat
 from spesometro_core.provider.mistral_provider import ProviderMistral
 from spesometro_core.provider.selezione import (
+    PROVIDER_CHAT_AMMESSI,
+    PROVIDER_CHAT_PREDEFINITO,
+    VARIABILE_PROVIDER_CHAT,
     ErroreConfigurazioneProvider,
     crea_provider,
     crea_provider_chat,
@@ -140,6 +143,10 @@ def _provider_chat(ambiente: Mapping[str, str]) -> ProviderChat | None:
     """Il modello della chat da `CHAT_PROVIDER`; `None` senza `MISTRAL_API_KEY`, perché la
     ricerca nei volantini usa gli embedding Mistral con qualunque modello. Valore sconosciuto o
     chiave del modello scelto mancante: l'avvio si ferma, come per `TEXT_PROVIDER`."""
+    nome = ambiente.get(VARIABILE_PROVIDER_CHAT) or PROVIDER_CHAT_PREDEFINITO
+    if nome not in PROVIDER_CHAT_AMMESSI:  # anche senza chiave Mistral: errore all'avvio
+        ammessi = ", ".join(sorted(PROVIDER_CHAT_AMMESSI))
+        raise RuntimeError(f"{VARIABILE_PROVIDER_CHAT}={nome!r} non è noto (ammessi: {ammessi})")
     if not ambiente.get("MISTRAL_API_KEY", "").strip():
         return None
     return _provider(crea_provider_chat, ambiente)

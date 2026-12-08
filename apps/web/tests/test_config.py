@@ -169,6 +169,11 @@ def test_chat_provider_sconosciuto_ferma_l_avvio_nominandolo() -> None:
         )
 
 
+def test_chat_provider_sconosciuto_ferma_l_avvio_anche_senza_chiave_mistral() -> None:
+    with pytest.raises(RuntimeError, match="CHAT_PROVIDER"):
+        Impostazioni.da_ambiente(COMPLETE | {"CHAT_PROVIDER": "gpt"})
+
+
 def test_con_chiave_mistral_la_chat_usa_mistral_anche_con_testo_anthropic() -> None:
     impostazioni = Impostazioni.da_ambiente(COMPLETE | {"MISTRAL_API_KEY": "chiave-finta"})
 

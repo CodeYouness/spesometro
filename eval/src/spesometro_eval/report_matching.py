@@ -242,17 +242,17 @@ def sezione_nel_tempo(
         p = punti.get(scontrino)
         if p is None:
             return "—"
-        giuste = f", giuste {p.giuste}" if p.senza_modello else ""
-        return f"{p.senza_modello}/{p.righe} ({percentuale(p.quota)}{giuste})"
+        giuste = f", giuste {p.giuste}" if p.auto else ""
+        return f"{p.auto}/{p.righe} ({percentuale(p.quota)}{giuste})"
 
     colonne = [f"`{p.modello}` ({p.versione_prompt})" for p in predizioni]
     return [
         "",
         "## Matching nel tempo",
         "",
-        "Scontrini nell'ordine del rigioco (per data): righe risolte senza modello (regola, "
-        "alias, trigrammi) sulle righe annotate, e quante di quelle sono giuste. Se il matching "
-        "impara, la quota sale scontrino dopo scontrino.",
+        "Scontrini nell'ordine del rigioco (per data): righe auto-accettate (alias, o trigrammi "
+        "sopra la soglia alta) sulle righe annotate, e quante di quelle sono giuste. Se il "
+        "matching impara, la quota sale scontrino dopo scontrino.",
         "",
         *_tabella(
             "Scontrino",

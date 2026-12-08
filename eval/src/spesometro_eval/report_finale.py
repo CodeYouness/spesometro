@@ -27,12 +27,22 @@ from spesometro_eval.modelli import PredizioneMatching
 from spesometro_eval.report import costruisci_report, percentuale
 from spesometro_eval.report_chat import accuratezze, costruisci_report_chat_modelli, media
 from spesometro_eval.report_matching import costruisci_report_matching
-from spesometro_eval.report_simulatore import costruisci_report_simulatore, valuta
+from spesometro_eval.report_simulatore import (
+    LIMITI as LIMITI_SIMULATORE,
+)
+from spesometro_eval.report_simulatore import (
+    sezione_carrello,
+    sezione_magazzino,
+    sezione_verdetto,
+    valuta,
+)
 from spesometro_eval.rigioco_matching import cartelle_con_rigioco, leggi_predizione
 from spesometro_eval.scorer import valuta_scontrini, valuta_volantini
 from spesometro_eval.scorer_matching import valuta_matching
 
 CARTELLA_SIMULATORE = "simulatore"
+
+FORECASTING = ("Forecasting", "non fatto: facoltativo (SPEC §5, ADR 0009)")
 
 PREFISSI_CONFRONTI = ("report-ripetizioni-", "report-matching-", "report-chat-")
 """Report già versionati da citare in coda: confronti tra modelli e giri ripetuti."""
@@ -170,6 +180,7 @@ def _riepilogo(
                 f"gruppi di {corsa.simulatore.famiglie} famiglie simulate",
             )
         )
+        righe.append(FORECASTING)
         righe.append(
             (
                 "Verdetto offerte",
@@ -190,6 +201,7 @@ def _riepilogo(
     else:
         righe += [
             ("Magazzino", "non misurato in questa corsa"),
+            FORECASTING,
             ("Verdetto offerte", "non misurato in questa corsa"),
             ("Carrello", "non misurato in questa corsa"),
         ]
@@ -206,7 +218,6 @@ def _riepilogo(
         )
     else:
         righe.append(("Chat", "non misurata in questa corsa"))
-    righe.append(("Forecasting", "non fatto: facoltativo (SPEC §5, ADR 0009)"))
     return righe
 
 
@@ -254,9 +265,19 @@ def costruisci_report_finale(
     if matching is not None and corsa.rigiochi:
         testo += _abbassa("Matching", costruisci_report_matching(matching, corsa.rigiochi))
     if corsa.simulatore is not None:
-        testo += _abbassa(
-            "Magazzino, verdetto e carrello", costruisci_report_simulatore(corsa.simulatore)
-        )
+        magazzino, verdetto, carrello = valuta(corsa.simulatore)
+        s = corsa.simulatore
+        testo += [
+            "",
+            f"Magazzino, verdetto e carrello: {s.famiglie} famiglie simulate, seme {s.seme}, "
+            f"giorno {s.oggi.isoformat()} (ADR 0033), lette con le funzioni della produzione.",
+        ]
+        testo += _abbassa("Magazzino", "\n".join(sezione_magazzino(magazzino)))
+    testo += ["", "## Forecasting", "", "Non fatto: facoltativo nella SPEC (§5), ADR 0009."]
+    if corsa.simulatore is not None:
+        testo += _abbassa("Verdetto offerte", "\n".join(sezione_verdetto(verdetto)))
+        testo += _abbassa("Carrello", "\n".join(sezione_carrello(carrello)))
+        testo += _abbassa("Limiti del simulatore", "\n".join(LIMITI_SIMULATORE[2:]))
     if golden_chat is not None and corsa.chat:
         testo += _abbassa("Chat", costruisci_report_chat_modelli(golden_chat, corsa.chat))
     testo += ["", "## Limiti", "", *[f"- {limite}" for limite in LIMITI]]

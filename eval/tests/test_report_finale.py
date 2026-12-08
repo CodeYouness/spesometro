@@ -102,16 +102,24 @@ def test_report_finale_riepilogo_di_otto_righe_sezioni_e_costo(tmp_path: Path) -
         "Estrazione volantini",
         "Matching",
         "Magazzino",
+        "Forecasting",
         "Verdetto offerte",
         "Carrello",
         "Chat",
-        "Forecasting",
     ]
     assert "cifre errate 0,0%" in righe[0]
     assert "non misurato in questa corsa" in righe[2]
-    assert "(2 giri)" in righe[6]
-    for sezione in ("## Estrazione: scontrini e volantini", "## Magazzino, verdetto e carrello"):
-        assert sezione in report
+    assert "(2 giri)" in righe[7]
+    sezioni = [r[3:] for r in report.splitlines() if r.startswith("## ")]
+    assert sezioni[:7] == [
+        "Riepilogo",
+        "Estrazione: scontrini e volantini",
+        "Magazzino",
+        "Forecasting",
+        "Verdetto offerte",
+        "Carrello",
+        "Limiti del simulatore",
+    ]
     assert "\n# " not in report.split("\n", 1)[1]  # un solo titolo di primo livello
     assert "Commit `abc1234`" in report
     assert "| **Totale** |" in report
