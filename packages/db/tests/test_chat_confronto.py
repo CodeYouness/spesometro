@@ -6,7 +6,7 @@ from decimal import Decimal as D
 
 from spesometro_core import Catena, CondizioneOfferta, UnitaBase
 from spesometro_core.verdetto import Etichetta, Verdetto
-from spesometro_db.chat import AcquistiDelGruppo, PrezzoPerCatena
+from spesometro_db.chat import PrezzoPerCatena
 from spesometro_db.chat_strumenti import confronto_del_gruppo
 from spesometro_db.verdetti import OffertaConVerdetto
 from spesometro_db.volantini import OffertaLetta
@@ -14,20 +14,8 @@ from spesometro_db.volantini import OffertaLetta
 GRUPPO = uuid.uuid4()
 
 
-def _gruppo(unita: UnitaBase, *pagati: tuple[Catena, str, date]) -> AcquistiDelGruppo:
-    return AcquistiDelGruppo(
-        group_id=GRUPPO,
-        gruppo="caffè",
-        unita_base=unita,
-        spesa_totale=D("10"),
-        quantita_totale=D("1"),
-        prezzo_medio_per_unita=D("10"),
-        prezzi_di_riferimento={},
-        per_catena=tuple(PrezzoPerCatena(c, D(p), 3, u) for c, p, u in pagati),
-        scontrini=3,
-        primo=date(2026, 9, 1),
-        ultimo=date(2026, 12, 1),
-    )
+def _gruppo(unita: UnitaBase, *pagati: tuple[Catena, str, date]) -> tuple:
+    return "caffè", unita, tuple(PrezzoPerCatena(c, D(p), 3, u) for c, p, u in pagati)
 
 
 def _offerta(
@@ -67,7 +55,7 @@ LIDL_PAGATO = (Catena.LIDL, "11.93", date(2026, 11, 28))
 
 def test_il_piu_basso_e_l_offerta_usabile_con_scadenza() -> None:
     r = confronto_del_gruppo(
-        _gruppo(UnitaBase.KG, LIDL_PAGATO),
+        *_gruppo(UnitaBase.KG, LIDL_PAGATO),
         [
             _offerta(Catena.EUROSPIN, unitario="8.96", unita="kg"),
             _offerta(Catena.COOP, unitario="13.96", unita="kg"),
@@ -87,7 +75,7 @@ def test_il_piu_basso_e_l_offerta_usabile_con_scadenza() -> None:
 
 def test_carta_multi_acquisto_e_anomalo_restano_fuori_ma_si_vedono() -> None:
     r = confronto_del_gruppo(
-        _gruppo(UnitaBase.KG, LIDL_PAGATO),
+        *_gruppo(UnitaBase.KG, LIDL_PAGATO),
         [
             _offerta(Catena.LIDL, unitario="0.99", unita="kg", etichetta=Etichetta.ANOMALO),
             _offerta(Catena.COOP, unitario="5", unita="kg", etichetta=Etichetta.SERVE_CARTA),
@@ -110,7 +98,7 @@ def test_carta_multi_acquisto_e_anomalo_restano_fuori_ma_si_vedono() -> None:
 def test_multipack_al_pezzo_non_si_divide_per_i_pezzi() -> None:
     pezzo = (Catena.LIDL, "1.60", date(2026, 11, 28))
     r = confronto_del_gruppo(
-        _gruppo(UnitaBase.PEZZO, pezzo),
+        *_gruppo(UnitaBase.PEZZO, pezzo),
         [
             _offerta(Catena.COOP, confezione="3.00", pezzi="4"),
             _offerta(Catena.EUROSPIN, confezione="1.20"),
@@ -122,6 +110,19 @@ def test_multipack_al_pezzo_non_si_divide_per_i_pezzi() -> None:
 
 
 def test_catene_senza_dati_e_nessun_prezzo() -> None:
-    r = confronto_del_gruppo(_gruppo(UnitaBase.KG), [])
+    r = confronto_del_gruppo(*_gruppo(UnitaBase.KG), [])
     assert r["catene_senza_dati"] == ["lidl", "eurospin", "coop"]
     assert "prezzo_piu_basso_noto" not in r
+
+
+def test_senza_acquisti_e_pari_merito() -> None:
+    r = confronto_del_gruppo(
+        *_gruppo(UnitaBase.KG),
+        [
+            _offerta(Catena.LIDL, unitario="9", unita="kg"),
+            _offerta(Catena.COOP, unitario="9", unita="kg"),
+        ],
+    )
+    assert r["nessun_acquisto_nell_ultimo_anno"] is True
+    assert r["prezzo_piu_basso_noto"]["catena"] == "coop"
+    assert r["prezzo_piu_basso_noto"]["pari_merito_con"] == ["lidl"]

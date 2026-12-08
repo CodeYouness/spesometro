@@ -395,3 +395,24 @@ async def test_confronta_prezzi_senza_acquisti_lo_dice(fabbrica: Fabbrica) -> No
 
     assert dati["gruppi"] == []
     assert "nessun acquisto" in dati["nota"]
+
+
+async def test_confronta_prezzi_mostra_i_gruppi_trovati_senza_acquisti(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    ananas = await gruppo(fabbrica, uid, nome="ananas", unita_base="kg", categoria="frutta")
+    coop = await volantino(fabbrica, uid, catena="coop", da=DA, a=A)
+    await offerta(
+        fabbrica, uid, coop, "Ananas al kg", da=DA, a=A, group_id=ananas,
+        prezzo_unitario=Decimal("1.99"), unita="kg",
+    )  # fmt: skip
+
+    dati = json.loads(
+        (await _strumenti(fabbrica, uid).esegui("confronta_prezzi", '{"testo": "ananas"}')).testo
+    )
+
+    (g,) = dati["gruppi"]
+    assert g["nessun_acquisto_nell_ultimo_anno"] is True
+    assert g["prezzo_piu_basso_noto"] == {
+        "catena": "coop", "prezzo_per_unita": "1.99", "da": "offerta", "valida_al": "2026-12-07",
+    }  # fmt: skip
+    assert "nessun acquisto" in dati["nota"]

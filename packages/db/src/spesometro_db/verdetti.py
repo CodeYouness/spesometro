@@ -56,6 +56,7 @@ class OffertaConVerdetto:
 
 
 def da_giudicare(offerta: OffertaLetta) -> OffertaDaGiudicare:
+    """I campi dell'offerta letta che servono alle regole pure del verdetto."""
     return OffertaDaGiudicare(
         catena=Catena(offerta.catena),
         prezzo_unitario=offerta.prezzo_unitario,

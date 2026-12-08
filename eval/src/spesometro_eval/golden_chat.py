@@ -485,6 +485,9 @@ class _Calcolatore:
         return prezzi[0][1]
 
     def _dove_costa_meno(self, gruppo: str) -> Catena:
+        """Oracolo indipendente dal tool (non chiama `confronta_prezzi`): l'anomalo è −80% sul
+        pagato più basso, non sul prezzo di riferimento del verdetto. Sulla demo dà le stesse
+        catene del tool: lo controlla `test_confronta_prezzi_sulla_demo`."""
         g = self._gruppo(gruppo)
         dimensioni = {p.id: p.dimensione_base for p in self._s.prodotti}
         pagati: dict[Catena, tuple[Decimal, Decimal]] = {}

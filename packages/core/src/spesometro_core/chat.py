@@ -181,7 +181,8 @@ TOOL_CHAT: tuple[Tool, ...] = (
         "confronta_prezzi",
         "Dove costa meno un prodotto: per ogni catena il prezzo medio pagato dall'utente negli "
         "scontrini dell'ultimo anno, l'offerta valida più bassa con verdetto, le catene senza "
-        "dati e la catena più conveniente oggi, tutto nella stessa unità.",
+        "dati e il prezzo più basso noto con la catena e da dove viene (offerta o pagato in "
+        "media), tutto nella stessa unità; le offerte fuori dal confronto hanno il motivo.",
         ArgomentiConfrontaPrezzi,
     ),
 )
@@ -457,7 +458,8 @@ def prompt_di_sistema(oggi: date) -> str:
         "- Non puoi modificare lista, magazzino o preferenze: per quello l'utente usa le pagine "
         "dell'app.\n"
         "- Per «dove costa meno» o «dove conviene comprare» un prodotto usa confronta_prezzi: "
-        "di' la catena del prezzo più basso noto e se viene da un'offerta (fino a quando vale) "
+        "comincia la risposta nominando la catena del prezzo più basso noto, prima di ogni "
+        "altra catena; di' quel prezzo e se viene da un'offerta (fino a quando vale) "
         "o da quanto l'utente ha pagato in media (con la data dell'ultimo acquisto); cita le "
         "offerte escluse col loro motivo e le catene di cui non si sa niente.\n"
         "- Per le offerte di una categoria (frutta, verdura, ...) usa offerte_valide con "

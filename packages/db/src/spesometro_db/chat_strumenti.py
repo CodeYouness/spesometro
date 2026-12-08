@@ -37,14 +37,16 @@ from spesometro_core.chat import (
     valida_argomenti,
 )
 from spesometro_core.enumerazioni import Catena, CondizioneOfferta, UnitaBase
+from spesometro_core.lista import ORDINE_CATENE
 from spesometro_core.provider.chat import DefinizioneTool, Incorporatore
 from spesometro_core.provider.listino import costo_usd
 from spesometro_core.verdetto import Etichetta, Misura, prezzi_da_confrontare
 from sqlalchemy.exc import SQLAlchemyError
 
 from spesometro_db.chat import (
-    AcquistiDelGruppo,
+    PrezzoPerCatena,
     acquisti,
+    gruppi_cercati,
     magazzino_per_chat,
     offerte_simili,
     offerte_vicine,
@@ -90,7 +92,7 @@ def _offerta_in_json(o: OffertaLetta, verdetto: OffertaConVerdetto | None) -> di
     return {k: v for k, v in riga.items() if v is not None}
 
 
-CATENE_DEL_CONFRONTO = (Catena.LIDL, Catena.EUROSPIN, Catena.COOP)
+CATENE_DEL_CONFRONTO = tuple(c for c in ORDINE_CATENE if c is not Catena.ALTRA)
 
 
 def prezzo_nella_misura_del_pagato(o: OffertaLetta, unita_base: UnitaBase) -> Decimal | None:
@@ -119,15 +121,18 @@ def motivo_fuori_dal_confronto(o: OffertaConVerdetto) -> str | None:
 
 
 def confronto_del_gruppo(
-    g: AcquistiDelGruppo, offerte: Sequence[OffertaConVerdetto]
+    gruppo: str,
+    unita_base: UnitaBase,
+    pagati_per_catena: Sequence[PrezzoPerCatena],
+    offerte: Sequence[OffertaConVerdetto],
 ) -> dict[str, Any]:
     """Un gruppo tra le catene: pagato medio dagli scontrini con l'ultimo acquisto, l'offerta
     più bassa usabile (o, se nessuna lo è, la prima col motivo), catene senza dati e il prezzo
     più basso noto con da dove viene."""
-    pagati = {p.catena: p for p in g.per_catena}
+    pagati = {p.catena: p for p in pagati_per_catena}
     catene: list[dict[str, Any]] = []
     candidati: list[tuple[Decimal, str, dict[str, Any]]] = []
-    for catena in [*CATENE_DEL_CONFRONTO, Catena.ALTRA]:
+    for catena in ORDINE_CATENE:
         sue = [o for o in offerte if o.offerta.catena == catena.value]
         pagato = pagati.get(catena)
         if pagato is None and not sue:
@@ -143,7 +148,7 @@ def confronto_del_gruppo(
             (prezzo, o)
             for o in sue
             if motivo_fuori_dal_confronto(o) is None
-            and (prezzo := prezzo_nella_misura_del_pagato(o.offerta, g.unita_base)) is not None
+            and (prezzo := prezzo_nella_misura_del_pagato(o.offerta, unita_base)) is not None
         ]
         if usabili:
             prezzo, migliore = min(usabili, key=lambda x: (x[0], str(x[1].offerta.id)))
@@ -161,21 +166,26 @@ def confronto_del_gruppo(
             offerta = _offerta_in_json(primo.offerta, primo)
             offerta["fuori_dal_prezzo_piu_basso"] = (
                 motivo_fuori_dal_confronto(primo)
-                or f"prezzo non confrontabile in {g.unita_base.value} (es. multipack)"
+                or f"prezzo non confrontabile in {unita_base.value} (es. multipack)"
             )
             voce["offerta"] = offerta
         catene.append(voce)
     risultato: dict[str, Any] = {
-        "gruppo": g.gruppo,
-        "unita_base": g.unita_base.value,
+        "gruppo": gruppo,
+        "unita_base": unita_base.value,
         "per_catena": catene,
         "catene_senza_dati": [
             c.value for c in CATENE_DEL_CONFRONTO if c.value not in {v["catena"] for v in catene}
         ],
     }
+    if not pagati_per_catena:
+        risultato["nessun_acquisto_nell_ultimo_anno"] = True
     if candidati:
         prezzo, catena, da = min(candidati, key=lambda x: (x[0], x[1]))
         risultato["prezzo_piu_basso_noto"] = {"catena": catena, "prezzo_per_unita": prezzo, **da}
+        pari = sorted({c for p, c, _ in candidati if p == prezzo} - {catena})
+        if pari:
+            risultato["prezzo_piu_basso_noto"]["pari_merito_con"] = pari
     return risultato
 
 
@@ -338,7 +348,19 @@ class StrumentiChat:
             self._session_factory, user_id=self._user_id, oggi=self._oggi
         )
         gruppi = esito.gruppi[:GRUPPI_DEL_CONFRONTO]
-        ids = {g.group_id for g in gruppi}
+        # Gruppi trovati ma non comprati nell'ultimo anno: si mostrano lo stesso se hanno
+        # offerte abbinate, senza pagato, nei posti rimasti.
+        async with self._session_factory() as session:
+            trovati = await gruppi_cercati(session, user_id=self._user_id, testo=arg.testo)
+        comprati = {g.group_id for g in esito.gruppi}
+        senza_acquisti: dict[uuid.UUID, list[OffertaConVerdetto]] = {}
+        for o in offerte:
+            gid = o.offerta.group_id
+            if gid is not None and gid in trovati and gid not in comprati:
+                senza_acquisti.setdefault(gid, []).append(o)
+        da_mostrare = sorted(senza_acquisti, key=lambda gid: (trovati[gid], str(gid)))
+        da_mostrare = da_mostrare[: GRUPPI_DEL_CONFRONTO - len(gruppi)]
+        ids = {g.group_id for g in gruppi} | set(da_mostrare)
         abbinate = [o for o in offerte if o.offerta.group_id in ids]
         non_abbinate = [o.offerta for o in offerte if o.offerta.group_id is None]
         async with self._session_factory() as session:
@@ -353,8 +375,22 @@ class StrumentiChat:
             "oggi": self._oggi,
             "periodo_scontrini": {"da": self._oggi - timedelta(days=GIORNI_DEL_CONFRONTO)},
             "gruppi": [
-                confronto_del_gruppo(g, [o for o in abbinate if o.offerta.group_id == g.group_id])
+                confronto_del_gruppo(
+                    g.gruppo,
+                    g.unita_base,
+                    g.per_catena,
+                    [o for o in abbinate if o.offerta.group_id == g.group_id],
+                )
                 for g in gruppi
+            ]
+            + [
+                confronto_del_gruppo(
+                    trovati[gid],
+                    UnitaBase(senza_acquisti[gid][0].offerta.unita_base_gruppo),
+                    (),
+                    senza_acquisti[gid],
+                )
+                for gid in da_mostrare
             ],
         }
         if altre:
