@@ -1,4 +1,4 @@
-"""I quattro tool della chat su Postgres (ticket 04): isolamento per utente, bordo della
+"""I cinque tool della chat su Postgres (ticket 04): isolamento per utente, bordo della
 mezzanotte italiana, ricerca vettoriale con vettori finti deterministici, fonti."""
 
 import json
@@ -251,7 +251,7 @@ async def test_senza_incorporatore_la_ricerca_non_e_offerta(fabbrica: Fabbrica) 
     nomi = [d.nome for d in strumenti.definizioni()]
     esito = await strumenti.esegui("cerca_nei_volantini", '{"domanda": "tonno"}')
 
-    assert nomi == ["acquisti", "offerte_valide", "magazzino"]
+    assert nomi == ["acquisti", "offerte_valide", "magazzino", "confronta_prezzi"]
     assert "tool sconosciuto" in json.loads(esito.testo)["errore"]
 
 
@@ -309,3 +309,78 @@ async def test_offerte_valide_per_categoria_del_gruppo(fabbrica: Fabbrica) -> No
     assert "cerca_nei_volantini" in dati["nota"]
     sbagliata = await _strumenti(fabbrica, uid).esegui("offerte_valide", '{"categoria": "frutti"}')
     assert json.loads(sbagliata.testo) == {"errore": "argomento non valido: categoria"}
+
+
+async def test_categoria_e_testo_insieme_non_svuotano_l_elenco(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    arance = await gruppo(fabbrica, uid, nome="arance", unita_base="kg", categoria="frutta")
+    coop = await volantino(fabbrica, uid, catena="coop", da=DA, a=A)
+    await offerta(fabbrica, uid, coop, "Arance da tavola al kg", da=DA, a=A, group_id=arance)
+    strumenti = _strumenti(fabbrica, uid)
+
+    stesso = json.loads(
+        (
+            await strumenti.esegui("offerte_valide", '{"categoria": "frutta", "testo": "frutta"}')
+        ).testo
+    )
+    preciso = json.loads(
+        (
+            await strumenti.esegui("offerte_valide", '{"categoria": "frutta", "testo": "arance"}')
+        ).testo
+    )
+
+    assert [o["testo"] for o in stesso["offerte"]] == ["Arance da tavola al kg"]
+    assert "frutta" in stesso["testo_ignorato"]
+    assert "testo_ignorato" not in preciso
+
+
+async def test_cerca_nei_volantini_di_una_catena(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    await _offerte_di_prova(fabbrica, uid)
+    incorporatore = IncorporatoreFinto()
+    await incorpora_offerte(fabbrica, incorporatore, user_id=uid, valide_il=OGGI)
+    strumenti = _strumenti(fabbrica, uid, incorporatore=incorporatore)
+
+    esito = await strumenti.esegui(
+        "cerca_nei_volantini", '{"domanda": "biscotti frollini", "catena": "coop"}'
+    )
+
+    offerte = json.loads(esito.testo)["offerte"]
+    assert offerte and {o["catena"] for o in offerte} == {"coop"}
+
+
+DEMO = uuid.UUID("0de70de7-0000-4000-8000-000000000002")
+
+
+async def test_confronta_prezzi_sulla_demo(fabbrica: Fabbrica) -> None:
+    from spesometro_db.demo.seed import ripristina_demo
+
+    oggi = date(2026, 12, 16)
+    await ripristina_demo(fabbrica, user_id=DEMO, oggi=oggi)
+    strumenti = _strumenti(fabbrica, DEMO, oggi=oggi)
+
+    caffe = await strumenti.esegui("confronta_prezzi", '{"testo": "caffè"}')
+    mozzarella = await strumenti.esegui("confronta_prezzi", '{"testo": "mozzarella"}')
+
+    (g,) = json.loads(caffe.testo)["gruppi"]
+    assert g["prezzo_piu_basso_noto"]["catena"] == "eurospin"
+    assert g["prezzo_piu_basso_noto"]["da"] == "offerta"
+    assert Decimal(g["prezzo_piu_basso_noto"]["prezzo_per_unita"]) == Decimal("8.96")
+    lidl = next(c for c in g["per_catena"] if c["catena"] == "lidl")
+    assert "ultimo_acquisto" in lidl and "pagato_in_media_per_unita" in lidl
+    assert isinstance(caffe.fonti[0], FonteScontrini)
+    (m,) = json.loads(mozzarella.testo)["gruppi"]
+    assert m["prezzo_piu_basso_noto"]["da"] == "pagato_in_media"
+    lidl = next(c for c in m["per_catena"] if c["catena"] == "lidl")
+    assert "anomalo" in lidl["offerta"]["fuori_dal_prezzo_piu_basso"]
+
+
+async def test_confronta_prezzi_senza_acquisti_lo_dice(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+
+    dati = json.loads((await _strumenti(fabbrica, uid).esegui(
+        "confronta_prezzi", '{"testo": "ananas"}'
+    )).testo)  # fmt: skip
+
+    assert dati["gruppi"] == []
+    assert "nessun acquisto" in dati["nota"]

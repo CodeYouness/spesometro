@@ -25,12 +25,13 @@ from spesometro_core.chat import (
 )
 
 
-def test_quattro_tool_con_schema_senza_titoli_e_senza_campi_in_piu() -> None:
-    assert [t.nome for t in TOOL_CHAT] == [
+def test_cinque_tool_con_schema_senza_titoli_e_senza_campi_in_piu() -> None:
+    assert sorted(t.nome for t in TOOL_CHAT) == [
         "acquisti",
-        "offerte_valide",
-        "magazzino",
         "cerca_nei_volantini",
+        "confronta_prezzi",
+        "magazzino",
+        "offerte_valide",
     ]
     for tool in TOOL_CHAT:
         schema = tool.schema()

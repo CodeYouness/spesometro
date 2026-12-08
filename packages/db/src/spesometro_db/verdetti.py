@@ -55,7 +55,7 @@ class OffertaConVerdetto:
     piu_bassa_tra_le_catene: bool
 
 
-def _da_giudicare(offerta: OffertaLetta) -> OffertaDaGiudicare:
+def da_giudicare(offerta: OffertaLetta) -> OffertaDaGiudicare:
     return OffertaDaGiudicare(
         catena=Catena(offerta.catena),
         prezzo_unitario=offerta.prezzo_unitario,
@@ -89,7 +89,7 @@ def assegna_verdetti(
             catena=Catena(o.catena),
             prezzo_unitario=o.prezzo_unitario,
             unita=None if o.unita is None else UnitaBase(o.unita),
-            escluso=escluso_dal_confronto(_da_giudicare(o), carte),
+            escluso=escluso_dal_confronto(da_giudicare(o), carte),
         )
         for o in offerte
         if o.group_id is not None
@@ -101,7 +101,7 @@ def assegna_verdetti(
             risultato.append(OffertaConVerdetto(o, None, False))
             continue
         v = verdetto(
-            _da_giudicare(o),
+            da_giudicare(o),
             unita_base_gruppo=UnitaBase(o.unita_base_gruppo),
             riferimenti=riferimenti.get(o.group_id, {}),
             carte_fedelta=carte,
