@@ -39,7 +39,8 @@ def test_il_worker_parte_con_l_app_e_si_ferma_prima_della_chiusura_dell_engine(
     monkeypatch.setattr(AsyncEngine, "dispose", spia)
 
     with TestClient(app) as client:
-        assert client.get("/health").status_code == 200
+        # L'app risponde; il database no (503, guardrail S4).
+        assert client.get("/health").json() == {"status": "db"}
         worker = app.state.worker
         # Con il database irraggiungibile il ciclo continua: nessun giro lo ha fermato.
         assert not worker.done()

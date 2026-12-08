@@ -64,7 +64,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.badge import badge_non_rivisto
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.revisione.dialoghi import (
     ContestoRevisione,
@@ -281,7 +281,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         @ui.refreshable
         async def elenco() -> None:

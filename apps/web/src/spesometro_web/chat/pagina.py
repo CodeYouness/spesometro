@@ -41,7 +41,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.chat import testi
-from spesometro_web.demo import fascia_demo
+from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
 
@@ -91,7 +91,7 @@ def registra(
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
-        fascia_demo(user_id)
+        cornice(user_id)
 
         # Le notifiche partono da qui: i bottoni possono sparire col ridisegno.
         avvisi = ui.label(testi.TITOLO).classes("text-2xl")

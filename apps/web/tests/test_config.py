@@ -151,3 +151,18 @@ def test_con_chiave_mistral_la_chat_usa_mistral_anche_con_testo_anthropic() -> N
 
     assert isinstance(impostazioni.provider_chat, ProviderMistral)
     assert "chiave-finta" not in repr(impostazioni)
+
+
+def test_le_variabili_della_privacy_sono_facoltative() -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "PRIVACY_CONTATTO": "  "})
+
+    assert (impostazioni.privacy_titolare, impostazioni.privacy_contatto) == (None, None)
+
+
+def test_le_variabili_della_privacy_sono_lette() -> None:
+    impostazioni = Impostazioni.da_ambiente(
+        {**COMPLETE, "PRIVACY_TITOLARE": "Titolare Finto", "PRIVACY_CONTATTO": "finto@example.org"}
+    )
+
+    assert impostazioni.privacy_titolare == "Titolare Finto"
+    assert impostazioni.privacy_contatto == "finto@example.org"

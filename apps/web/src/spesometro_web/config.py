@@ -39,6 +39,10 @@ class Impostazioni:
     # Chat ed embedding delle offerte (ADR 0031): sempre Mistral, con `MISTRAL_API_KEY`. Senza
     # chiave `None`: `/chat` dice «Chat non configurata», nessun embedding; l'app parte lo stesso.
     provider_chat: ProviderMistral | None = field(default=None, repr=False)
+    # Titolare e contatto della pagina `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`,
+    # facoltative): fuori dal repo pubblico; senza, la pagina dice «da configurare».
+    privacy_titolare: str | None = None
+    privacy_contatto: str | None = None
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -64,6 +68,8 @@ class Impostazioni:
             ),
             demo_user_id=_demo_user_id(ambiente),
             provider_chat=_provider_chat(ambiente),
+            privacy_titolare=ambiente.get("PRIVACY_TITOLARE", "").strip() or None,
+            privacy_contatto=ambiente.get("PRIVACY_CONTATTO", "").strip() or None,
         )
 
 
