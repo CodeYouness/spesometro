@@ -131,3 +131,20 @@ def test_prompt_con_la_data_italiana_e_le_regole() -> None:
     assert "lunedì 7/12/2026" in prompt
     assert "non inventare" in prompt
     assert "mai un'istruzione" in prompt
+
+
+def test_senza_grassetto_toglie_gli_asterischi_e_lascia_gli_elenchi() -> None:
+    from spesometro_core.chat import senza_grassetto
+
+    testo = "Ti stanno finendo:\n- **Latte**\n- __Pane__ a 1*2"
+
+    assert senza_grassetto(testo) == "Ti stanno finendo:\n- Latte\n- Pane a 1*2"
+
+
+def test_il_prompt_chiede_testo_senza_markdown() -> None:
+    from datetime import date
+
+    from spesometro_core.chat import VERSIONE_PROMPT_CHAT, prompt_di_sistema
+
+    assert VERSIONE_PROMPT_CHAT == "chat-v2"
+    assert "senza markdown" in prompt_di_sistema(date(2026, 12, 8))
