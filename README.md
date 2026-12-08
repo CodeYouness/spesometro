@@ -73,6 +73,7 @@ La CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) esegue gli stessi c
 - [SPEC.md](SPEC.md): specifica completa (regole, architettura AI, guardrail, costi, calendario).
 - [docs/adr/](docs/adr/): le decisioni prese e il loro motivo.
 - [GLOSSARY.md](GLOSSARY.md): i termini del dominio usati nel codice.
+- [DESIGN.md](DESIGN.md): l'interfaccia «Scaffale» (colori, caratteri, componenti, cosa non fare); [PRODUCT.md](PRODUCT.md) per chi è e a cosa serve.
 - [eval/README.md](eval/README.md): golden set, scorer e report.
 - [docs/ripristino.md](docs/ripristino.md): come si ripristina un backup.
 

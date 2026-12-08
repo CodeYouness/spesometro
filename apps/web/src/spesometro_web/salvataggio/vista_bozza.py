@@ -42,6 +42,7 @@ from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.conferma import Bloccata, conferma_bozza, scarta_bozza
+from spesometro_web.stile.componenti import titolo_sezione
 from spesometro_web.storage import Storage
 
 MANCANTE = "mancante"
@@ -492,7 +493,7 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
             )
 
     with ui.column().mark("bozza"):
-        ui.label("Bozza da confermare").classes("text-xl")
+        titolo_sezione("Bozza da confermare")
         with ui.row():
             collega(
                 ui.select(

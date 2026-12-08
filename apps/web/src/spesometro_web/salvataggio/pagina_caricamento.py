@@ -34,6 +34,7 @@ from spesometro_web.salvataggio.letture import ScontrinoSalvato
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import euro
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ def registra(
             if nuovo is not None:
                 ui.navigate.to(percorso_job(nuovo))
 
-        ui.label("Carica uno scontrino").classes("text-2xl")
+        titolo_pagina("Carica uno scontrino")
         if not caricamento_acceso:
             ui.label(MESSAGGIO_SPENTO).mark("caricamento-spento")
         uploader = ui.upload(

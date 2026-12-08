@@ -21,6 +21,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import (
     PDF_MASSIMO_BYTE,
@@ -116,7 +117,7 @@ def registra(
             if nuovo is not None:
                 ui.navigate.to(percorso_preparazione(nuovo))
 
-        ui.label("Carica un volantino").classes("text-2xl")
+        titolo_pagina("Carica un volantino")
         if not caricamento_acceso:
             ui.label(MESSAGGIO_SPENTO).mark("caricamento-spento")
         uploader = (

@@ -8,7 +8,7 @@ arrotondamenti); qui solo come si mostrano. I numeri sono all'italiana, con la v
 import re
 import uuid
 from collections.abc import Iterable
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 from spesometro_core import LivelloConfidenza, UnitaBase, UnitaDiVendita
@@ -39,6 +39,11 @@ TESTO_RICALCOLO_LENTO = "Il ricalcolo sta impiegando più del solito: ricarica t
 TESTO_RICALCOLO_NON_ACCODATO = "Non sono riuscito a far partire il ricalcolo: riprova tra poco."
 TESTO_RICALCOLO_FATTO = "Magazzino ricalcolato."
 TESTO_RICALCOLO_FALLITO = "Il ricalcolo non è riuscito: riprova tra poco."
+TESTO_FINITO = "Probabilmente finito"
+TESTO_IN_ESAURIMENTO = "Finisce entro 7 giorni"
+TESTO_IN_CASA = "In casa"
+RIGHE_VISIBILI_IN_CASA = 10
+GIORNI_IN_ESAURIMENTO = 7
 TESTO_RICALCOLO_SPARITO = "Non trovo più il ricalcolo: ricarica la pagina e riprova."
 
 
@@ -180,3 +185,55 @@ def _unita_del_formato(quantita: Decimal, unita: str) -> str:
     if chiave in _UNITA_A_PEZZI:
         return _unita(quantita, UnitaBase.PEZZO)
     return _UNITA_LEGGIBILI.get(chiave, unita)
+
+
+type Riga = tuple[VoceMagazzino, Scorta]
+
+
+def in_esaurimento(adesso: Scorta, *, oggi: date) -> bool:
+    """«In casa» ma con la fine stimata entro `GIORNI_IN_ESAURIMENTO` giorni da oggi."""
+    return (
+        adesso.stato is StatoScorta.IN_CASA
+        and adesso.fine_stimata is not None
+        and adesso.fine_stimata <= oggi + timedelta(days=GIORNI_IN_ESAURIMENTO)
+    )
+
+
+def sezioni(righe: Iterable[Riga], *, oggi: date) -> list[tuple[str, list[Riga]]]:
+    """Le righe (già in ordine, `voci_in_ordine`) nelle tre sezioni della pagina, ordine interno
+    invariato: «Probabilmente finito», «Finisce entro 7 giorni», «In casa» (anche «consumo non
+    ancora stimabile»). Solo le sezioni con righe."""
+    finite: list[Riga] = []
+    in_esaurimento_: list[Riga] = []
+    in_casa: list[Riga] = []
+    for voce, adesso in righe:
+        if adesso.stato is StatoScorta.PROBABILMENTE_FINITO:
+            finite.append((voce, adesso))
+        elif in_esaurimento(adesso, oggi=oggi):
+            in_esaurimento_.append((voce, adesso))
+        else:
+            in_casa.append((voce, adesso))
+    tutte = [
+        (TESTO_FINITO, finite),
+        (TESTO_IN_ESAURIMENTO, in_esaurimento_),
+        (TESTO_IN_CASA, in_casa),
+    ]
+    return [(titolo, righe) for titolo, righe in tutte if righe]
+
+
+def titolo_magazzino(righe: Iterable[Riga], *, oggi: date) -> str:
+    """Il titolo della pagina dai dati: «3 probabilmente finiti, 2 in esaurimento»."""
+    finite = in_esaurimento_ = 0
+    for _, adesso in righe:
+        if adesso.stato is StatoScorta.PROBABILMENTE_FINITO:
+            finite += 1
+        elif in_esaurimento(adesso, oggi=oggi):
+            in_esaurimento_ += 1
+    if not finite and not in_esaurimento_:
+        return "Niente sta finendo"
+    parti = []
+    if finite:
+        parti.append(f"{finite} probabilmente {'finito' if finite == 1 else 'finiti'}")
+    if in_esaurimento_:
+        parti.append(f"{in_esaurimento_} in esaurimento")
+    return ", ".join(parti)

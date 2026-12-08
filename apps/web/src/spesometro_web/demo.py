@@ -9,7 +9,7 @@ import uuid
 
 from nicegui import ui
 
-TESTO_FASCIA = "Account demo: storico sintetico generato da script"
+TESTO_FASCIA = "Storico sintetico · account demo generato da script"
 
 _demo_user_id: uuid.UUID | None = None
 
@@ -27,6 +27,5 @@ def e_account_demo(user_id: uuid.UUID | None) -> bool:
 def fascia_demo(user_id: uuid.UUID) -> None:
     """La fascia in cima alla pagina, solo per l'account demo (`user_id` dalla sessione)."""
     if e_account_demo(user_id):
-        ui.label(TESTO_FASCIA).classes("w-full bg-amber-100 text-amber-900 px-3 py-1 rounded").mark(
-            "fascia-demo"
-        )
+        # La striscia «copia non fiscale» dello scontrino (DESIGN.md, «Fascia demo»).
+        ui.label(TESTO_FASCIA).classes("sc-fascia-demo sc-etichetta").mark("fascia-demo")

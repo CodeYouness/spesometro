@@ -9,9 +9,9 @@ from urllib.parse import urlsplit
 
 from nicegui import app, ui
 from spesometro_core import StatoJob
+from spesometro_core.scontrino import oggi_in_italia
 from starlette.responses import RedirectResponse
 
-from spesometro_web.chat import PERCORSO_CHAT
 from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
@@ -20,8 +20,6 @@ from spesometro_web.esiti import (
     ServizioNonDisponibile,
     TroppiTentativi,
 )
-from spesometro_web.lista.pagina import PERCORSO_LISTA
-from spesometro_web.magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
     LetturaMatchingHome,
@@ -34,26 +32,34 @@ from spesometro_web.matching.riprova import (
     testo_scontrino,
 )
 from spesometro_web.orologio import Orologio
-from spesometro_web.preferenze import PERCORSO_PREFERENZE
 from spesometro_web.privacy import PERCORSO_PRIVACY
 from spesometro_web.revisione import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
-from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA, euro, scontrino_della_bozza
 from spesometro_web.sessione import (
-    CHIAVE_EMAIL,
     apri_sessione,
     sessione_presente,
     utente_corrente_id,
 )
-from spesometro_web.volantini.home import LetturaVolantiniHome, mostra_volantini_home
+from spesometro_web.stile.componenti import etichetta, legenda, titolo
+from spesometro_web.volantini.home import (
+    LetturaVolantiniHome,
+    mostra_offerte_home,
+    mostra_volantini_aperti,
+)
+from spesometro_web.volantini.home_testi import (
+    TESTO_NESSUNA_OFFERTA,
+    frase_apertura,
+    riga_del_giorno,
+)
 
 log = logging.getLogger(__name__)
 
 type FunzioneAccesso = Callable[[str, str, str], Awaitable[Esito]]
 
 HOME = "/"
+TESTO_OFFERTE_NON_LETTE = "Le offerte non si possono leggere ora: riprova tra poco."
 
 MESSAGGIO_CREDENZIALI_ERRATE = "Email o password non corrette."
 MESSAGGIO_SERVIZIO_NON_DISPONIBILE = "Servizio di accesso non disponibile. Riprova tra poco."
@@ -110,7 +116,7 @@ def _mostra_scontrino(scontrino: ScontrinoConRigheDaAbbinare, riprova: Clic) -> 
 
 def _mostra_matching(stato: StatoMatchingHome, riprova: Callable[[uuid.UUID], Clic]) -> None:
     """I due contatori (anche a zero), il link alla coda e gli scontrini con righe da abbinare."""
-    with ui.column().mark("matching-home"):
+    with ui.column().classes("w-full gap-2").mark("matching-home"):
         ui.label(testo_righe_da_abbinare(stato.righe_da_abbinare)).mark("righe-da-abbinare")
         ui.link(testo_elementi_in_revisione(stato.elementi_in_revisione), PERCORSO_REVISIONE).mark(
             "elementi-in-revisione"
@@ -167,22 +173,19 @@ def registra_pagine(
         if user_id is None:
             return RedirectResponse("/login")
         cornice(user_id)
+        oggi = oggi_in_italia(orologio())
+        riga = etichetta(riga_del_giorno(oggi))
+        frase = titolo(TESTO_NESSUNA_OFFERTA).mark("frase-apertura")
+        with ui.element("div").classes("sc-home"):
+            principale = ui.column().classes("sc-home-principale")
+            with ui.column().classes("sc-home-laterale"):
+                with ui.column().classes("sc-carta w-full gap-3 q-pa-md").mark("da-fare"):
+                    etichetta("Da fare")
+                    ui.link("Prepara la lista", "/lista").classes("sc-voce-da-fare")
+                    ui.link("Controlla cosa sta finendo", "/magazzino").classes("sc-voce-da-fare")
+                    laterale = ui.column().classes("w-full gap-3")
+                legenda()
 
-        def esci() -> None:
-            app.storage.user.clear()
-            ui.navigate.to("/login")
-
-        ui.label("Spesometro").classes("text-2xl")
-        ui.label(app.storage.user[CHIAVE_EMAIL]).mark("email-utente")
-        ui.link("Carica uno scontrino", PERCORSO_CARICAMENTO).mark("link-caricamento")
-        # Fuori da ciò che legge il database: visibili anche col database giù.
-        ui.link("Magazzino", PERCORSO_MAGAZZINO).mark("link-magazzino")
-        ui.link("Lista", PERCORSO_LISTA).mark("link-lista")
-        ui.link("Preferenze", PERCORSO_PREFERENZE).mark("link-preferenze")
-        ui.link("Volantini", "/volantini").mark("link-volantini")
-        ui.link("Offerte", "/offerte").mark("link-offerte")
-        ui.link("Chat", PERCORSO_CHAT).mark("link-chat")
-        ui.button("Esci", on_click=esci).mark("esci")
         try:
             bozze = await bozze_aperte(user_id)
         except asyncio.CancelledError:
@@ -192,17 +195,27 @@ def registra_pagine(
             log.warning("Bozze aperte non lette: %s", type(errore).__name__)
             bozze = []
         if bozze:
-            with ui.column().mark("bozze-aperte"):
-                ui.label("Bozze aperte").classes("text-lg")
+            with laterale, ui.column().classes("w-full gap-1").mark("bozze-aperte"):
+                etichetta("Scontrini da confermare")
                 for bozza in bozze:
                     ui.link(testo_bozza(bozza), percorso_job(bozza.id)).mark("bozza-aperta")
         try:
-            mostra_volantini_home(await volantini_home(user_id))
+            stato_volantini = await volantini_home(user_id)
         except asyncio.CancelledError:
             raise
         except Exception as errore:
             # Database giù: la home resta usabile, senza volantini. Solo il tipo nel log.
             log.warning("Volantini aperti non letti: %s", type(errore).__name__)
+            frase.set_text(TESTO_OFFERTE_NON_LETTE)
+        else:
+            frase.set_text(frase_apertura(stato_volantini.offerte))
+            riga.set_text(
+                riga_del_giorno(oggi, (o.offerta.catena for o in stato_volantini.offerte))
+            )
+            with principale:
+                mostra_offerte_home(stato_volantini.offerte)
+            with laterale:
+                mostra_volantini_aperti(stato_volantini)
 
         @ui.refreshable
         async def matching() -> None:
@@ -224,5 +237,6 @@ def registra_pagine(
 
             return clic
 
-        await matching()
+        with laterale:
+            await matching()
         return None

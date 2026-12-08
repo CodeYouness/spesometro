@@ -41,6 +41,7 @@ from spesometro_web.guardrail import verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo_sezione
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import elimina_file
 from spesometro_web.volantini.pagina_caricamento import PREFISSO_PREPARAZIONE
@@ -175,7 +176,7 @@ def registra(
             risultato = preparazione.risultato or {}
             modulo = ModuloTestata.dalla_proposta(risultato.get("testata"))
             pagine = int(risultato.get("numero_pagine") or 0)
-            ui.label("Conferma la testata del volantino").classes("text-xl")
+            titolo_sezione("Conferma la testata del volantino")
             if risultato.get("testata") is None:
                 ui.label("Testata non proposta: compila i campi.").mark("testata-vuota")
             ui.label(f"Pagine: {pagine}").mark("numero-pagine")

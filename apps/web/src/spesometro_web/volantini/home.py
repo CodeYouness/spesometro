@@ -28,6 +28,9 @@ from spesometro_db.volantini import (
 )
 
 from spesometro_web.orologio import Orologio, orologio_utc
+from spesometro_web.stile.componenti import etichetta, macchina, titolo_sezione
+from spesometro_web.stile.componenti import verdetto as componente_verdetto
+from spesometro_web.volantini.home_testi import conviene
 from spesometro_web.volantini.pagina_caricamento import PREFISSO_PREPARAZIONE
 from spesometro_web.volantini.pagina_preparazione import percorso_volantino
 from spesometro_web.volantini.pagina_volantino import stato_di
@@ -38,6 +41,8 @@ from spesometro_web.volantini.testi import (
     testo_avanzamento,
     testo_con_marca,
     testo_confezione,
+    testo_prezzo_unitario,
+    testo_riferimento,
     testo_validita,
     testo_verdetto,
 )
@@ -117,30 +122,95 @@ def testo_offerta_home(con_verdetto: OffertaConVerdetto) -> str:
     return testo
 
 
+def _cartellino(con_verdetto: OffertaConVerdetto) -> None:
+    """Il cartellino da scaffale di un'offerta «conviene» (DESIGN.md, «Cartellino»). La frase
+    completa (`testo_offerta_home`) è per i lettori di schermo e porta il selettore."""
+    offerta, verdetto = con_verdetto.offerta, con_verdetto.verdetto
+    giallo = conviene(con_verdetto)
+    with ui.element("article").classes(
+        "sc-cartellino" + (" sc-cartellino-conviene" if giallo else "")
+    ):
+        ui.label(testo_offerta_home(con_verdetto)).classes("sr-only").mark(
+            f"offerta-home-{offerta.id}"
+        )
+        with ui.element("div").classes("contents").props('aria-hidden="true"'):
+            with ui.row().classes("w-full justify-between no-wrap"):
+                etichetta(nome_catena(offerta.catena))
+                if offerta.validita_a is not None:
+                    etichetta(f"fino al {offerta.validita_a.strftime('%d/%m')}")
+            ui.label(testo_con_marca(offerta.testo_grezzo, offerta.marca)).classes(
+                "text-base font-semibold leading-tight"
+            )
+            with ui.row().classes("w-full justify-between items-end no-wrap"):
+                if offerta.prezzo_confezione is not None:
+                    ui.label(euro(offerta.prezzo_confezione)).classes("sc-prezzo")
+                with ui.column().classes("gap-0 items-end"):
+                    ui.label(testo_prezzo_unitario(offerta.prezzo_unitario, offerta.unita)).classes(
+                        "sc-mono"
+                    )
+                    confezione = testo_confezione(
+                        offerta.confezione_quantita, offerta.confezione_unita
+                    )
+                    if confezione:
+                        ui.label(f"per {confezione}").classes("sc-mono")
+            if verdetto is not None:
+                with ui.element("div").classes("sc-cartellino-filetto"):
+                    componente_verdetto(verdetto)
+                riferimento = testo_riferimento(verdetto)
+                if riferimento:
+                    ui.label(riferimento[0].upper() + riferimento[1:]).classes("text-sm")
+            if con_verdetto.piu_bassa_tra_le_catene:
+                etichetta("il più basso tra le catene")
+        if verdetto is not None and verdetto.abbinamento_da_confermare:
+            macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-home-{offerta.id}")
+
+
+def _riga_senza_storico(con_verdetto: OffertaConVerdetto) -> None:
+    """Una riga di registro per le offerte senza verdetto «conviene»: il solo confronto tra
+    catene o lo sconto dichiarato."""
+    offerta, verdetto = con_verdetto.offerta, con_verdetto.verdetto
+    with ui.element("div").classes("sc-registro-riga sc-riga-home"):
+        ui.label(testo_offerta_home(con_verdetto)).classes("sr-only").mark(
+            f"offerta-home-{offerta.id}"
+        )
+        etichetta(nome_catena(offerta.catena)).props('aria-hidden="true"')
+        ui.label(testo_con_marca(offerta.testo_grezzo, offerta.marca)).props('aria-hidden="true"')
+        prezzo = euro(offerta.prezzo_confezione) if offerta.prezzo_confezione is not None else ""
+        ui.label(prezzo).classes("sc-prezzo-riga sc-destra").props('aria-hidden="true"')
+        with ui.row().classes("gap-2 items-center"):
+            if verdetto is not None:
+                componente_verdetto(verdetto).props('aria-hidden="true"')
+                if verdetto.abbinamento_da_confermare:
+                    macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-home-{offerta.id}")
+            if con_verdetto.piu_bassa_tra_le_catene:
+                etichetta("il più basso tra le catene")
+
+
 def mostra_offerte_home(offerte: list[OffertaConVerdetto]) -> None:
+    """I cartellini delle «conviene», poi le altre come righe; ordine di `offerte_per_la_home`."""
     if not offerte:
         return
-    with ui.column().mark("offerte-che-ti-riguardano"):
-        ui.label("Le offerte che ti riguardano").classes("text-lg")
-        for con_verdetto in offerte:
-            with ui.row().classes("items-center"):
-                ui.label(testo_offerta_home(con_verdetto)).mark(
-                    f"offerta-home-{con_verdetto.offerta.id}"
-                )
-                verdetto = con_verdetto.verdetto
-                if verdetto is not None and verdetto.abbinamento_da_confermare:
-                    ui.badge(TESTO_DA_CONFERMARE).props("outline color=grey").mark(
-                        f"da-confermare-home-{con_verdetto.offerta.id}"
-                    )
+    gialle = [o for o in offerte if conviene(o)]
+    altre = [o for o in offerte if not conviene(o)]
+    with ui.column().classes("w-full gap-6").mark("offerte-che-ti-riguardano"):
+        if gialle:
+            with ui.element("div").classes("sc-griglia-cartellini"):
+                for con_verdetto in gialle:
+                    _cartellino(con_verdetto)
+        if altre:
+            titolo_sezione("Senza storico: solo il confronto tra catene")
+            with ui.element("div").classes("sc-carta-tratteggiata"):
+                for con_verdetto in altre:
+                    _riga_senza_storico(con_verdetto)
         ui.link("Tutte le offerte", PERCORSO_OFFERTE).mark("link-tutte-le-offerte")
 
 
-def mostra_volantini_home(stato: VolantiniHome) -> None:
-    mostra_offerte_home(stato.offerte)
+def mostra_volantini_aperti(stato: VolantiniHome) -> None:
+    """Preparazioni da confermare e volantini in lavorazione, nella colonna «Da fare»."""
     if not (stato.preparazioni or stato.in_lavorazione):
         return
-    with ui.column().mark("volantini-aperti"):
-        ui.label("Volantini").classes("text-lg")
+    with ui.column().classes("w-full gap-1").mark("volantini-aperti"):
+        etichetta("Volantini")
         for preparazione in stato.preparazioni:
             ui.link(
                 testo_preparazione(preparazione), f"{PREFISSO_PREPARAZIONE}{preparazione.id}"

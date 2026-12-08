@@ -10,6 +10,7 @@ from spesometro_core.verdetto import Etichetta, Misura, Modo, Verdetto
 from spesometro_db.volantini import ConteggiPagine, OffertaLetta
 
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
+from spesometro_web.stile.verdetto import percentuale
 
 NOMI_TIPO = {TipoVolantino.SETTIMANALE: "settimanale", TipoVolantino.CATALOGO: "catalogo"}
 NOMI_TIPO_TESTO = {t.value: n for t, n in NOMI_TIPO.items()}
@@ -158,11 +159,6 @@ TESTI_ETICHETTA = {
     Etichetta.SOLO_SCONTO: "Multi-acquisto: solo lo sconto dichiarato",
     Etichetta.SERVE_CARTA: "Serve la carta fedeltà",
 }
-COLORI_ETICHETTA = {
-    Etichetta.CONVIENE: "positive",
-    Etichetta.NON_CONVIENE: "negative",
-    Etichetta.ANOMALO: "warning",
-}
 TESTO_PIU_BASSA = "Il più basso tra le catene questa settimana"
 TESTO_DA_CONFERMARE = "Abbinamento da confermare"
 TESTO_A_CONFEZIONE = "confronto a confezione"
@@ -172,14 +168,6 @@ MISURA_DEL_RIFERIMENTO = {
     Misura.KG: "al kg",
     Misura.L: "al litro",
 }
-
-
-def percentuale(scarto: Decimal) -> str:
-    """«−18%», «+7%», «0%»: arrotondata all'intero, segno meno tipografico."""
-    intero = int((scarto * 100).quantize(Decimal("1"), rounding=ROUND_HALF_UP))
-    if intero < 0:
-        return f"−{-intero}%"
-    return f"+{intero}%" if intero > 0 else "0%"
 
 
 def testo_confezione(quantita: Decimal | None, unita: str | None) -> str | None:

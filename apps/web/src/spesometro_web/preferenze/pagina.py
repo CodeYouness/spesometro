@@ -30,6 +30,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.preferenze import testi
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
 
@@ -56,13 +57,11 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         cornice(user_id)
 
         # Le notifiche partono da qui: il bottone premuto può essere già sparito con un refresh.
-        avvisi = ui.label("Preferenze").classes("text-2xl")
+        avvisi = titolo_pagina("Preferenze")
 
         def avvisa(testo: str, tipo: str | None = None) -> None:
             with avvisi:
                 ui.notify(testo, type=tipo)
-
-        ui.link("Home", "/").mark("link-home")
 
         try:
             async with session_factory() as session:
@@ -74,7 +73,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             return None
         dedotta = catena_abituale(None, giorni, oggi=oggi_in_italia(orologio()))
 
-        with ui.column().mark("preferenze"):
+        with ui.column().classes("sc-modulo").mark("preferenze"):
             ui.label("Lista").classes("text-lg")
             catena = ui.select(
                 testi.opzioni_catena_abituale(dedotta),

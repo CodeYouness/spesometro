@@ -27,8 +27,10 @@ from starlette.responses import RedirectResponse
 from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import etichetta, link_azione, macchina, titolo
+from spesometro_web.stile.componenti import verdetto as componente_verdetto
 from spesometro_web.volantini.testi import (
-    COLORI_ETICHETTA,
+    NESSUN_VALORE,
     TESTO_DA_CONFERMARE,
     TESTO_PIU_BASSA,
     euro,
@@ -53,22 +55,21 @@ TESTO_NON_DISPONIBILI = "Offerte non disponibili: riprova tra poco."
 
 
 def mostra_verdetto(con_verdetto: OffertaConVerdetto) -> None:
+    """Sotto la riga: la frase del verdetto, «il più basso tra le catene», lo sconto dichiarato e
+    «abbinamento da confermare» (tratteggiato: è un dato della macchina)."""
     offerta, verdetto = con_verdetto.offerta, con_verdetto.verdetto
-    if verdetto is not None:
-        colore = COLORI_ETICHETTA.get(verdetto.etichetta)
-        etichetta = ui.label(testo_verdetto(verdetto)).mark(f"verdetto-{offerta.id}")
-        if colore:
-            etichetta.classes(f"text-{colore}")
-    with ui.row().classes("items-center"):
+    with ui.row().classes("items-center gap-x-3 gap-y-1 sc-riga-dettagli"):
+        if verdetto is not None:
+            ui.label(testo_verdetto(verdetto)).classes("text-sm sc-secondario").mark(
+                f"verdetto-{offerta.id}"
+            )
         if con_verdetto.piu_bassa_tra_le_catene:
-            ui.badge(TESTO_PIU_BASSA).props("color=positive").mark(f"piu-bassa-{offerta.id}")
+            etichetta(TESTO_PIU_BASSA).mark(f"piu-bassa-{offerta.id}")
         sconto = testo_sconto_dichiarato(offerta.sconto_dichiarato)
         if sconto:
-            ui.label(sconto).classes("text-caption").mark(f"sconto-{offerta.id}")
+            etichetta(sconto).mark(f"sconto-{offerta.id}")
         if verdetto is not None and verdetto.abbinamento_da_confermare:
-            ui.badge(TESTO_DA_CONFERMARE).props("outline color=grey").mark(
-                f"da-confermare-{offerta.id}"
-            )
+            macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-{offerta.id}")
 
 
 def mostra_offerta(
@@ -76,35 +77,52 @@ def mostra_offerta(
     *,
     stacca: Callable[[], Awaitable[None]],
     con_verdetto: OffertaConVerdetto | None = None,
+    validita_comune: str | None = None,
 ) -> None:
-    with ui.card().mark(f"offerta-{offerta.id}"):
-        ui.label(testo_con_marca(offerta.testo_grezzo, offerta.marca)).classes("text-bold")
-        with ui.row().classes("items-center"):
-            if offerta.prezzo_confezione is not None:
-                ui.label(euro(offerta.prezzo_confezione))
+    """Una riga di registro (DESIGN.md, «Riga di registro»): prodotto con gruppo, prezzo, prezzo
+    per unità, verdetto; sotto i dettagli del verdetto."""
+    with (
+        ui.element("div").classes("sc-registro-riga sc-riga-offerta").mark(f"offerta-{offerta.id}")
+    ):
+        with ui.column().classes("gap-1 min-w-0"):
+            ui.label(testo_con_marca(offerta.testo_grezzo, offerta.marca)).classes("font-medium")
+            with ui.row().classes("items-center gap-x-3 gap-y-0"):
+                gruppo = offerta.nome_gruppo or "Non mappata"
+                ui.label(f"Gruppo: {gruppo}").classes("sc-mono sc-secondario").mark(
+                    f"gruppo-offerta-{offerta.id}"
+                )
+                if offerta.group_id is not None:
+                    ui.label(f"confidenza {testo_confidenza(offerta.confidenza)}").classes(
+                        "sc-mono sc-secondario"
+                    )
+                    link_azione("Non è questo", stacca).mark(f"non-e-questo-{offerta.id}")
+            condizione = testo_condizione(
+                offerta.condizione, offerta.quantita_minima, offerta.limite_pezzi
+            )
+            if condizione != NESSUN_VALORE:
+                ui.label(condizione).classes("sc-mono sc-secondario")
+            if offerta.validita_da and offerta.validita_a:
+                validita = testo_validita(offerta.validita_da, offerta.validita_a)
+                if validita != validita_comune:
+                    ui.label(validita).classes("sc-mono sc-secondario")
+            if offerta.pagina is not None:
+                ui.label(f"volantino, pagina {offerta.pagina}").classes("sc-mono sc-secondario")
+        prezzo = euro(offerta.prezzo_confezione) if offerta.prezzo_confezione is not None else "—"
+        ui.label(prezzo).classes("sc-prezzo-riga sc-destra")
+        with ui.column().classes("gap-0 items-end sc-destra"):
+            ui.label(testo_prezzo_unitario(offerta.prezzo_unitario, offerta.unita)).classes(
+                "sc-mono"
+            )
             confezione = testo_confezione(offerta.confezione_quantita, offerta.confezione_unita)
             if confezione:
-                ui.label(f"per {confezione}").mark(f"confezione-{offerta.id}")
-            ui.label(testo_prezzo_unitario(offerta.prezzo_unitario, offerta.unita))
-            ui.label(
-                testo_condizione(offerta.condizione, offerta.quantita_minima, offerta.limite_pezzi)
-            )
+                ui.label(f"per {confezione}").classes("sc-mono sc-secondario").mark(
+                    f"confezione-{offerta.id}"
+                )
+        with ui.element("div"):
+            if con_verdetto is not None and con_verdetto.verdetto is not None:
+                componente_verdetto(con_verdetto.verdetto)
         if con_verdetto is not None:
             mostra_verdetto(con_verdetto)
-        if offerta.validita_da and offerta.validita_a:
-            ui.label(testo_validita(offerta.validita_da, offerta.validita_a)).classes(
-                "text-caption"
-            )
-        with ui.row().classes("items-center"):
-            gruppo = offerta.nome_gruppo or "Non mappata"
-            ui.label(f"Gruppo: {gruppo}").mark(f"gruppo-offerta-{offerta.id}")
-            if offerta.group_id is not None:
-                ui.label(f"confidenza {testo_confidenza(offerta.confidenza)}").classes(
-                    "text-caption"
-                )
-                ui.button("Non è questo", on_click=stacca).props("flat dense").mark(
-                    f"non-e-questo-{offerta.id}"
-                )
 
 
 def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
@@ -115,11 +133,10 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             return RedirectResponse("/login")
         cornice(user_id)
 
-        ui.label("Offerte valide oggi").classes("text-2xl")
-        ui.link("Home", "/").mark("link-home")
+        titolo("Offerte")
         stato = {"tutte": False}
         interruttore = ui.switch("Tutte, anche quelle non abbinate").mark("offerte-tutte")
-        area = ui.column().classes("w-full")
+        area = ui.column().classes("w-full gap-6")
 
         async def disegna() -> None:
             oggi = oggi_in_italia(orologio())
@@ -139,13 +156,24 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                     testo = TESTO_VUOTE if stato["tutte"] else TESTO_VUOTE_MAPPATE
                     ui.label(testo).mark("offerte-vuote")
                 for catena, della_catena in divise:
-                    with ui.column().mark(f"offerte-{catena}"):
-                        ui.label(nome_catena(catena)).classes("text-xl")
+                    with ui.element("section").classes("sc-carta").mark(f"offerte-{catena}"):
+                        with ui.element("div").classes("sc-intestazione"):
+                            ui.label(nome_catena(catena).upper()).classes("sc-catena")
+                            quante = len(della_catena)
+                            validite = {
+                                testo_validita(o.validita_da, o.validita_a)
+                                for o in della_catena
+                                if o.validita_da and o.validita_a
+                            }
+                            comune = validite.pop() if len(validite) == 1 else None
+                            conteggio = f"{quante} {'offerta' if quante == 1 else 'offerte'}"
+                            etichetta(f"{conteggio} · {comune}" if comune else conteggio)
                         for offerta in della_catena:
                             mostra_offerta(
                                 offerta,
                                 stacca=_stacca(offerta.id),
                                 con_verdetto=verdetti.get(offerta.id),
+                                validita_comune=comune,
                             )
 
         def _stacca(offer_id: uuid.UUID) -> Callable[[], Awaitable[None]]:

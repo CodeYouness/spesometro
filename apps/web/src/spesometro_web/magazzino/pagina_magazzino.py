@@ -25,7 +25,7 @@ Selettori per i test: `magazzino` (contenitore, figli in ordine), `magazzino-vuo
 `magazzino-non-disponibile`, `gruppo-<id>`, `stato-<id>`, `livello-<id>`, `e-finito-<id>`,
 `scadenza-<id>`, `salva-scadenza-<id>` (id del gruppo), `stima-provvisoria`, `non-rivisto`
 (badge), `non-lo-compri-piu`, `ricalcola-ora`, `ricalcolo-in-corso`, `ricalcolo-lento`,
-`ricalcolo-sparito`, `link-home`.
+`ricalcolo-sparito`, `mostra-tutti` (`link-home` è nella cornice).
 """
 
 import logging
@@ -56,6 +56,7 @@ from spesometro_web.magazzino import testi
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import confidenza, etichetta, link_azione, macchina, titolo
 
 log = logging.getLogger(__name__)
 
@@ -104,12 +105,10 @@ async def calcola_dalle_voci[T](
 
 
 def badge_stima_provvisoria(voce: VoceMagazzino) -> None:
-    """Il badge «stima provvisoria», nel contenitore corrente, al livello 0 o sotto i 3
-    acquisti del gruppo (`stima_provvisoria`)."""
+    """Il badge «stima provvisoria» (tratteggiato: è la macchina che non è sicura), nel
+    contenitore corrente, al livello 0 o sotto i 3 acquisti del gruppo (`stima_provvisoria`)."""
     if stima_provvisoria(voce.stima.livello, voce.numero_acquisti, voce.numero_feedback):
-        ui.badge(testi.TESTO_STIMA_PROVVISORIA, color="grey").props("outline").mark(
-            "stima-provvisoria"
-        )
+        macchina(testi.TESTO_STIMA_PROVVISORIA).mark("stima-provvisoria")
 
 
 def con_e_finito(adesso: Scorta, data_ultimo_acquisto: date, *, oggi: date) -> bool:
@@ -128,18 +127,19 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         cornice(user_id)
 
         # Le notifiche partono da qui: il bottone premuto sparisce col ridisegno.
-        avvisi = ui.label("Magazzino").classes("text-2xl")
+        avvisi = etichetta("Magazzino · stimato dagli scontrini")
 
         def avvisa(testo: str, tipo: str | None = None) -> None:
             with avvisi:
                 ui.notify(testo, type=tipo)
 
-        ui.link("Home", "/").mark("link-home")
-        with ui.row().classes("items-center") as intestazione:
-            ui.button(testi.TESTO_RICALCOLA_ORA, on_click=lambda: ricalcola_ora()).mark(
-                "ricalcola-ora"
-            )
-            stato_ricalcolo = ui.row().classes("items-center")
+        with ui.row().classes("w-full items-end justify-between gap-4"):
+            intestazione_titolo = ui.element("div")
+            with ui.row().classes("items-center gap-3") as intestazione:
+                stato_ricalcolo = ui.row().classes("items-center")
+                link_azione(testi.TESTO_RICALCOLA_ORA, lambda: ricalcola_ora()).mark(
+                    "ricalcola-ora"
+                )
 
         @ui.refreshable
         async def contenuto() -> None:
@@ -150,57 +150,106 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                 lambda voci: testi.voci_in_ordine(voci, oggi=oggi),
                 oggi=oggi,
             )
+            intestazione_titolo.clear()
+            with intestazione_titolo:
+                titolo(testi.titolo_magazzino(righe, oggi=oggi) if righe else "Magazzino")
             if righe is None:
                 ui.label(testi.TESTO_MAGAZZINO_NON_DISPONIBILE).mark("magazzino-non-disponibile")
             elif righe:
-                with ui.column().mark("magazzino"):
-                    for voce, adesso in righe:
-                        mostra_voce(voce, adesso, oggi=oggi)
+                legenda_confidenza()
+                # Un solo contenitore con intestazioni e righe come figli diretti, in ordine.
+                with ui.element("div").classes("sc-carta sc-registro w-full").mark("magazzino"):
+                    for nome, della_sezione in testi.sezioni(righe, oggi=oggi):
+                        with ui.element("div").classes("sc-intestazione"):
+                            ui.label(nome.upper()).classes("sc-catena")
+                            etichetta(str(len(della_sezione)))
+                        nascoste = []
+                        for i, (voce, adesso) in enumerate(della_sezione):
+                            riga = mostra_voce(voce, adesso, oggi=oggi)
+                            if nome == testi.TESTO_IN_CASA and i >= testi.RIGHE_VISIBILI_IN_CASA:
+                                riga.classes("sc-nascosta")
+                                nascoste.append(riga)
+                        if nascoste:
+                            mostra_tutti(nascoste, len(della_sezione))
             else:
                 ui.label(testi.TESTO_MAGAZZINO_VUOTO).mark("magazzino-vuoto")
 
-        def mostra_voce(voce: VoceMagazzino, adesso: Scorta, *, oggi: date) -> None:
+        def mostra_tutti(nascoste: list[ui.element], quante: int) -> None:
+            """«Mostra tutti» in fondo a «In casa»: scopre le righe oltre le prime 10 e sparisce."""
+
+            def scopri() -> None:
+                for riga in nascoste:
+                    riga.classes(remove="sc-nascosta")
+                fondo.delete()
+
+            with ui.element("div").classes("sc-mostra-tutti") as fondo:
+                link_azione(f"Mostra tutti ({quante})", scopri).mark("mostra-tutti")
+
+        def legenda_confidenza() -> None:
+            with ui.row().classes("items-center gap-4 sc-legenda-magazzino"):
+                etichetta("Confidenza della stima")
+                for parola in ("alta", "media", "bassa"):
+                    confidenza(parola)
+
+        def mostra_voce(voce: VoceMagazzino, adesso: Scorta, *, oggi: date) -> ui.element:
             gruppo = voce.group_id
-            with ui.card().mark(f"gruppo-{gruppo}"):
-                with ui.row().classes("items-center"):
-                    ui.label(voce.nome_gruppo).classes("text-bold")
-                    ui.label(testi.testo_stato(adesso.stato)).mark(f"stato-{gruppo}")
+            livello = voce.stima.livello
+            with (
+                ui.element("div")
+                .classes("sc-registro-riga sc-riga-magazzino")
+                .mark(f"gruppo-{gruppo}") as riga
+            ):
+                with ui.column().classes("gap-0 min-w-0"):
+                    ui.label(voce.nome_gruppo).classes("font-medium")
+                    with ui.row().classes("items-center gap-x-3 gap-y-1"):
+                        ui.label(testi.testo_stato(adesso.stato)).classes(
+                            "sc-mono sc-secondario"
+                        ).mark(f"stato-{gruppo}")
+                        ui.label(
+                            testi.testo_ultimo_acquisto(voce.stima.data_ultimo_acquisto)
+                        ).classes("sc-mono sc-secondario")
+                    with ui.row().classes("items-center gap-2"):
+                        badge_stima_provvisoria(voce)
+                        if voce.non_rivisto:
+                            badge_non_rivisto()
+                        if voce.non_lo_compri_piu:
+                            etichetta(testi.TESTO_NON_LO_COMPRI_PIU).mark("non-lo-compri-piu")
+                with ui.element("div").classes("sc-destra"):
                     if adesso.stato is StatoScorta.IN_CASA and adesso.residuo is not None:
                         ui.label(
                             testi.testo_quantita(
                                 adesso.residuo,
                                 voce.unita_base,
-                                approssimata=testi.approssimata_al_livello(voce.stima.livello),
+                                approssimata=testi.approssimata_al_livello(livello),
                             )
+                        ).classes(
+                            "sc-quantita-casa" + (" sc-quantita-incerta" if livello == 0 else "")
                         )
-                    ui.label(
-                        testi.testo_livello(voce.stima.livello, voce.stima.livello_confidenza)
-                    ).classes("text-caption").mark(f"livello-{gruppo}")
-                    badge_stima_provvisoria(voce)
-                    if voce.non_rivisto:
-                        badge_non_rivisto()
-                    if voce.non_lo_compri_piu:
-                        ui.badge(testi.TESTO_NON_LO_COMPRI_PIU, color="grey").props("outline").mark(
-                            "non-lo-compri-piu"
-                        )
-                ui.label(testi.testo_ultimo_acquisto(voce.stima.data_ultimo_acquisto)).classes(
-                    "text-caption"
-                )
-                with ui.row().classes("items-center"):
+                with ui.element("div"):
+                    confidenza(
+                        voce.stima.livello_confidenza.value,
+                        testi.testo_livello(livello, voce.stima.livello_confidenza),
+                    ).mark(f"livello-{gruppo}")
+                with ui.row().classes("items-center gap-2 sc-azioni-magazzino"):
                     if con_e_finito(adesso, voce.stima.data_ultimo_acquisto, oggi=oggi):
-                        ui.button(
-                            testi.TESTO_E_FINITO, on_click=lambda g=gruppo: e_finito(g)
-                        ).props("flat dense").mark(f"e-finito-{gruppo}")
+                        link_azione(testi.TESTO_E_FINITO, lambda g=gruppo: e_finito(g)).mark(
+                            f"e-finito-{gruppo}"
+                        )
                     if voce.tipo_durata is TipoDurata.SCADENZA_REALE:
                         scadenza = voce.stima.scadenza_reale
-                        campo = ui.date_input(
-                            testi.TESTO_SCADE_IL,
-                            value=scadenza.isoformat() if scadenza is not None else "",
-                        ).mark(f"scadenza-{gruppo}")
-                        ui.button(
-                            testi.TESTO_SALVA,
-                            on_click=lambda v=voce, c=campo: salva_scadenza(v, c.value),
-                        ).props("flat dense").mark(f"salva-scadenza-{gruppo}")
+                        campo = (
+                            ui.date_input(
+                                testi.TESTO_SCADE_IL,
+                                value=scadenza.isoformat() if scadenza is not None else "",
+                            )
+                            .props("dense outlined")
+                            .classes("sc-campo-scadenza")
+                            .mark(f"scadenza-{gruppo}")
+                        )
+                        link_azione(
+                            testi.TESTO_SALVA, lambda v=voce, c=campo: salva_scadenza(v, c.value)
+                        ).mark(f"salva-scadenza-{gruppo}")
+            return riga
 
         async def ricalcola_e_ridisegna() -> None:
             # Non solleva (salvo `CancelledError`): se fallisce si ridisegna quello che c'è.

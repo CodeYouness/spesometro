@@ -27,6 +27,8 @@ TESTO_NE_HO_ANCORA = "Ne ho ancora"
 TESTO_DOMANDA_NON_LO_COMPRO = "Non ti serve o non lo vuoi più?"
 TESTO_PER_ORA_NO = "Per ora no"
 TESTO_NON_LO_COMPRO_PIU = "Non lo compro più"
+TESTO_PROPOSTA = "Proposta da approvare: tratteggiata finché non dici sì"
+TESTO_APPROVO = "Approvo la lista"
 TESTO_FEEDBACK_NON_SALVATO = "Non sono riuscito a salvarlo: riprova tra poco."
 
 
@@ -100,5 +102,10 @@ def testo_totale(proposta: Mapping[str, Any]) -> str:
     return testo
 
 
-def testo_data_approvazione(quando: datetime) -> str:
-    return f"Approvata il {quando.astimezone(_ITALIA):%d/%m/%Y alle %H:%M}"
+def testo_approvata_da_te(quando: datetime) -> str:
+    return f"Approvata da te, {quando.astimezone(_ITALIA):%d/%m/%Y alle %H:%M}"
+
+
+def testo_ruolo_catena(proposta: Mapping[str, Any], catena: str) -> str:
+    """«abituale» per la catena di sempre, «+1 viaggio» per le altre."""
+    return "abituale" if proposta.get("abituale") == catena else "+1 viaggio"

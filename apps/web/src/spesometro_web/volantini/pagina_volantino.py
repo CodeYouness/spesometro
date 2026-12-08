@@ -32,6 +32,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import UN_JOB, verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import elimina_file
 from spesometro_web.volantini.pagina_preparazione import PREFISSO_VOLANTINO
@@ -72,7 +73,7 @@ def mostra_volantino(
     titolo = nome_catena(volantino.catena)
     if volantino.insegna:
         titolo += f" — {volantino.insegna}"
-    ui.label(titolo).classes("text-2xl").mark("volantino-catena")
+    titolo_pagina(titolo).mark("volantino-catena")
     ui.label(
         f"Validità: {testo_validita(volantino.validita_da, volantino.validita_a)}, "
         f"{NOMI_TIPO_TESTO.get(volantino.tipo, volantino.tipo)}"
