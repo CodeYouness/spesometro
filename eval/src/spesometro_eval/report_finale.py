@@ -1,0 +1,289 @@
+"""Report finale unico di `make eval` (SPEC §5, eval-finale 07).
+
+`leggi_corsa` legge una cartella `data/eval-finale/<data>/`; `costi_per_provider` somma la spesa
+(serve anche al tetto `TETTO_EVAL`); `costruisci_report_finale` è puro: corsa letta in, markdown
+fuori. Ogni sezione riusa il report del suo modulo, con i titoli abbassati di un livello.
+"""
+
+from collections import defaultdict
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from datetime import date
+from decimal import Decimal
+from pathlib import Path
+
+from spesometro_eval.caricamento import (
+    GoldenMatching,
+    GoldenSet,
+    Predizioni,
+    carica_predizioni,
+)
+from spesometro_eval.corsa_chat import PredizioneChat, leggi_predizioni_chat
+from spesometro_eval.corsa_simulatore import NOME_PREDIZIONE as FILE_SIMULATORE
+from spesometro_eval.corsa_simulatore import PredizioneSimulatore
+from spesometro_eval.corsa_simulatore import leggi_predizione as leggi_simulatore
+from spesometro_eval.golden_chat import GoldenChat
+from spesometro_eval.modelli import PredizioneMatching
+from spesometro_eval.report import costruisci_report, percentuale
+from spesometro_eval.report_chat import accuratezze, costruisci_report_chat_modelli, media
+from spesometro_eval.report_matching import costruisci_report_matching
+from spesometro_eval.report_simulatore import costruisci_report_simulatore, valuta
+from spesometro_eval.rigioco_matching import cartelle_con_rigioco, leggi_predizione
+from spesometro_eval.scorer import valuta_scontrini, valuta_volantini
+from spesometro_eval.scorer_matching import valuta_matching
+
+CARTELLA_SIMULATORE = "simulatore"
+
+PREFISSI_CONFRONTI = ("report-ripetizioni-", "report-matching-", "report-chat-")
+"""Report già versionati da citare in coda: confronti tra modelli e giri ripetuti."""
+
+LIMITI = [
+    "Golden set piccolo: 10 scontrini e 7 pagine di volantino di una sola famiglia; i numeri di "
+    "estrazione e matching hanno margini larghi.",
+    "Magazzino, verdetto e carrello sono misurati su famiglie simulate (ADR 0033), non su "
+    "famiglie vere: valgono per il modello di consumo del simulatore.",
+    "La chat è misurata su 20 domande scritte da noi sui dati sintetici della demo.",
+    "Forecasting non fatto: facoltativo nella SPEC, nessuna libreria in produzione (ADR 0009).",
+]
+
+
+@dataclass
+class Corsa:
+    """Ciò che `make eval` ha scritto in una cartella, già letto."""
+
+    estrazione: Predizioni = field(default_factory=Predizioni)
+    rigiochi: list[PredizioneMatching] = field(default_factory=list)
+    chat: dict[str, list[PredizioneChat]] = field(default_factory=dict)
+    simulatore: PredizioneSimulatore | None = None
+
+
+def leggi_corsa(cartella: Path) -> Corsa:
+    """`<modello>/*.json` (estrazione), `<modello>/matching/`, `<modello>/chat/`,
+    `simulatore/`; i pezzi mancanti restano vuoti."""
+    corsa = Corsa()
+    if not cartella.is_dir():
+        return corsa
+    for modello in sorted(p for p in cartella.iterdir() if p.is_dir()):
+        if modello.name != CARTELLA_SIMULATORE and any(modello.glob("*.json")):
+            letti = carica_predizioni(modello)
+            corsa.estrazione.scontrini += letti.scontrini
+            corsa.estrazione.pagine += letti.pagine
+    corsa.rigiochi = [leggi_predizione(c) for c in cartelle_con_rigioco(cartella)]
+    corsa.chat = leggi_predizioni_chat(cartella)
+    file_sim = cartella / CARTELLA_SIMULATORE / FILE_SIMULATORE
+    if file_sim.is_file():
+        corsa.simulatore = leggi_simulatore(file_sim)
+    return corsa
+
+
+def provider_di(modello: str) -> str:
+    if modello.startswith("claude"):
+        return "anthropic"
+    if modello.startswith(("mistral", "magistral", "pixtral")):
+        return "mistral"
+    return "altro"
+
+
+def costi_per_provider(corsa: Corsa) -> dict[str, Decimal]:
+    """Spesa reale della corsa per provider; gli embedding della chat sono sempre Mistral."""
+    costi: dict[str, Decimal] = defaultdict(Decimal)
+    for _, p in [*corsa.estrazione.scontrini, *corsa.estrazione.pagine]:
+        costi[provider_di(p.modello)] += p.costo_usd or Decimal(0)
+    for r in corsa.rigiochi:
+        costi[provider_di(r.modello)] += r.costo_usd or Decimal(0)
+    for corse in corsa.chat.values():
+        for c in corse:
+            costi[provider_di(c.modello)] += sum((r.costo_usd for r in c.risposte), Decimal(0))
+            costi["mistral"] += c.costo_embedding_usd
+    return dict(sorted(costi.items()))
+
+
+def _abbassa(titolo: str, testo: str) -> list[str]:
+    """Il report di un modulo sotto `## titolo`: via il titolo `#`, ogni altro titolo giù di uno."""
+    righe = testo.rstrip("\n").split("\n")
+    if righe and righe[0].startswith("# "):
+        righe = righe[1:]
+    return ["", f"## {titolo}", *[f"#{r}" if r.startswith("#") else r for r in righe]]
+
+
+def _euro(valore: Decimal) -> str:
+    return f"{valore:.2f} €".replace(".", ",")
+
+
+def _modelli(nomi: Sequence[str]) -> str:
+    return ", ".join(f"`{n}`" for n in sorted(set(nomi))) or "—"
+
+
+def _riepilogo(
+    golden: GoldenSet,
+    matching: GoldenMatching | None,
+    golden_chat: GoldenChat | None,
+    corsa: Corsa,
+) -> list[tuple[str, str]]:
+    """Otto righe, una per modulo della SPEC §5, nell'ordine della tabella."""
+    righe: list[tuple[str, str]] = []
+    annotati = {a.immagine: a.contenuto for _, a in golden.scontrini}
+    predetti = {p.immagine: p.contenuto for _, p in corsa.estrazione.scontrini}
+    if predetti:
+        m = valuta_scontrini([(a, predetti.get(i)) for i, a in annotati.items()])
+        righe.append(
+            (
+                "Estrazione scontrini",
+                f"cifre errate {percentuale(m.cifre_errate)} su {len(annotati)} scontrini "
+                f"({_modelli([p.modello for _, p in corsa.estrazione.scontrini])})",
+            )
+        )
+    else:
+        righe.append(("Estrazione scontrini", "non misurata in questa corsa"))
+    pagine = {p.immagine: p.contenuto for _, p in corsa.estrazione.pagine}
+    if pagine:
+        v = valuta_volantini(
+            [(a.immagine, a.contenuto, pagine.get(a.immagine)) for _, a in golden.pagine]
+        ).totale
+        righe.append(
+            (
+                "Estrazione volantini",
+                f"precision {percentuale(v.precision_gate)}, recall {percentuale(v.recall_gate)} "
+                f"sulle offerte di {len(golden.pagine)} pagine",
+            )
+        )
+    else:
+        righe.append(("Estrazione volantini", "non misurata in questa corsa"))
+    if matching is not None and corsa.rigiochi:
+        celle = []
+        for r in corsa.rigiochi:
+            mm = valuta_matching(matching, r)
+            celle.append(
+                f"`{r.modello}` F1 prodotto {percentuale(mm.prodotto.f1)}, senza modello "
+                f"{percentuale(mm.senza_modello / mm.annotate if mm.annotate else None)}"
+            )
+        righe.append(("Matching", "; ".join(celle)))
+    else:
+        righe.append(("Matching", "non misurato in questa corsa"))
+    if corsa.simulatore is not None:
+        magazzino, verdetto, carrello = valuta(corsa.simulatore)
+        tutti = next(m for m in magazzino if m.livello == "tutti")
+        righe.append(
+            (
+                "Magazzino",
+                f"finito/in casa giusto {percentuale(tutti.accuratezza)} su {tutti.gruppi} "
+                f"gruppi di {corsa.simulatore.famiglie} famiglie simulate",
+            )
+        )
+        righe.append(
+            (
+                "Verdetto offerte",
+                f"«conviene» precision {percentuale(verdetto.precision)}, recall "
+                f"{percentuale(verdetto.recall)}",
+            )
+        )
+        cinque = next((c for c in carrello if c.soglia == 5), carrello[0] if carrello else None)
+        righe.append(
+            (
+                "Carrello",
+                "nessuna proposta"
+                if cinque is None
+                else f"risparmio vero {_euro(cinque.risparmio_vero)} "
+                f"({percentuale(cinque.quota_risparmiata)}) alla soglia di {cinque.soglia} €",
+            )
+        )
+    else:
+        righe += [
+            ("Magazzino", "non misurato in questa corsa"),
+            ("Verdetto offerte", "non misurato in questa corsa"),
+            ("Carrello", "non misurato in questa corsa"),
+        ]
+    if golden_chat is not None and corsa.chat:
+        righe.append(
+            (
+                "Chat",
+                "; ".join(
+                    f"`{m}` {percentuale(media(accuratezze(golden_chat, c)))} corrette "
+                    f"({len(c)} giri)"
+                    for m, c in sorted(corsa.chat.items())
+                ),
+            )
+        )
+    else:
+        righe.append(("Chat", "non misurata in questa corsa"))
+    righe.append(("Forecasting", "non fatto: facoltativo (SPEC §5, ADR 0009)"))
+    return righe
+
+
+def costruisci_report_finale(
+    *,
+    oggi: date,
+    commit: str,
+    golden: GoldenSet,
+    matching: GoldenMatching | None,
+    golden_chat: GoldenChat | None,
+    corsa: Corsa,
+    confronti: Sequence[str] = (),
+) -> str:
+    """Corsa letta → report finale. `confronti`: nomi dei report già versionati da citare."""
+    testo = [
+        f"# Report eval finale, {oggi.isoformat()}",
+        "",
+        f"Commit `{commit}`. Golden set versione {golden.testata.versione} "
+        f"({len(golden.scontrini)} scontrini, {len(golden.pagine)} pagine di volantino)"
+        + (
+            f", matching versione {matching.testata.versione} ({matching.righe} righe)"
+            if matching
+            else ""
+        )
+        + (
+            f", chat versione {golden_chat.versione} ({len(golden_chat.domande)} domande)"
+            if golden_chat
+            else ""
+        )
+        + ".",
+        "",
+        "## Riepilogo",
+        "",
+        "| Modulo | Risultato |",
+        "|---|---|",
+        *[
+            f"| {modulo} | {esito} |"
+            for modulo, esito in _riepilogo(golden, matching, golden_chat, corsa)
+        ],
+    ]
+    if corsa.estrazione.scontrini or corsa.estrazione.pagine:
+        testo += _abbassa(
+            "Estrazione: scontrini e volantini", costruisci_report(golden, corsa.estrazione, [])
+        )
+    if matching is not None and corsa.rigiochi:
+        testo += _abbassa("Matching", costruisci_report_matching(matching, corsa.rigiochi))
+    if corsa.simulatore is not None:
+        testo += _abbassa(
+            "Magazzino, verdetto e carrello", costruisci_report_simulatore(corsa.simulatore)
+        )
+    if golden_chat is not None and corsa.chat:
+        testo += _abbassa("Chat", costruisci_report_chat_modelli(golden_chat, corsa.chat))
+    testo += ["", "## Limiti", "", *[f"- {limite}" for limite in LIMITI]]
+    costi = costi_per_provider(corsa)
+    testo += [
+        "",
+        "## Costo reale della corsa",
+        "",
+        "| Provider | USD |",
+        "|---|---|",
+        *[f"| {p} | {c:.4f} |" for p, c in costi.items()],
+        f"| **Totale** | **{sum(costi.values(), Decimal(0)):.4f}** |",
+        "",
+        "Il simulatore non chiama modelli: costo zero.",
+    ]
+    if confronti:
+        testo += [
+            "",
+            "## Confronti tra modelli e giri ripetuti",
+            "",
+            *[f"- [{nome}]({nome})" for nome in confronti],
+        ]
+    return "\n".join(testo) + "\n"
+
+
+def confronti_versionati(cartella_report: Path) -> list[str]:
+    """I report di confronto già nel repo, esclusi i report finali."""
+    return sorted(
+        f.name for f in cartella_report.glob("*.md") if f.name.startswith(PREFISSI_CONFRONTI)
+    )

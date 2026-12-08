@@ -8,7 +8,9 @@ Postgres usa e getta in locale (`EVAL_DATABASE_URL` o `--database-url`, mai avvi
 scrive `data/predizioni/<modello>/matching/rigioco.json`. `chat` fa le domande del golden set
 della chat (Mistral o Haiku: `CHAT_PROVIDER` o `--provider`, `--giri N` corse) su un database
 usa e getta con la demo seminata (stesso Postgres locale) e scrive risposte e report;
-`report-chat` confronta le corse di tutti i modelli. Tutto fuori da git, salvo i report. Gli
+`report-chat` confronta le corse di tutti i modelli. `simulatore` misura magazzino, verdetto e
+carrello su famiglie simulate (senza modelli). Per `make eval`: `controlla` (chiavi e Postgres
+locale), `spesa` (tetto di spesa) e `report-finale`. Tutto fuori da git, salvo i report. Gli
 altri non toccano modelli né rete.
 """
 
@@ -18,6 +20,7 @@ import os
 import sys
 from collections.abc import Awaitable, Callable, Sequence
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Protocol
 
@@ -68,6 +71,12 @@ from spesometro_eval.report_chat import (
     costruisci_report_chat_modelli,
     valuta_predizione,
 )
+from spesometro_eval.report_finale import (
+    confronti_versionati,
+    costi_per_provider,
+    costruisci_report_finale,
+    leggi_corsa,
+)
 from spesometro_eval.report_matching import costruisci_report_matching
 from spesometro_eval.report_simulatore import costruisci_report_simulatore
 from spesometro_eval.rigioco_matching import (
@@ -88,6 +97,9 @@ GOLDEN = RADICE / "eval" / "golden"
 DATA = RADICE / "data"
 REPORTS = RADICE / "eval" / "reports"
 PREDIZIONI = DATA / "predizioni"
+TETTO_EVAL = Decimal("1.00")
+"""Tetto di spesa di una corsa di `make eval` (SPEC §5: costo < 1 $ per run)."""
+CHIAVI_EVAL = ("ANTHROPIC_API_KEY", "MISTRAL_API_KEY")
 
 
 class _Esito(Protocol):
@@ -281,6 +293,27 @@ def _parser() -> argparse.ArgumentParser:
         "--predizioni", type=Path, default=PREDIZIONI, help="cartella base delle risposte"
     )
     report_chat.add_argument("--out", type=Path, default=REPORTS, help="cartella del report")
+
+    controlla = sub.add_parser(
+        "controlla", help="prima di make eval: chiavi Anthropic e Mistral e Postgres locale"
+    )
+    controlla.add_argument(OPZIONE_DATABASE, dest="database_url")
+
+    spesa = sub.add_parser(
+        "spesa", help="somma il costo di una corsa di make eval; errore oltre il tetto"
+    )
+    spesa.add_argument("--predizioni", type=Path, required=True, help="data/eval-finale/<data>")
+    spesa.add_argument(
+        "--tetto", type=Decimal, default=TETTO_EVAL, help="USD (default %(default)s)"
+    )
+
+    finale = sub.add_parser("report-finale", help="report finale unico di make eval (senza rete)")
+    finale.add_argument("--predizioni", type=Path, required=True, help="data/eval-finale/<data>")
+    finale.add_argument("--golden", type=Path, default=GOLDEN)
+    finale.add_argument("--data", type=Path, default=DATA)
+    finale.add_argument("--out", type=Path, default=REPORTS)
+    finale.add_argument("--commit", default="n/d")
+    finale.add_argument("--oggi", type=date.fromisoformat, help="data del report, AAAA-MM-GG")
 
     return parser
 
@@ -652,6 +685,50 @@ def _simulatore(args: argparse.Namespace) -> int:
     return 0
 
 
+def _controlla(args: argparse.Namespace) -> int:
+    mancanti = [k for k in CHIAVI_EVAL if not os.environ.get(k, "").strip()]
+    if mancanti:
+        raise ErroreRigioco(
+            f"mancano {', '.join(mancanti)}: incollale con export prima di make eval"
+        )
+    url_del_database(args.database_url, os.environ)
+    print("OK: chiavi presenti, Postgres locale")
+    return 0
+
+
+def _spesa(args: argparse.Namespace) -> int:
+    costi = costi_per_provider(leggi_corsa(args.predizioni))
+    totale = sum(costi.values(), Decimal(0))
+    dettaglio = ", ".join(f"{p} {c:.4f}" for p, c in costi.items()) or "nessuna"
+    if totale > args.tetto:
+        raise ErroreRigioco(
+            f"spesa {totale:.4f} USD oltre il tetto di {args.tetto} USD ({dettaglio}): mi fermo"
+        )
+    print(f"OK: spesa {totale:.4f} USD su {args.tetto} ({dettaglio})")
+    return 0
+
+
+def _report_finale(args: argparse.Namespace) -> int:
+    golden = carica_golden(args.golden, args.data)
+    matching = carica_golden_matching(args.golden, golden.scontrini)
+    golden_chat = carica_golden_chat(args.golden)
+    oggi = args.oggi or date.today()
+    testo = costruisci_report_finale(
+        oggi=oggi,
+        commit=args.commit,
+        golden=golden,
+        matching=matching,
+        golden_chat=golden_chat,
+        corsa=leggi_corsa(args.predizioni),
+        confronti=confronti_versionati(args.out),
+    )
+    args.out.mkdir(parents=True, exist_ok=True)
+    destinazione = args.out / f"report-finale-{oggi.isoformat()}.md"
+    destinazione.write_text(testo)
+    print(destinazione)
+    return 0
+
+
 def _report_chat(args: argparse.Namespace) -> int:
     golden = carica_golden_chat(args.golden)
     per_modello = leggi_predizioni_chat(args.predizioni)
@@ -681,6 +758,9 @@ def main(
         "report-ripetizioni": _report_ripetizioni,
         "report-chat": _report_chat,
         "simulatore": _simulatore,
+        "controlla": _controlla,
+        "spesa": _spesa,
+        "report-finale": _report_finale,
     }
     try:
         if args.comando == "estrai":

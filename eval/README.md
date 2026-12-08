@@ -4,8 +4,34 @@ Golden set, scorer e report dell'estrazione e del matching. Solo sviluppo e CI: 
 nell'immagine Docker.
 
 - [Come annotare il golden set](COME_ANNOTARE.md)
-- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat,report-chat} --help`
+- Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat,report-chat,simulatore,controlla,spesa,report-finale} --help`
 - `esempi/`: annotazioni sintetiche (scontrino, pagina di volantino, etichette e coppie del matching)
+
+## `make eval`: giro completo e report finale
+
+`make eval` (dalla radice del repo, **mai in CI**) fa un giro completo coi modelli di
+produzione e scrive un solo report, `eval/reports/report-finale-<data>.md`:
+
+1. `controlla`: ci sono `ANTHROPIC_API_KEY` e `MISTRAL_API_KEY`, e `EVAL_DATABASE_URL` è locale;
+2. estrazione di scontrini e pagine del golden set con Haiku 5.5 medium (immagini in `data/`);
+3. rigioco del matching con Haiku 5.5 xhigh;
+4. chat: 3 giri con Mistral Small 4 e 3 con Haiku 5.5 (`GIRI_CHAT=3`);
+5. simulatore di famiglie (senza modelli);
+6. `report-finale`: riepilogo di 8 righe (una per modulo della SPEC §5), una sezione per modulo
+   con le sue tabelle e i suoi limiti, costo reale per provider, link ai confronti già nel repo.
+
+Predizioni e risposte vanno in `data/eval-finale/<data>/` (fuori da git). Prima di ogni passo a
+pagamento `spesa` somma il costo già speso nella cartella e ferma tutto se supera
+`TETTO_EVAL` (default 1,00 USD). Un passo fallito si rilancia da solo: `make eval-chat`,
+`make eval-sim`, `make eval-report` (stesso giorno, o `GIORNO=AAAA-MM-GG`).
+
+```sh
+# Postgres usa e getta avviato come sotto (punto 1), poi:
+export ANTHROPIC_API_KEY=...  MISTRAL_API_KEY=...   # mai nel repo
+export EVAL_DATABASE_URL=postgresql://postgres:eval@127.0.0.1:55432/postgres
+make eval                      # stima 0,30–0,60 USD
+docker rm -f -v spesometro-eval-pg
+```
 
 ## Matching: rigioco e report
 
@@ -13,7 +39,9 @@ nell'immagine Docker.
 di data, a catalogo vuoto, con la stessa orchestrazione del `Job` di matching e il modello di
 testo scelto (`--provider` o `TEXT_PROVIDER`, default `mistral`; chiave in `MISTRAL_API_KEY` o
 `ANTHROPIC_API_KEY`). Scrive `data/predizioni/<modello>/matching/rigioco.json`, fuori da git.
-`report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`.
+`report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`,
+con la sezione «Matching nel tempo»: scontrino dopo scontrino (per data), quante righe si
+risolvono senza modello (regola, alias, trigrammi) e quante di queste sono giuste.
 
 Il rigioco ha bisogno di un **Postgres usa e getta in locale**, che il comando non avvia: l'URL
 arriva da `--database-url` o da `EVAL_DATABASE_URL` (mai da `DATABASE_URL`, che è quella
