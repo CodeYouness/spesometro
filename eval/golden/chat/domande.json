@@ -1,6 +1,6 @@
 {
-  "versione": "1",
-  "data": "2026-12-07",
+  "versione": "2",
+  "data": "2026-12-08",
   "nota": "Domande sui dati sintetici dello scenario demo (ADR 0028). Le attese si calcolano dallo scenario del giorno della corsa: vedi spesometro_eval.golden_chat.",
   "offerte_aggiuntive": [
     {
@@ -56,14 +56,14 @@
     {
       "id": "q08",
       "tipo": "sql",
-      "domanda": "Quanto ho speso di banane nelle ultime due settimane?",
-      "attesa": {"calcolo": "spesa", "gruppi": ["banane"], "giorni": 14}
+      "domanda": "Cosa mi sta finendo?",
+      "attesa": {"calcolo": "in_esaurimento", "entro_giorni": 2}
     },
     {
       "id": "q09",
       "tipo": "sql",
-      "domanda": "Quanti chili di patate ho comprato negli ultimi 100 giorni?",
-      "attesa": {"calcolo": "quantita", "gruppo": "patate", "giorni": 100}
+      "domanda": "Il caffè sta per finire? Rispondi con sì o no, poi spiega in breve.",
+      "attesa": {"calcolo": "sta_finendo", "gruppo": "caffe"}
     },
     {
       "id": "q10",

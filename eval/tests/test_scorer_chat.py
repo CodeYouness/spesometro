@@ -10,6 +10,7 @@ from spesometro_eval.golden_chat import (
     AttesaNumero,
     AttesaOfferta,
     AttesaParole,
+    AttesaSiNo,
 )
 from spesometro_eval.scorer_chat import (
     EsitoDomanda,
@@ -70,6 +71,31 @@ def test_parole_tutte_presenti() -> None:
     assert _valuta(attesa, "Da Coop: Arance a 1,79 €/kg e mele a 2,49 €/kg.").corretta
     esito = _valuta(attesa, "Solo arance.")
     assert not esito.corretta and "mele" in esito.motivo
+
+
+@pytest.mark.parametrize(
+    ("testo", "si"),
+    [
+        ("Sì, il caffè finisce tra circa 3 giorni.", True),
+        ("si: tra 3 giorni.", True),
+        ("«Sì» — tra 3 giorni.", True),
+        ("No, ne hai ancora per due settimane.", False),
+        ("NO. Ne hai ancora.", False),
+    ],
+)
+def test_si_no_dalla_prima_parola(testo: str, si: bool) -> None:
+    assert _valuta(AttesaSiNo(si), testo).corretta
+    esito = _valuta(AttesaSiNo(not si), testo)
+    assert not esito.corretta and "atteso" in esito.motivo
+
+
+@pytest.mark.parametrize(
+    "testo", ["Il caffè finisce tra 3 giorni: sì.", "Nota: no", "Simile al latte.", "Non so."]
+)
+def test_si_no_senza_risposta_in_testa(testo: str) -> None:
+    esito = _valuta(AttesaSiNo(True), testo)
+    assert not esito.corretta
+    assert esito.motivo == "non comincia con sì o no" or "atteso" in esito.motivo
 
 
 def test_nessun_dato() -> None:

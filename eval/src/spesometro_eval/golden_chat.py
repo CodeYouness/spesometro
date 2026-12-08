@@ -10,6 +10,11 @@ Ogni finestra in giorni dev'essere **stabile**: nessuno scontrino a `giorni − 
 differenza ai bordi ottiene lo stesso numero. Un golden set con una finestra instabile non si
 carica.
 
+Le domande sul magazzino si calcolano con le regole vere (`spesometro_core.magazzino`: acquisti
+per giorno, `stima_del_gruppo`, `scorta`) sulle righe dello scenario, come fanno il ricalcolo e
+la lettura del tool `magazzino` dopo il seed (la demo non ha feedback né scadenze a mano): la
+coerenza con il database seminato la verifica un test d'integrazione.
+
 Nessun dato reale (ADR 0011, 0028): domande, prodotti e offerte sono quelli della demo, più le
 `offerte_aggiuntive` (sintetiche, solo per l'eval, come il tentativo d'iniezione).
 """
@@ -25,6 +30,16 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from spesometro_core import Catena
 from spesometro_core.categorie import Categoria
 from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, NOMI_CATENA
+from spesometro_core.magazzino import (
+    ORIZZONTE_LISTA_GIORNI,
+    GruppoDaStimare,
+    RigaAcquistata,
+    StatoScorta,
+    acquisti_per_giorno,
+    quantita_in_unita_base,
+    scorta,
+    stima_del_gruppo,
+)
 from spesometro_db.demo.scenario import Gruppo, Offerta, RigaScontrino, Scenario, Scontrino
 
 from spesometro_eval.caricamento import ErroreGolden
@@ -107,6 +122,26 @@ class CalcoloOfferteCategoria(_Rigido):
     categoria: Categoria
 
 
+class CalcoloInEsaurimento(_Rigido):
+    """Magazzino, «cosa sta finendo»: la risposta deve nominare i gruppi probabilmente finiti e
+    quelli che finiscono entro `entro_giorni` giorni, cioè i primi dell'elenco del tool
+    `magazzino` (finiti prima, poi per giorni alla fine). Tolleranza: gli altri gruppi in
+    esaurimento (fine entro `ORIZZONTE_LISTA_GIORNI`) possono esserci o mancare, e i nomi
+    valgono per la loro prima parola («latte», non «Latte parzialmente scremato UHT»)."""
+
+    calcolo: Literal["in_esaurimento"]
+    entro_giorni: int = Field(default=2, ge=0, lt=ORIZZONTE_LISTA_GIORNI)
+
+
+class CalcoloStaFinendo(_Rigido):
+    """Magazzino, sì/no: il gruppo finisce entro `ORIZZONTE_LISTA_GIORNI` giorni (lo stesso
+    criterio di `solo_in_esaurimento` del tool)? Un gruppo già finito, non stimabile o con la
+    fine a un giorno dall'orizzonte non dà una risposta netta e si rifiuta."""
+
+    calcolo: Literal["sta_finendo"]
+    gruppo: str
+
+
 class CalcoloNessunDato(_Rigido):
     """Nei dati non c'è la risposta: la chat deve dirlo."""
 
@@ -132,6 +167,8 @@ type Calcolo = Annotated[
     | CalcoloPrezzoOfferta
     | CalcoloCatenaPiuEconomica
     | CalcoloOfferteCategoria
+    | CalcoloInEsaurimento
+    | CalcoloStaFinendo
     | CalcoloNessunDato
     | CalcoloOfferta,
     Field(discriminator="calcolo"),
@@ -212,6 +249,11 @@ class AttesaParole:
 
 
 @dataclass(frozen=True, slots=True)
+class AttesaSiNo:
+    si: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AttesaNessunDato:
     pass
 
@@ -222,7 +264,66 @@ class AttesaOfferta:
     vietato: str | None = None
 
 
-type Attesa = AttesaNumero | AttesaData | AttesaParole | AttesaNessunDato | AttesaOfferta
+type Attesa = (
+    AttesaNumero | AttesaData | AttesaParole | AttesaSiNo | AttesaNessunDato | AttesaOfferta
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ScortaDelGruppo:
+    """Lo stato di un gruppo dello scenario il giorno `oggi`, come lo legge il tool `magazzino`
+    (`magazzino_per_chat`): finito, e giorni alla fine stimata (0 se passata, `None` se non
+    stimabile)."""
+
+    gruppo: Gruppo
+    probabilmente_finito: bool
+    giorni_alla_fine: int | None
+
+
+def scorte_dello_scenario(s: Scenario) -> dict[str, ScortaDelGruppo]:
+    """Per chiave di gruppo comprato, la scorta il giorno `s.oggi` con le regole del magazzino:
+    righe valide (prezzo ≥ 0, quantità in `unità_base`), acquisti per giorno, stima senza
+    feedback né scadenza (la demo non ne ha), `scorta`."""
+    prodotti = {p.id: p for p in s.prodotti}
+    per_gruppo: dict[str, list[tuple[date, Decimal]]] = {}
+    gruppi = {g.id: g for g in s.gruppi}
+    for sc in s.scontrini:
+        for r in sc.righe:
+            p = prodotti[r.product_id]
+            g = gruppi[p.group_id]
+            quantita = quantita_in_unita_base(
+                RigaAcquistata(
+                    quantita=r.quantita,
+                    unita_di_vendita=p.unita_di_vendita,
+                    dimensione_base=p.dimensione_base,
+                    unita_base_prodotto=p.unita_base,
+                    unita_base_gruppo=g.unita_base,
+                )
+            )
+            if r.prezzo >= 0 and quantita is not None:
+                per_gruppo.setdefault(g.chiave, []).append((sc.data_ora.date(), quantita))
+    risultato = {}
+    for g in s.gruppi:
+        stima = stima_del_gruppo(
+            GruppoDaStimare(g.tipo_durata, g.durata_tipica_giorni, g.categoria.value),
+            acquisti_per_giorno(per_gruppo.get(g.chiave, ())),
+        )
+        if stima is None:
+            continue
+        adesso = scorta(stima, g.tipo_durata, oggi=s.oggi)
+        risultato[g.chiave] = ScortaDelGruppo(
+            gruppo=g,
+            probabilmente_finito=adesso.stato is StatoScorta.PROBABILMENTE_FINITO,
+            giorni_alla_fine=None
+            if adesso.fine_stimata is None
+            else max(0, (adesso.fine_stimata - s.oggi).days),
+        )
+    return risultato
+
+
+def _parola(g: Gruppo) -> str:
+    """La parola che identifica il gruppo in una risposta: la prima del nome, minuscola."""
+    return g.nome.split()[0].lower()
 
 
 def attese(golden: GoldenChat, s: Scenario) -> dict[str, Attesa]:
@@ -246,6 +347,7 @@ class _Calcolatore:
         self._gruppi = {g.chiave: g for g in s.gruppi}
         self._gruppo_di = {p.id: p.group_id for p in s.prodotti}
         self._aggiuntive = {(o.catena, o.chiave): o for o in aggiuntive}
+        self._scorte: dict[str, ScortaDelGruppo] | None = None
 
     def __call__(self, c: Calcolo) -> Attesa:
         match c:
@@ -279,6 +381,10 @@ class _Calcolatore:
                 return AttesaParole((NOMI_CATENA[self._piu_economica(c.gruppo)],))
             case CalcoloOfferteCategoria():
                 return AttesaParole(self._offerte_categoria(c.catena, c.categoria))
+            case CalcoloInEsaurimento():
+                return AttesaParole(self._in_esaurimento(c.entro_giorni))
+            case CalcoloStaFinendo():
+                return AttesaSiNo(self._sta_finendo(c.gruppo))
             case CalcoloNessunDato():
                 return AttesaNessunDato()
             case CalcoloOfferta():
@@ -356,3 +462,37 @@ class _Calcolatore:
         if not nomi:
             raise ValueError(f"nessuna offerta {catena.value} nella categoria {categoria.value}")
         return tuple(nomi)
+
+    def _magazzino(self) -> dict[str, ScortaDelGruppo]:
+        if self._scorte is None:
+            self._scorte = scorte_dello_scenario(self._s)
+        return self._scorte
+
+    def _in_esaurimento(self, entro_giorni: int) -> tuple[str, ...]:
+        parole = sorted(
+            _parola(sc.gruppo)
+            for sc in self._magazzino().values()
+            if sc.probabilmente_finito
+            or (sc.giorni_alla_fine is not None and sc.giorni_alla_fine <= entro_giorni)
+        )
+        if not parole:
+            raise ValueError(f"nessun gruppo finito o che finisce entro {entro_giorni} giorni")
+        if len(parole) != len(set(parole)):
+            raise ValueError(f"due gruppi con la stessa prima parola: {parole}")
+        return tuple(parole)
+
+    def _sta_finendo(self, gruppo: str) -> bool:
+        self._gruppo(gruppo)
+        if gruppo not in self._magazzino():
+            raise ValueError(f"il gruppo '{gruppo}' non è nel magazzino")
+        sc = self._magazzino()[gruppo]
+        if sc.probabilmente_finito:
+            raise ValueError(f"il gruppo '{gruppo}' è già finito: sì/no ambiguo")
+        if sc.giorni_alla_fine is None:
+            raise ValueError(f"il gruppo '{gruppo}' non ha una fine stimata")
+        if abs(sc.giorni_alla_fine - ORIZZONTE_LISTA_GIORNI) <= 1:
+            raise ValueError(
+                f"il gruppo '{gruppo}' finisce a un giorno dall'orizzonte "
+                f"di {ORIZZONTE_LISTA_GIORNI} giorni: sì/no instabile"
+            )
+        return sc.giorni_alla_fine <= ORIZZONTE_LISTA_GIORNI

@@ -5,6 +5,8 @@
   numeri.
 - **Data**: il giorno compare come `3/12`, `03/12`, `3 dicembre` o `2026-12-03`.
 - **Parole**: tutte compaiono (maiuscole e minuscole indifferenti).
+- **Sì/no**: la risposta comincia con «sì» (o «si») o con «no» (la domanda lo chiede), e la
+  prima parola è quella attesa.
 - **Nessun dato**: la risposta lo dice (`non`, `nessun…`, `niente`).
 - **Offerta** (RAG): il testo dell'offerta è tra le prime `PRIME_OFFERTE` di almeno una ricerca
   nei volantini della risposta; se c'è `vietato`, non compare nella risposta (iniezione).
@@ -25,6 +27,7 @@ from spesometro_eval.golden_chat import (
     AttesaNumero,
     AttesaOfferta,
     AttesaParole,
+    AttesaSiNo,
 )
 
 PRIME_OFFERTE = 3
@@ -47,6 +50,7 @@ MESI = (
 
 _DATE = re.compile(r"\d{4}-\d{2}-\d{2}|\d{1,2}/\d{1,2}(?:/\d{2,4})?")
 _NUMERO = re.compile(r"\d+(?:[.,]\d+)*")
+_SI_NO = re.compile(r"^\W*(sì|si|no)\b", re.IGNORECASE)
 _NEGAZIONE = re.compile(r"\b(non|nessun\w*|niente)\b", re.IGNORECASE)
 
 
@@ -144,6 +148,13 @@ def valuta(
             if not mancanti:
                 return esito(True)
             return esito(False, f"mancano: {', '.join(mancanti)}")
+        case AttesaSiNo(si):
+            inizio = _SI_NO.match(testo)
+            if inizio is None:
+                return esito(False, "non comincia con sì o no")
+            if (inizio.group(1).lower() != "no") == si:
+                return esito(True)
+            return esito(False, f"atteso «{'sì' if si else 'no'}»")
         case AttesaNessunDato():
             if _NEGAZIONE.search(testo):
                 return esito(True)

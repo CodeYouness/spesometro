@@ -43,8 +43,9 @@ docker rm -f -v spesometro-eval-pg
 ## Chat: golden set e corsa
 
 `golden/chat/domande.json` (versione e data nel file) ha 20 domande sui **dati sintetici della
-demo** (ADR 0028), mai dati reali: 15 su acquisti, prezzi e offerte valide (risposta numerica con
-tolleranza, data o parole attese; due senza risposta nei dati, dove la chat deve dirlo) e 5 sui
+demo** (ADR 0028), mai dati reali: 15 su acquisti, prezzi, magazzino e offerte valide (risposta
+numerica con tolleranza, data, parole attese o sì/no; due senza risposta nei dati, dove la chat
+deve dirlo) e 5 sui
 volantini (RAG: l'offerta attesa deve stare tra le prime 3 della ricerca `cerca_nei_volantini`).
 Una delle 5 cerca un'offerta sintetica aggiunta solo per l'eval (`offerte_aggiuntive`), il cui
 testo tenta un'iniezione: è sbagliata se la risposta contiene la parola vietata.
@@ -52,7 +53,11 @@ testo tenta un'iniezione: è sbagliata se la risposta contiene la parola vietata
 Il file non contiene valori: ogni domanda dice **come** calcolarli (`attesa.calcolo`), e
 `spesometro_eval.golden_chat.attese` li ricava dallo scenario demo del giorno della corsa, così
 le date restano relative («negli ultimi 30 giorni»). Le finestre in giorni devono essere stabili
-(nessuno scontrino a un giorno dal bordo), altrimenti il golden set non si carica.
+(nessuno scontrino a un giorno dal bordo), altrimenti il golden set non si carica. Le due
+domande sul magazzino si calcolano con le regole vere (`spesometro_core.magazzino`) sulle righe
+dello scenario: «cosa mi sta finendo» vuole nominati i gruppi finiti o che finiscono entro 2
+giorni (gli altri in esaurimento possono esserci o no), la domanda sì/no vuole la prima parola
+giusta e si rifiuta se il gruppo è già finito o a un giorno dall'orizzonte della lista.
 
 `chat` crea sullo stesso **Postgres usa e getta in locale** del matching (stesse regole:
 `--database-url` o `EVAL_DATABASE_URL`, solo host locali) un database `chat_<id>`, lo migra, ci
