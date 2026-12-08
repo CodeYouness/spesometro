@@ -12,10 +12,11 @@ from spesometro_core import Catena
 from spesometro_core.chat import FonteMagazzino, FonteOfferte, FonteScontrini
 from spesometro_core.provider.finto import IncorporatoreFinto
 from spesometro_core.scontrino import oggi_in_italia
-from spesometro_db import create_engine, create_session_factory
+from spesometro_db import chat_strumenti, create_engine, create_session_factory
 from spesometro_db.chat_strumenti import StrumentiChat
 from spesometro_db.embedding import incorpora_offerte
 from spesometro_db.magazzino import ricalcola_magazzino
+from sqlalchemy.exc import OperationalError
 
 from packages.db.tests.integration.dati_magazzino import (
     Fabbrica,
@@ -223,6 +224,24 @@ async def test_cerca_nei_volantini_trova_anche_le_non_abbinate_e_paga_l_embeddin
     assert esito.costo_usd > 0
     assert esito.fonti[0] == FonteOfferte(Catena.LIDL, date(2026, 12, 13), (5,))
     assert json.loads(tutte.testo)["offerte"][0]["testo"] == "Tonno al naturale"
+
+
+async def test_cerca_nei_volantini_tiene_il_costo_se_la_lettura_fallisce(
+    fabbrica: Fabbrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    uid = await utente(fabbrica)
+
+    async def guasta(*_: object, **__: object) -> None:
+        raise OperationalError("SELECT", {}, Exception("giù"))
+
+    monkeypatch.setattr(chat_strumenti, "offerte_vicine", guasta)
+    strumenti = _strumenti(fabbrica, uid, incorporatore=IncorporatoreFinto())
+
+    esito = await strumenti.esegui("cerca_nei_volantini", '{"domanda": "tonno"}')
+
+    assert "errore" in json.loads(esito.testo)
+    assert esito.costo_usd > 0
+    assert esito.token > 0
 
 
 async def test_senza_incorporatore_la_ricerca_non_e_offerta(fabbrica: Fabbrica) -> None:

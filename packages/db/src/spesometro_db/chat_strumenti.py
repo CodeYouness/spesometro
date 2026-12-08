@@ -7,6 +7,7 @@ costruiscono dai risultati, mai dal testo del modello. Senza UI: lo usano la pag
 l'eval della chat.
 """
 
+import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -34,11 +35,14 @@ from spesometro_core.chat import (
 from spesometro_core.enumerazioni import Catena
 from spesometro_core.provider.chat import DefinizioneTool, Incorporatore
 from spesometro_core.provider.listino import costo_usd
+from sqlalchemy.exc import SQLAlchemyError
 
 from spesometro_db.chat import acquisti, magazzino_per_chat, offerte_simili, offerte_vicine
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.verdetti import OffertaConVerdetto, offerte_con_verdetto
 from spesometro_db.volantini import OffertaLetta, offerte_per_id
+
+log = logging.getLogger(__name__)
 
 # --- Tool -------------------------------------------------------------------------------------
 
@@ -237,11 +241,27 @@ class StrumentiChat:
         assert self._incorporatore is not None
         incorporamento = await self._incorporatore.incorpora([arg.domanda])
         costo = costo_usd(incorporamento.modello, incorporamento.token, 0)
+        try:
+            return await self._offerte_vicine(
+                arg, incorporamento.vettori[0], costo, incorporamento.token
+            )
+        except SQLAlchemyError:
+            # L'embedding è già pagato: il costo resta anche se la lettura non riesce.
+            log.warning("Chat: ricerca nei volantini non riuscita (lettura dal database)")
+            return EsitoTool(
+                in_json({"errore": "il tool cerca_nei_volantini non è riuscito a leggere i dati"}),
+                costo_usd=costo,
+                token=incorporamento.token,
+            )
+
+    async def _offerte_vicine(
+        self, arg: ArgomentiCercaNeiVolantini, vettore: Sequence[float], costo: Decimal, token: int
+    ) -> EsitoTool:
         async with self._session_factory() as session:
             vicine = await offerte_vicine(
                 session,
                 user_id=self._user_id,
-                vettore=incorporamento.vettori[0],
+                vettore=vettore,
                 valide_il=self._oggi if arg.solo_valide else None,
                 limite=OFFERTE_DALLA_RICERCA,
             )
@@ -266,4 +286,4 @@ class StrumentiChat:
                 for o in ordinate
             ]
         }
-        return EsitoTool(in_json(risultato), _fonti_offerte(ordinate), costo, incorporamento.token)
+        return EsitoTool(in_json(risultato), _fonti_offerte(ordinate), costo, token)

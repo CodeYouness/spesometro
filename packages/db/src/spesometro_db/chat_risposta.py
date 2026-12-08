@@ -172,6 +172,7 @@ async def rispondi(
                 chiamati.append(chiamata.nome)
                 esito = await _esegui_tool(strumenti, chiamata.nome, chiamata.argomenti)
                 conti.costo_usd += esito.costo_usd
+                conti.token_ingresso += esito.token
                 fonti.extend(esito.fonti)
                 messaggi.append(
                     MessaggioChat(
