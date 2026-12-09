@@ -20,7 +20,7 @@ from spesometro_eval.caricamento import (
 )
 from spesometro_eval.corsa_chat import PredizioneChat, leggi_predizioni_chat
 from spesometro_eval.corsa_simulatore import NOME_PREDIZIONE as FILE_SIMULATORE
-from spesometro_eval.corsa_simulatore import PredizioneSimulatore
+from spesometro_eval.corsa_simulatore import PredizioneSimulatore, semi_scritti
 from spesometro_eval.corsa_simulatore import leggi_predizione as leggi_simulatore
 from spesometro_eval.golden_chat import GoldenChat
 from spesometro_eval.modelli import PredizioneMatching
@@ -33,6 +33,7 @@ from spesometro_eval.report_simulatore import (
 from spesometro_eval.report_simulatore import (
     sezione_carrello,
     sezione_magazzino,
+    sezione_semi,
     sezione_verdetto,
     valuta,
 )
@@ -57,6 +58,95 @@ LIMITI = [
 ]
 
 
+MINACCE = [
+    "**Golden set precompilato da un modello.** Scontrini, pagine di volantino e righe del "
+    "matching sono stati precompilati da un modello e verificati a mano: un errore sistematico "
+    "del modello sfuggito alla verifica lo favorisce nel confronto, e favorisce chi ragiona "
+    "come lui.",
+    "**Regola `volantino-v2` vista dopo.** La regola del `testo_grezzo` delle pagine è stata "
+    "ricavata dalle annotazioni dopo aver visto le predizioni `volantino-v1` sulle stesse 7 "
+    "pagine (ADR 0019): il numero v2 è misurato sui dati usati per scriverla, nessuna pagina "
+    "tenuta da parte.",
+    "**Prompt `chat-v3` sulle stesse domande.** Prompt e tool della chat sono stati rifiniti "
+    "guardando le risposte sulle domande del golden set della chat, poi misurati sulle stesse "
+    "domande: senza domande mai viste il numero è ottimista.",
+    "**Simulatore senza errori di estrazione.** Le famiglie simulate entrano con righe, "
+    "prezzi e abbinamenti giusti (nessun errore di estrazione né di matching): magazzino, "
+    "verdetto e carrello misurano le regole dell'app nel caso migliore, non la catena intera.",
+    "**Simulatore scritto da noi.** Consumi, prezzi e offerte seguono regole scelte da noi "
+    "(ADR 0033): le metriche dicono quanto l'app recupera quelle regole, non quanto vale su "
+    "famiglie vere; per questo c'è la baseline «mai finito» accanto all'accuratezza.",
+    "**Chat senza RAGAS.** Lo scorer della chat controlla numeri, date, parole attese e "
+    "offerte trovate, non fedeltà e pertinenza del testo libero (ADR 0035): una risposta "
+    "giusta con una frase inventata accanto passa.",
+    "**Una sola famiglia vera.** Scontrini e volantini del golden set vengono da una famiglia "
+    "e da tre catene: gli intervalli di confidenza coprono il caso, non la varietà.",
+]
+"""Minacce alla validità (rifiniture 13): cosa può far sembrare i numeri migliori del vero."""
+
+CONFRONTI_TRA_MODELLI = [
+    (
+        "Estrazione scontrini: Haiku 5.5 contro Opus 5.5",
+        "report-ripetizioni-1-2026-12-05.md",
+        "sì",
+        "stesso prompt `scontrino-v2`, stessi 10 scontrini, 3 giri completi a testa",
+    ),
+    (
+        "Estrazione scontrini: Haiku 5.5 contro Sonnet 5.5",
+        "report-ripetizioni-1-2026-12-05.md",
+        "no",
+        "Sonnet copia aliquota IVA e prezzo nel `testo_grezzo`: le righe non si allineano e "
+        "contano come mancanti (artefatto dello scorer, non errori di lettura)",
+    ),
+    (
+        "Estrazione scontrini: Haiku 5.5 contro Mistral Small 4",
+        "report-ripetizioni-1-2026-12-05.md",
+        "no",
+        "2 giri Mistral su 3 parziali (429 e output non valido): gli scontrini mancanti contano "
+        "come estrazione vuota",
+    ),
+    (
+        "Volantini: `volantino-v1` contro `volantino-v2`",
+        "report-golden-1-2026-12-02-*.md",
+        "no",
+        "la regola v2 è ricavata dalle stesse pagine su cui si misura (ADR 0019)",
+    ),
+    (
+        "Matching: Haiku 5.5, Opus 5.5, Sonnet 5.5, Mistral Small 4",
+        "report-ripetizioni-1-2026-12-05.md",
+        "sì",
+        "stesso golden set e prompt `matching-v1`, 6 giri a testa; un giro solo oscilla molto",
+    ),
+    (
+        "Matching: Haiku 5.5 a effort low, high, xhigh",
+        "report-ripetizioni-1-2026-12-05-haiku-*.md",
+        "sì",
+        "stesso modello e prompt, 6 giri per effort",
+    ),
+    (
+        "Matching: Gemini 3.5 Flash-Lite contro Haiku 5.5 xhigh",
+        "report-ripetizioni-1-2026-12-06-openrouter.md",
+        "sì",
+        "6 giri a testa sullo stesso golden set; Gemini via OpenRouter, fuori dalla produzione",
+    ),
+    (
+        "Estrazione: modelli OpenRouter (GPT-6 Luna, MiMo) contro Haiku 5.5",
+        "report-ripetizioni-1-2026-12-06-openrouter.md",
+        "no",
+        "1 solo giro valido su 3 per GPT-6 Luna (schema strict e date non valide), MiMo fermato "
+        "a mano dopo 2 giri",
+    ),
+    (
+        "Chat: Haiku 5.5 contro Mistral Small 4",
+        "report-finale-2026-12-08.md",
+        "sì, con riserva",
+        "stesso prompt e stesse domande, 3 giri a testa; il prompt è nato con Mistral come "
+        "unico modello, e le domande sono state viste mentre lo si scriveva",
+    ),
+]
+"""Confronti tra modelli già versionati, con il giudizio «equo sì/no» (rifiniture 13)."""
+
+
 @dataclass
 class Corsa:
     """Ciò che `make eval` ha scritto in una cartella, già letto."""
@@ -65,6 +155,7 @@ class Corsa:
     rigiochi: list[PredizioneMatching] = field(default_factory=list)
     chat: dict[str, list[PredizioneChat]] = field(default_factory=dict)
     simulatore: PredizioneSimulatore | None = None
+    semi: list[PredizioneSimulatore] = field(default_factory=list)
 
 
 def leggi_corsa(cartella: Path) -> Corsa:
@@ -83,6 +174,7 @@ def leggi_corsa(cartella: Path) -> Corsa:
     file_sim = cartella / CARTELLA_SIMULATORE / FILE_SIMULATORE
     if file_sim.is_file():
         corsa.simulatore = leggi_simulatore(file_sim)
+    corsa.semi = [leggi_simulatore(f) for f in semi_scritti(cartella / CARTELLA_SIMULATORE)]
     return corsa
 
 
@@ -140,7 +232,9 @@ def _riepilogo(
             (
                 "Estrazione scontrini",
                 f"cifre errate {percentuale(m.cifre_errate)} su {len(annotati)} scontrini "
-                f"({_modelli([p.modello for _, p in corsa.estrazione.scontrini])})",
+                f"({_modelli([p.modello for _, p in corsa.estrazione.scontrini])}): sulle "
+                f"righe allineate {percentuale(m.cifre_errate_allineate)}, righe annotate non "
+                f"allineate {percentuale(m.righe_mancanti)}",
             )
         )
     else:
@@ -273,6 +367,8 @@ def costruisci_report_finale(
             f"giorno {s.oggi.isoformat()} (ADR 0033), lette con le funzioni della produzione.",
         ]
         testo += _abbassa("Magazzino", "\n".join(sezione_magazzino(magazzino)))
+    if corsa.semi:
+        testo += ["", *sezione_semi(corsa.semi)]
     testo += ["", "## Forecasting", "", "Non fatto: facoltativo nella SPEC (§5), ADR 0009."]
     if corsa.simulatore is not None:
         testo += _abbassa("Verdetto offerte", "\n".join(sezione_verdetto(verdetto)))
@@ -281,6 +377,15 @@ def costruisci_report_finale(
     if golden_chat is not None and corsa.chat:
         testo += _abbassa("Chat", costruisci_report_chat_modelli(golden_chat, corsa.chat))
     testo += ["", "## Limiti", "", *[f"- {limite}" for limite in LIMITI]]
+    testo += ["", "## Minacce alla validità", "", *[f"- {m}" for m in MINACCE]]
+    testo += [
+        "",
+        "## Confronti tra modelli: equi o no",
+        "",
+        "| Confronto | Report | Equo | Perché |",
+        "|---|---|---|---|",
+        *[f"| {c} | `{r}` | {e} | {p} |" for c, r, e, p in CONFRONTI_TRA_MODELLI],
+    ]
     costi = costi_per_provider(corsa)
     testo += [
         "",

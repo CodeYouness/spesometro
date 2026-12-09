@@ -8,7 +8,7 @@ import pytest
 from spesometro_eval.caricamento import carica_golden, carica_golden_matching
 from spesometro_eval.cli import main
 from spesometro_eval.corsa_chat import PredizioneChat, RispostaRegistrata, scrivi_predizione
-from spesometro_eval.corsa_simulatore import EsitoFamiglia, PredizioneSimulatore
+from spesometro_eval.corsa_simulatore import EsitoFamiglia, PredizioneSimulatore, scrivi_seme
 from spesometro_eval.corsa_simulatore import scrivi_predizione as scrivi_simulatore
 from spesometro_eval.golden_chat import carica_golden_chat
 from spesometro_eval.modelli import PredizioneScontrino
@@ -58,15 +58,16 @@ def _corsa_finta(cartella: Path, dati: Path) -> None:
             ],
         )
         scrivi_predizione(cartella, corsa, giro=giro)
-    scrivi_simulatore(
-        cartella / "simulatore",
-        PredizioneSimulatore(
-            seme=1,
+    for seme in (1, 2):
+        predizione = PredizioneSimulatore(
+            seme=seme,
             famiglie=1,
             oggi=OGGI,
             esiti=[EsitoFamiglia(indice=0, magazzino=[], verdetti=[], proposte=[])],
-        ),
-    )
+        )
+        if seme == 1:
+            scrivi_simulatore(cartella / "simulatore", predizione)
+        scrivi_seme(cartella / "simulatore", predizione)
 
 
 def test_costi_per_provider_con_embedding_della_chat_a_mistral(tmp_path: Path) -> None:
@@ -108,18 +109,30 @@ def test_report_finale_riepilogo_di_otto_righe_sezioni_e_costo(tmp_path: Path) -
         "Chat",
     ]
     assert "cifre errate 0,0%" in righe[0]
+    assert "sulle righe allineate 0,0%" in righe[0] and "non allineate 0,0%" in righe[0]
     assert "non misurato in questa corsa" in righe[2]
     assert "(2 giri)" in righe[7]
     sezioni = [r[3:] for r in report.splitlines() if r.startswith("## ")]
-    assert sezioni[:7] == [
+    assert sezioni[:8] == [
         "Riepilogo",
         "Estrazione: scontrini e volantini",
         "Magazzino",
+        "Simulatore su più semi",
         "Forecasting",
         "Verdetto offerte",
         "Carrello",
         "Limiti del simulatore",
     ]
+    assert "| Cifre errate sulle righe allineate | 0,0% | 0,0–0,0% |" in report
+    assert "2 semi (1–2)" in report
+    # Rifiniture 13: minacce alla validità e confronti tra modelli dichiarati equi o no.
+    for sezione in ("Minacce alla validità", "Confronti tra modelli: equi o no"):
+        assert sezione in sezioni
+    minacce = report.split("## Minacce alla validità")[1].split("\n## ")[0]
+    for parola in ("precompilat", "volantino-v2", "chat-v3", "errori di estrazione"):
+        assert parola in minacce
+    equi = report.split("## Confronti tra modelli: equi o no")[1].split("\n## ")[0]
+    assert "| sì |" in equi and "| no |" in equi
     assert "\n# " not in report.split("\n", 1)[1]  # un solo titolo di primo livello
     assert "Commit `abc1234`" in report
     assert "| **Totale** |" in report

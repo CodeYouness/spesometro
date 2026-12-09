@@ -52,6 +52,7 @@ from spesometro_eval.corsa_chat import Servizi, corri_su_database_nuovo, leggi_p
 from spesometro_eval.corsa_chat import scrivi_predizione as scrivi_predizione_chat
 from spesometro_eval.corsa_simulatore import corri_su_database_nuovo as corri_simulatore
 from spesometro_eval.corsa_simulatore import scrivi_predizione as scrivi_predizione_simulatore
+from spesometro_eval.corsa_simulatore import scrivi_seme
 from spesometro_eval.golden_chat import attese as attese_chat
 from spesometro_eval.golden_chat import carica_golden_chat
 from spesometro_eval.modelli import (
@@ -78,7 +79,7 @@ from spesometro_eval.report_finale import (
     leggi_corsa,
 )
 from spesometro_eval.report_matching import costruisci_report_matching
-from spesometro_eval.report_simulatore import costruisci_report_simulatore
+from spesometro_eval.report_simulatore import costruisci_report_simulatore, sezione_semi
 from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
     VARIABILE_DATABASE,
@@ -274,6 +275,12 @@ def _parser() -> argparse.ArgumentParser:
     )
     sim.add_argument("--seme", type=int, default=1)
     sim.add_argument("--famiglie", type=int, default=20)
+    sim.add_argument(
+        "--semi",
+        type=int,
+        default=1,
+        help="semi consecutivi da --seme (media e deviazione nel report; ognuno in semi/)",
+    )
     sim.add_argument("--oggi", type=date.fromisoformat, help="giorno della corsa, AAAA-MM-GG")
     sim.add_argument(
         "--out", type=Path, default=DATA / "simulatore", help="cartella degli esiti (fuori da git)"
@@ -680,13 +687,26 @@ def _simulatore(args: argparse.Namespace) -> int:
     url = url_del_database(args.database_url, os.environ)
     if args.famiglie < 1:
         raise ErroreRigioco("--famiglie deve essere almeno 1")
+    if args.semi < 1:
+        raise ErroreRigioco("--semi deve essere almeno 1")
     oggi = args.oggi or oggi_in_italia()
-    predizione = corri_simulatore(url, seme=args.seme, n=args.famiglie, oggi=oggi)
-    esiti = scrivi_predizione_simulatore(args.out, predizione)
+    predizioni = [
+        corri_simulatore(url, seme=seme, n=args.famiglie, oggi=oggi)
+        for seme in range(args.seme, args.seme + args.semi)
+    ]
+    # Il primo seme resta al solito posto (lo legge il report finale); con più semi ognuno
+    # anche in `semi/seme-<k>/`.
+    esiti = scrivi_predizione_simulatore(args.out, predizioni[0])
+    testo = costruisci_report_simulatore(predizioni[0])
+    if args.semi > 1:
+        for predizione in predizioni:
+            scrivi_seme(args.out, predizione)
+        testo += "\n" + "\n".join(sezione_semi(predizioni)) + "\n"
     args.report.mkdir(parents=True, exist_ok=True)
     report = args.report / f"report-simulatore-{oggi.isoformat()}.md"
-    report.write_text(costruisci_report_simulatore(predizione))
-    print(f"OK: {args.famiglie} famiglie, esiti in {esiti}, report in {report}")
+    report.write_text(testo)
+    semi = f", {args.semi} semi" if args.semi > 1 else ""
+    print(f"OK: {args.famiglie} famiglie{semi}, esiti in {esiti}, report in {report}")
     return 0
 
 

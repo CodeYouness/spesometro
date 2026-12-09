@@ -1,0 +1,5 @@
+# 0035 — Eval: niente RAGAS, scorer deterministici a tolleranza numerica, intervalli dichiarati
+
+**Contesto:** SPEC §5 chiede RAGAS sulle domande della chat sui volantini; la revisione del 9/12 (rifiniture 13) chiede metriche oneste: cause degli errori separate, baseline, intervalli.
+**Decisione:** RAGAS non si fa (servirebbe un modello giudice in più, con costo e varianza propri, per 4–5 domande); la chat si misura con lo scorer deterministico (numero a tolleranza, date, parole attese, sì/no, offerta tra le prime trovate dalla ricerca, iniezione respinta); l'estrazione separa le cifre errate sulle righe allineate dalle righe non allineate, con bootstrap per scontrino; i volantini con Wilson; il magazzino con la baseline «mai finito» e su 20 semi.
+**Conseguenze:** nessuna misura di fedeltà o pertinenza del testo libero della risposta: una risposta con l'offerta giusta ma una frase inventata accanto passa. Il report finale lo dichiara tra le minacce alla validità, accanto ai confronti tra modelli giudicati equi o no.

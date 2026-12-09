@@ -7,6 +7,7 @@ from spesometro_core.estrazione_pagina_volantino import MotivoScarto
 from spesometro_core.provider.anthropic_provider import MODELLO_ANTHROPIC
 
 from spesometro_eval.caricamento import GoldenSet, Predizioni
+from spesometro_eval.intervalli import wilson
 from spesometro_eval.modelli import (
     AnnotazionePagina,
     AnnotazioneScontrino,
@@ -18,6 +19,7 @@ from spesometro_eval.scorer import (
     SOGLIA_SOMIGLIANZA,
     ConteggiOfferte,
     MetricheScontrini,
+    intervallo_per_scontrino,
     valuta_scontrini,
     valuta_volantini,
 )
@@ -36,6 +38,14 @@ def percentuale(valore: float | None) -> str:
     if valore is None:
         return "n/d"
     return f"{valore * 100:.1f}%".replace(".", ",")
+
+
+def intervallo(estremi: tuple[float, float] | None) -> str:
+    """«92,9–100,0%», o «n/d»."""
+    if estremi is None:
+        return "n/d"
+    basso, alto = estremi
+    return f"{percentuale(basso).removesuffix('%')}–{percentuale(alto)}"
 
 
 def _numero(valore: float) -> str:
@@ -107,9 +117,8 @@ def _sezione_scontrini(
     gruppo: list[PredizioneScontrino], annotati: dict[str, AnnotazioneScontrino]
 ) -> list[str]:
     predetti = {p.immagine: p.contenuto for p in gruppo}
-    metriche: MetricheScontrini = valuta_scontrini(
-        [(a.contenuto, predetti.get(immagine)) for immagine, a in annotati.items()]
-    )
+    coppie = [(a.contenuto, predetti.get(immagine)) for immagine, a in annotati.items()]
+    metriche: MetricheScontrini = valuta_scontrini(coppie)
     righe = [
         "",
         "### Scontrini",
@@ -122,12 +131,33 @@ def _sezione_scontrini(
         "`testo_grezzo` si confronta carattere per carattere: un refuso nel testo di una riga "
         "la fa contare come mancante più inventata.",
         "",
-        "| Metrica | Valore |",
-        "|---|---|",
+        "Il tasso di cifre errate mescola due cause, qui anche separate: cifre sbagliate sulle "
+        "righe allineate (errore di lettura dei numeri) e righe non allineate (mancanti o "
+        "inventate, spesso per un testo diverso dall'annotazione). Intervalli al 95% bootstrap "
+        "per scontrino (2000 ricampionamenti, seme fisso): le righe dello stesso scontrino non "
+        "sono indipendenti.",
+        "",
+        "| Metrica | Valore | IC 95% (bootstrap per scontrino) |",
+        "|---|---|---|",
     ]
-    righe += [f"| Accuratezza `{c}` | {percentuale(v)} |" for c, v in metriche.accuratezza.items()]
-    righe.append(f"| Tasso di cifre errate | {percentuale(metriche.cifre_errate)} |")
-    return righe + _costo_e_tempo(gruppo)
+    righe += [
+        f"| Accuratezza `{c}` | {percentuale(v)} |  |" for c, v in metriche.accuratezza.items()
+    ]
+    for nome, misura in (
+        ("Tasso di cifre errate", lambda m: m.cifre_errate),
+        ("Cifre errate sulle righe allineate", lambda m: m.cifre_errate_allineate),
+        ("Righe annotate non allineate (mancanti)", lambda m: m.righe_mancanti),
+        ("Righe predette non allineate (inventate)", lambda m: m.righe_inventate),
+    ):
+        righe.append(
+            f"| {nome} | {percentuale(misura(metriche))} "
+            f"| {intervallo(intervallo_per_scontrino(coppie, misura))} |"
+        )
+    righe.append(
+        f"| Righe allineate | {metriche.righe_allineate} su {metriche.righe_annotate} annotate "
+        f"e {metriche.righe_predette} predette |  |"
+    )
+    return righe + [f"{r}  |" for r in _costo_e_tempo(gruppo)]
 
 
 def _riga_offerte(nome: str, conteggi: ConteggiOfferte, costo_e_tempo: str = "|  |  |") -> str:
@@ -190,16 +220,28 @@ def _sezione_volantini(
         "|---|---|---|---|---|---|---|---|---|",
         _riga_offerte("Totale", metriche.totale),
     ]
+    intervalli_totale = _wilson_totale(metriche.totale)
     righe += [_riga_offerte(nome, c) for nome, c in metriche.per_volantino]
     per_immagine = {p.immagine: p for p in gruppo}
     righe += [
         _riga_offerte(nome, c, _costo_e_tempo_pagina(per_immagine.get(nome)))
         for nome, c in metriche.per_pagina
     ]
+    righe += ["", intervalli_totale]
     costo_e_tempo = _costo_e_tempo(gruppo)
     if costo_e_tempo:
         righe += ["", "| Metrica | Valore |", "|---|---|", *costo_e_tempo]
     return righe + _scartate(gruppo)
+
+
+def _wilson_totale(c: ConteggiOfferte) -> str:
+    return (
+        "Intervalli di Wilson al 95% sul totale: precision gate "
+        f"{intervallo(wilson(c.corrette_gate, c.estratte))}, recall gate "
+        f"{intervallo(wilson(c.corrette_gate, c.annotate))}; precision severa "
+        f"{intervallo(wilson(c.corrette_severo, c.estratte))}. Le offerte della stessa pagina "
+        "non sono indipendenti: l'intervallo vero è più largo."
+    )
 
 
 def _scartate(gruppo: list[PredizionePagina]) -> list[str]:

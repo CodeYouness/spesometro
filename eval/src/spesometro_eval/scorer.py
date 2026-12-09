@@ -5,7 +5,9 @@ e somiglianza del nome normalizzato sopra soglia (ADR 0015).
 
 Scontrini: le righe si allineano per sequenza (sottosequenza comune più lunga) sul testo
 normalizzato (il testo grezzo se il normalizzato è vuoto, per non allineare `***` con `---`);
-una riga saltata è una riga mancante e non sfalsa le successive.
+una riga saltata è una riga mancante e non sfalsa le successive. Il tasso di cifre errate si
+legge anche diviso nelle sue due cause (rifiniture 13): cifre sbagliate sulle righe allineate e
+righe non allineate, mancanti o inventate.
 
 Un'annotazione senza predizione (`None`) vale come estrazione vuota: tutto ciò che è annotato
 risulta mancante.
@@ -25,6 +27,8 @@ from spesometro_core import (
     ScontoScontrino,
     Scontrino,
 )
+
+from spesometro_eval.intervalli import bootstrap
 
 _PUNTEGGIATURA = re.compile(r"[^\w\s]|_")
 
@@ -75,6 +79,13 @@ class MetricheScontrini:
     totali: Counter[str] = field(default_factory=Counter)
     cifre_sbagliate: int = 0
     cifre_totali: int = 0
+    # Le due cause del tasso di cifre errate, separate (rifiniture 13): cifre sbagliate sulle
+    # sole righe allineate, e righe che non si allineano (mancanti o inventate).
+    cifre_allineate_sbagliate: int = 0
+    cifre_allineate_totali: int = 0
+    righe_annotate: int = 0
+    righe_predette: int = 0
+    righe_allineate: int = 0
 
     @property
     def accuratezza(self) -> dict[str, float]:
@@ -85,6 +96,28 @@ class MetricheScontrini:
     def cifre_errate(self) -> float:
         """Quota dei campi numerici con valore diverso, righe mancanti e inventate comprese."""
         return self.cifre_sbagliate / self.cifre_totali if self.cifre_totali else 0.0
+
+    @property
+    def cifre_errate_allineate(self) -> float | None:
+        """Quota di quantità, prezzi e sconti sbagliati sulle sole righe allineate: l'errore di
+        lettura dei numeri, senza le righe che non si allineano."""
+        if not self.cifre_allineate_totali:
+            return None
+        return self.cifre_allineate_sbagliate / self.cifre_allineate_totali
+
+    @property
+    def righe_mancanti(self) -> float | None:
+        """Quota delle righe annotate senza una riga predetta allineata."""
+        if not self.righe_annotate:
+            return None
+        return (self.righe_annotate - self.righe_allineate) / self.righe_annotate
+
+    @property
+    def righe_inventate(self) -> float | None:
+        """Quota delle righe predette senza una riga annotata allineata."""
+        if not self.righe_predette:
+            return None
+        return (self.righe_predette - self.righe_allineate) / self.righe_predette
 
 
 _CAMPI_RIGA = ("testo_grezzo", "quantita", "prezzo", "sconto")
@@ -132,11 +165,17 @@ def _righe(
 ) -> None:
     coppie = allinea(annotato.righe, righe_predette, lambda r: chiave_testo(r.testo_grezzo))
     abbinate = dict(coppie)
+    metriche.righe_annotate += len(annotato.righe)
+    metriche.righe_predette += len(righe_predette)
+    metriche.righe_allineate += len(coppie)
     for i, riga in enumerate(annotato.righe):
         trovata = righe_predette[abbinate[i]] if i in abbinate else None
         for campo in _CAMPI_RIGA:
             giusto = trovata is not None and getattr(riga, campo) == getattr(trovata, campo)
             _registra_campo(metriche, campo, giusto, numerico=campo in _NUMERICI_RIGA)
+            if trovata is not None and campo in _NUMERICI_RIGA:
+                metriche.cifre_allineate_totali += 1
+                metriche.cifre_allineate_sbagliate += not giusto
     inventate = len(righe_predette) - len(coppie)
     metriche.cifre_totali += inventate * len(_NUMERICI_RIGA)
     metriche.cifre_sbagliate += inventate * len(_NUMERICI_RIGA)
@@ -156,6 +195,15 @@ def _sconti(
     inventati = len(sconti_predetti) - len(coppie)
     metriche.cifre_totali += inventati
     metriche.cifre_sbagliate += inventati
+
+
+def intervallo_per_scontrino(
+    coppie: Sequence[tuple[Scontrino, Scontrino | None]],
+    metrica: Callable[[MetricheScontrini], float | None],
+) -> tuple[float, float] | None:
+    """Intervallo bootstrap al 95% di una metrica, ricampionando gli scontrini (non le righe,
+    che nello stesso scontrino non sono indipendenti)."""
+    return bootstrap(list(coppie), lambda campione: metrica(valuta_scontrini(campione)))
 
 
 SOGLIA_SOMIGLIANZA = 0.6

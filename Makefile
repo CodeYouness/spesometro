@@ -6,6 +6,8 @@ GIORNO ?= $(shell date +%F)
 CORSA ?= data/eval-finale/$(GIORNO)
 TETTO_EVAL ?= 1.00
 GIRI_CHAT ?= 3
+# Semi del simulatore (rifiniture 13): media e deviazione nel report, costo zero.
+SEMI ?= 20
 EVAL := uv run spesometro-eval
 SPESA := $(EVAL) spesa --predizioni $(CORSA) --tetto $(TETTO_EVAL)
 
@@ -30,7 +32,7 @@ eval-chat:
 	$(EVAL) chat --provider anthropic --giri $(GIRI_CHAT) --out $(CORSA)
 
 eval-sim:
-	$(EVAL) simulatore --oggi $(GIORNO) --out $(CORSA)/simulatore --report $(CORSA)
+	$(EVAL) simulatore --oggi $(GIORNO) --semi $(SEMI) --out $(CORSA)/simulatore --report $(CORSA)
 
 eval-report:
 	$(EVAL) report-finale --predizioni $(CORSA) --commit $(shell git rev-parse --short HEAD) --oggi $(GIORNO)

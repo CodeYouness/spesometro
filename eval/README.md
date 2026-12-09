@@ -129,13 +129,19 @@ anche senza chiavi.
 Il report `eval/reports/report-simulatore-<data>.md` confronta con la verità:
 
 - **magazzino**: «finito» contro «in casa» per livello di stima (0, 1, 2), stime non possibili,
-  errore in giorni sulla fine prevista;
+  accanto alla baseline «mai finito» (dice sempre «in casa»), errore in giorni sulla fine
+  prevista e quota delle fini entro ±3 giorni;
 - **verdetto**: quante offerte hanno un prezzo di riferimento, precision e recall di «conviene»
   (vero = almeno 10% sotto il prezzo vero nell'abituale), 20 verdetti da guardare a mano;
 - **carrello**: risparmio vero della lista (ai prezzi veri) contro quello dichiarato, famiglie
   con un secondo negozio, proposte che costano più dell'abituale.
 
+Con `--semi N` (in `make eval` `SEMI=20`) gira i semi da `--seme` a `--seme + N - 1`: ognuno in
+`semi/seme-<k>/`, il primo anche al solito posto, e il report aggiunge «Simulatore su più semi»
+con media ± deviazione standard di ogni metrica (pochi secondi a seme, costo zero).
+
 ```sh
 uv run spesometro-eval simulatore     # --famiglie 2 per una prova veloce, --oggi AAAA-MM-GG
+uv run spesometro-eval simulatore --semi 20 --oggi 2026-12-08
 docker rm -f -v spesometro-eval-pg
 ```

@@ -1,10 +1,12 @@
 """Report markdown del simulatore: magazzino, verdetto e carrello contro la verità (ADR 0033)."""
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 
 from spesometro_eval.corsa_simulatore import PredizioneSimulatore
+from spesometro_eval.ripetizioni import Serie
 from spesometro_eval.scorer_simulatore import (
+    GIORNI_DI_MARGINE,
     MetricheCarrello,
     MetricheMagazzino,
     MetricheVerdetto,
@@ -57,16 +59,22 @@ def sezione_magazzino(righe: Sequence[MetricheMagazzino]) -> list[str]:
         "scorta vera (finito = scorta vera a zero). «Non stimabili»: «consumo non ancora "
         "stimabile» (non deperibili al livello 0), fuori da accuratezza, precision e recall.",
         "",
-        "| Livello | Gruppi | Non stimabili | Accuratezza | Precision «finito» | "
-        "Recall «finito» | Errore medio sulla fine (giorni) |",
-        "|---|---|---|---|---|---|---|",
+        "Baseline «mai finito»: un magazzino che dice sempre «in casa», sugli stessi gruppi "
+        "stimabili. «Entro ±3 giorni»: fini stimate (livelli ≥ 1) a non più di "
+        f"{GIORNI_DI_MARGINE} giorni dalla fine vera.",
+        "",
+        "| Livello | Gruppi | Non stimabili | Accuratezza | Baseline «mai finito» | "
+        "Precision «finito» | Recall «finito» | Errore medio sulla fine (giorni) | "
+        "Fine entro ±3 giorni |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for m in righe:
         errore = m.errore_medio_giorni
         testo.append(
             f"| {m.livello} | {m.gruppi} | {m.non_stimabili} | {_pct(m.accuratezza)} | "
-            f"{_pct(m.precision)} | {_pct(m.recall)} | "
-            f"{'n/d' if errore is None else f'{errore:.1f}'.replace('.', ',')} |"
+            f"{_pct(m.accuratezza_mai_finito)} | {_pct(m.precision)} | {_pct(m.recall)} | "
+            f"{'n/d' if errore is None else f'{errore:.1f}'.replace('.', ',')} | "
+            f"{_pct(m.fine_entro_3_giorni)} |"
         )
     return testo
 
@@ -144,6 +152,79 @@ def sezione_carrello(righe: Sequence[MetricheCarrello]) -> list[str]:
     if righe:
         sbagliate = sum(not c.abituale_giusta for c in righe[0].famiglie)
         testo += ["", f"Abituale dedotta diversa da quella vera: {sbagliate} famiglie."]
+    return testo
+
+
+def _cifra(valore: float) -> str:
+    return f"{valore * 100:.1f}".replace(".", ",")
+
+
+def _euro_cifra(valore: float) -> str:
+    return f"{valore:.2f}".replace(".", ",")
+
+
+def _giorni(valore: float) -> str:
+    return f"{valore:.1f}".replace(".", ",")
+
+
+def _metriche_del_seme(predizione: PredizioneSimulatore) -> dict[str, float | Decimal | None]:
+    """Le metriche principali di un seme, per nome della riga in `sezione_semi`."""
+    magazzino, verdetto, carrello = valuta(predizione)
+    tutti = next(m for m in magazzino if m.livello == "tutti")
+    per_soglia = {int(c.soglia): c for c in carrello}
+    valori: dict[str, float | Decimal | None] = {
+        "Magazzino: accuratezza «finito sì/no» (%)": tutti.accuratezza,
+        "Magazzino: baseline «mai finito» (%)": tutti.accuratezza_mai_finito,
+        "Magazzino: precision «finito» (%)": tutti.precision,
+        "Magazzino: recall «finito» (%)": tutti.recall,
+        "Magazzino: errore medio sulla fine (giorni)": tutti.errore_medio_giorni,
+        "Magazzino: fine stimata entro ±3 giorni (%)": tutti.fine_entro_3_giorni,
+        "Verdetto: offerte con riferimento (%)": verdetto.quota_con_riferimento,
+        "Verdetto: precision «conviene» (%)": verdetto.precision,
+        "Verdetto: recall «conviene» (%)": verdetto.recall,
+    }
+    for soglia in (5, 0):
+        c = per_soglia.get(soglia)
+        valori[f"Carrello: risparmio vero a soglia {soglia} € (%)"] = (
+            None if c is None else c.quota_risparmiata
+        )
+        valori[f"Carrello: risparmio vero a soglia {soglia} € (€)"] = (
+            None if c is None else c.risparmio_vero
+        )
+    return valori
+
+
+def _formato_semi(nome: str) -> Callable[[float], str]:
+    if nome.endswith("(giorni)"):
+        return lambda v: f"{v:.1f}".replace(".", ",")
+    if nome.endswith("(€)"):
+        return lambda v: f"{v:.2f}".replace(".", ",")
+    return lambda v: f"{v * 100:.1f}".replace(".", ",")
+
+
+def sezione_semi(predizioni: Sequence[PredizioneSimulatore]) -> list[str]:
+    """Le metriche principali su più semi (rifiniture 13): media ± deviazione standard
+    campionaria (minimo–massimo, semi). Un seme è un campione di famiglie: la deviazione dice
+    quanto il numero di un seme solo dipende dalle famiglie estratte."""
+    ordinate = sorted(predizioni, key=lambda p: p.seme)
+    per_seme = [_metriche_del_seme(p) for p in ordinate]
+    famiglie_per_seme = ", ".join(str(n) for n in sorted({p.famiglie for p in ordinate}))
+    semi = [p.seme for p in ordinate]
+    consecutivi = semi == list(range(semi[0], semi[-1] + 1))
+    elenco = f"{semi[0]}–{semi[-1]}" if consecutivi else ", ".join(map(str, semi))
+    testo = [
+        "## Simulatore su più semi",
+        "",
+        f"{len(ordinate)} semi ({elenco}), {famiglie_per_seme} "
+        f"famiglie per seme, giorno della corsa {ordinate[0].oggi.isoformat()}. Ogni cella: "
+        "media ± deviazione standard campionaria (minimo–massimo, semi).",
+        "",
+        "| Metrica | Valore |",
+        "|---|---|",
+    ]
+    for nome in per_seme[0]:
+        serie = Serie([float(v) for m in per_seme if (v := m[nome]) is not None])
+        testo.append(f"| {nome} | {serie.cella(_formato_semi(nome), ('seme', 'semi'))} |")
     return testo
 
 
