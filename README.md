@@ -178,7 +178,7 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 | Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | da riportare dalla console prima della consegna |
 | Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
 | Un giro di `make eval` | < 1 $ | 0,13 $ l'8/12, 0,17 $ il 9/12 (report finali) |
-| Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), circa 1,30 $ via OpenRouter il 6/12 (da listino) |
+| Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), 2,40 $ spesi davvero su OpenRouter il 6/12 (lo script ne stimava 1,30: alcuni fornitori non contano le immagini) |
 
 ### Deploy
 
