@@ -102,6 +102,8 @@ class Alias:
     catena: Catena
     testo_grezzo: str
     testo_normalizzato: str
+    # `None`: abbinamento rivisto. Un valore: abbinamento `auto` del matching, in revisione.
+    confidenza: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -226,9 +228,11 @@ K = Categoria
 # solo acquisto (livello 0, «storico insufficiente») e uno comprato due volte in 5 giorni.
 # fmt: off
 VOCI: tuple[_Voce, ...] = (
+    # 2 L a settimana da Lidl più qualche litro da Eurospin, ma non nell'ultima spesa (a 6
+    # giorni): in lista resta sotto i 4 L anche il giorno dopo il seed (rifiniture 10).
     _Voce("latte", "Latte parzialmente scremato UHT", K.LATTE_E_PANNA, UnitaBase.L,
           "Latte parzialmente scremato UHT 1 L", (D(1), "l", D(1)),
-          "W", (0, 1, 2, 3, 4), (0, 1, 2, 3), D(3), D("1.09"),
+          "W", (1, 2, 3, 4), (), D(2), D("1.09"),
           {L: "LATTE PS UHT 1L", E: "LATTE P.S. UHT LT1", C: "LATTE PARZ.SCREM. UHT 1 L"},
           fattore_eurospin=D("1.05"), attributi=(A.LATTOSIO,)),
     _Voce("pane", "Pane fresco", K.PANE_FRESCO, UnitaBase.PEZZO,
@@ -317,7 +321,7 @@ VOCI: tuple[_Voce, ...] = (
           {L: "PATATE GIALLE 2KG"}),
     _Voce("acqua", "Acqua naturale", K.ACQUA_E_BIBITE, UnitaBase.L,
           "Acqua naturale 6x1,5 L", (D(9), "l", D(9)),
-          "W", (), (), D(2), D("1.74"),
+          "W", (), (), D(1), D("1.74"),
           {L: "ACQUA NAT. 6X1,5L"}),
     _Voce("detersivo", "Detersivo piatti", K.PULIZIA_DELLA_CASA, UnitaBase.PEZZO,
           "Detersivo per piatti al limone", None,
@@ -384,6 +388,10 @@ _SPESE_A_PARTE: dict[str, tuple[tuple[Catena, int], ...]] = {
     "ricotta": ((L, 1),),  # una sola spesa, a 11 giorni
     "cioccolato": ((C, 1),),  # una sola spesa, a 48 giorni
     "lenticchie": ((L, 1), (E, 0)),  # a 11 e a 6 giorni: meno di 7 giorni, resta al livello 0
+    # Una confezione da 9 L a settimana, ma non nelle ultime due spese (a 4 e 11 giorni): l'acqua
+    # è «probabilmente finita» e in lista vanno 14 giorni di consumo, 18 L esatti, cioè le due
+    # confezioni dell'offerta Eurospin (rifiniture 10).
+    "acqua": tuple((L, k) for k in range(2, len(LIDL))),
 }
 # fmt: on
 
@@ -441,6 +449,16 @@ def _prodotto(v: _Voce) -> Prodotto:
     )
 
 
+# Abbinamenti lasciati al matching, a confidenza media (tra 0,40 e 0,85): la coda di revisione
+# della demo non è vuota (rifiniture 10). Testi di Eurospin e Coop, diversi da quelli Lidl.
+ALIAS_IN_REVISIONE: dict[tuple[str, Catena], Decimal] = {
+    ("lenticchie", E): D("0.64"),
+    ("yogurt", C): D("0.72"),
+    ("latte", E): D("0.78"),
+    ("prosciutto", C): D("0.81"),
+}
+
+
 def _alias(v: _Voce) -> list[Alias]:
     return [
         Alias(
@@ -449,6 +467,7 @@ def _alias(v: _Voce) -> list[Alias]:
             catena=catena,
             testo_grezzo=testo,
             testo_normalizzato=normalizza_riga(testo, catena, D(1)).testo,
+            confidenza=ALIAS_IN_REVISIONE.get((v.chiave, catena)),
         )
         for catena, testo in v.testi.items()
     ]
@@ -633,10 +652,11 @@ def _offerte_eurospin() -> tuple[Offerta, ...]:
           confezione=("0.25", KG), barrato="3.09", sconto=27),
         o(E, "olio", "Olio extravergine di oliva 1 L", "5.99", gruppo="olio",
           confezione=("1", LT), barrato="7.69", sconto=22),
-        # Multi-acquisto su un gruppo in L: 2 confezioni a 1,35 € l'una.
-        o(E, "acqua", "Acqua naturale 6x1,5 L, prendine 2", "1.35", gruppo="acqua",
+        # Multi-acquisto su un gruppo in L: 2 confezioni a 1,45 € l'una, i 18 L della lista.
+        # Sotto il 20% di sconto sul riferimento: niente scorta extra (rifiniture 10).
+        o(E, "acqua", "Acqua naturale 6x1,5 L, prendine 2", "1.45", gruppo="acqua",
           confezione=("9", LT), condizione=CondizioneOfferta.MULTI_ACQUISTO,
-          quantita_minima=2, prezzo_unitario="0.1500", barrato="1.79", sconto=25),
+          quantita_minima=2, prezzo_unitario="0.1611", barrato="1.79", sconto=19),
         # Storico insufficiente: cioccolato comprato una volta sola (da Coop).
         o(E, "cioccolato", "Tavoletta di cioccolato fondente 100 g", "0.99",
           gruppo="cioccolato", confezione=("1", PZ), barrato="1.39", sconto=29),

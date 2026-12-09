@@ -60,11 +60,12 @@ def test_attese_calcolabili_per_ogni_giorno(golden: GoldenChat, giorni_dopo: int
 
 def test_attese_note_dallo_scenario(golden: GoldenChat) -> None:
     a = attese(golden, scenario(OGGI))
-    assert a["q03"] == AttesaNumero(Decimal(18), Decimal("0.01"))  # 6 spese × 3 L
+    assert a["q03"] == AttesaNumero(Decimal(8), Decimal("0.01"))  # 4 spese Lidl × 2 L
     assert a["q04"] == AttesaNumero(Decimal(7))  # uova ogni 2 settimane, a 11…95 giorni
     assert a["q06"] == AttesaData(OGGI - timedelta(days=11))
-    # Finito (cioccolato, un solo acquisto a 4 mesi) o con la fine entro 2 giorni.
-    assert a["q08"] == AttesaParole(("cioccolato", "latte", "pane", "prosciutto", "yogurt"))
+    # Finito (cioccolato, un solo acquisto a 4 mesi; acqua, non comprata nelle ultime due spese)
+    # o con la fine entro 2 giorni.
+    assert a["q08"] == AttesaParole(("acqua", "cioccolato", "pane", "prosciutto", "yogurt"))
     assert a["q09"] == AttesaSiNo(True)  # caffè: fine tra 3 giorni, dentro i 7 della lista
     assert a["q10"] == AttesaNumero(Decimal("0.85"))
     assert a["q12"] == AttesaParole(("Eurospin",))
@@ -89,7 +90,7 @@ def test_magazzino_dello_scenario(giorni_dopo: int) -> None:
     """Le date sono relative al seed: lo stato del magazzino è lo stesso ogni giorno."""
     m = scorte_dello_scenario(scenario(OGGI + timedelta(days=giorni_dopo)))
     assert m["cioccolato"].probabilmente_finito and m["cioccolato"].giorni_alla_fine == 0
-    assert (m["latte"].probabilmente_finito, m["latte"].giorni_alla_fine) == (False, 1)
+    assert (m["latte"].probabilmente_finito, m["latte"].giorni_alla_fine) == (False, 3)
     assert m["caffe"].giorni_alla_fine == 3
     assert m["patate"].giorni_alla_fine == 24
     assert m["lenticchie"].giorni_alla_fine is None  # non deperibile, livello 0
@@ -113,7 +114,7 @@ def test_sta_finendo_no_e_casi_ambigui() -> None:
 
 def test_in_esaurimento_con_soglia() -> None:
     g = _golden([_sql({"calcolo": "in_esaurimento", "entro_giorni": 0})])
-    assert attese(g, scenario(OGGI))["x"] == AttesaParole(("cioccolato",))
+    assert attese(g, scenario(OGGI))["x"] == AttesaParole(("acqua", "cioccolato"))
     with pytest.raises(ValueError, match="entro_giorni"):
         _golden([_sql({"calcolo": "in_esaurimento", "entro_giorni": 7})])
 

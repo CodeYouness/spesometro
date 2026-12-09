@@ -3,6 +3,7 @@
 In una transazione: le righe del checkpointer LangGraph delle sue liste, la riga `app_user`
 (il `ON DELETE CASCADE` toglie tutto il resto, ADR 0014 punto 15), poi profilo, preferenze,
 esclusioni, catalogo, scontrini e volantini dello scenario, infine il ricalcolo del magazzino.
+Gli abbinamenti di `ALIAS_IN_REVISIONE` restano `auto`: la coda di revisione ha 4 elementi.
 Nessun `Job`, nessun modello, nessun accesso a Supabase Auth. Lo stesso `oggi` dà lo stesso
 contenuto: gli id dello scenario sono stabili.
 """
@@ -141,9 +142,15 @@ async def scrivi_scenario(session: AsyncSession, user_id: uuid.UUID, s: Scenario
                     "testo_normalizzato": a.testo_normalizzato,
                     "catena": a.catena.value,
                     "product_id": a.product_id,
-                    "fonte": Fonte.REGOLA.value,
-                    "confidenza": _CERTO,
-                    "stato": _RIVISTO,
+                    **(
+                        {"fonte": Fonte.REGOLA.value, "confidenza": _CERTO, "stato": _RIVISTO}
+                        if a.confidenza is None
+                        else {
+                            "fonte": Fonte.SCONTRINO.value,
+                            "confidenza": a.confidenza,
+                            "stato": StatoProvenienza.AUTO.value,
+                        }
+                    ),
                 }
                 for a in s.alias
             ],
