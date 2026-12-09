@@ -149,6 +149,10 @@ def voci_in_ordine(
     return sorted(con_scorta, key=chiave)
 
 
+def _compatto(testo: str) -> str:
+    return "".join(testo.split()).casefold()
+
+
 def testo_promemoria(ultimo: UltimoAcquisto) -> str:
     """Il prodotto comprato l'ultima volta, come promemoria in lista (user story 6): nome, marca
     tra parentesi, formato (unità in una forma sola) e pezzi, «l'ultima volta: Latte PS 1 L × 2».
@@ -161,7 +165,10 @@ def testo_promemoria(ultimo: UltimoAcquisto) -> str:
         return f"l'ultima volta: {prodotto} {testo_quantita(ultimo.quantita, UnitaBase.KG)}"
     quantita, unita = ultimo.dimensione_originale_quantita, ultimo.dimensione_originale_unita
     if quantita is not None and unita is not None:
-        prodotto += f" {_numero(quantita)} {_unita_del_formato(quantita, unita)}"
+        formato = f"{_numero(quantita)} {_unita_del_formato(quantita, unita)}"
+        # «Pesto 350 g»: il formato già nel nome non si ripete (rifiniture 09).
+        if _compatto(formato) not in _compatto(ultimo.nome_prodotto):
+            prodotto += f" {formato}"
     return f"l'ultima volta: {prodotto} × {_numero(ultimo.quantita)}"
 
 
@@ -237,3 +244,13 @@ def titolo_magazzino(righe: Iterable[Riga], *, oggi: date) -> str:
     if in_esaurimento_:
         parti.append(f"{in_esaurimento_} in esaurimento")
     return ", ".join(parti)
+
+
+def testo_mostra_altre(nascoste: int) -> str:
+    """«Mostra le altre 4 voci» in fondo a «In casa» (rifiniture 09: prima «Mostra tutti (14)»,
+    che contava anche le righe già visibili)."""
+    return "Mostra l'altra voce" if nascoste == 1 else f"Mostra le altre {nascoste} voci"
+
+
+def testo_segnato_finito(nome_gruppo: str) -> str:
+    return f"«{nome_gruppo}» segnato come finito."

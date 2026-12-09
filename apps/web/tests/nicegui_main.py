@@ -19,6 +19,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from nicegui import app, ui
 from spesometro_db import create_engine, create_session_factory
 from spesometro_web import ServizioLista, mount_ui
+from spesometro_web.demo import LetturaLavori
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
@@ -63,6 +64,10 @@ async def nessun_matching(user_id: uuid.UUID) -> StatoMatchingHome:
     return StatoMatchingHome(elementi_in_revisione=0)
 
 
+async def database_giu(user_id: uuid.UUID) -> int:
+    raise ConnectionRefusedError("nessun database nei test unitari")
+
+
 dipendenze = getattr(app.state, "dipendenze_di_test", None)
 if dipendenze is None:
     session_factory = create_session_factory(create_engine(DATABASE_URL_FINTO, pool_size=1))
@@ -77,11 +82,14 @@ if dipendenze is None:
         app.state, "matching_home_di_test", nessun_matching
     )
     volantini_home: LetturaVolantiniHome | None = nessun_volantino
+    # I lavori della fascia demo: come col database giù (la fascia resta senza conteggio).
+    lavori_demo: LetturaLavori | None = database_giu
 else:
     session_factory, storage = dipendenze
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
     matching_home = None
     volantini_home = None
+    lavori_demo = None
 
 # Il grafo della lista con un checkpointer in memoria, salvo i test che ne tolgono uno
 # (`None` in `app.state.checkpointer_di_test`) per la pagina «non disponibile».
@@ -106,6 +114,9 @@ mount_ui(
     servizio_lista=servizio_lista,
     # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
     demo_user_id=getattr(app.state, "demo_user_id_di_test", None),
+    # «Riprova» del matching vera, salvo i test che ne mettono una finta in `app.state`.
+    riprova_matching=getattr(app.state, "riprova_matching_di_test", None),
+    lavori_demo=lavori_demo,
     # La chat: nessun provider («Chat non configurata»), salvo i test che mettono in
     # `app.state.chat_di_test` un provider e un incorporatore finti.
     provider_chat=getattr(app.state, "chat_di_test", (None, None))[0],

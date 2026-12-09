@@ -149,3 +149,25 @@ async def test_la_cancellazione_della_pianificazione_sale() -> None:
     )
     with pytest.raises(asyncio.CancelledError):
         await worker._pianifica_se_tocca()
+
+
+async def test_col_database_giu_all_avvio_il_ciclo_parte_lo_stesso() -> None:
+    pianificazione = _Pianificazione()
+    worker = _worker(_Orologio(ALLE_10), pianificazione)
+
+    compito = asyncio.create_task(worker.esegui())
+    await asyncio.sleep(0.05)
+    compito.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await compito
+
+    assert pianificazione.giorni == [date(2026, 12, 6)]
+
+
+def test_la_priorita_della_coda_mette_lo_scontrino_davanti_al_volantino() -> None:
+    from spesometro_web.salvataggio import PRIORITA_JOB
+
+    assert PRIORITA_JOB[:2] == ("estrazione_scontrino", "matching_scontrino")
+    assert PRIORITA_JOB.index("preparazione_volantino") < PRIORITA_JOB.index(
+        "estrazione_pagina_volantino"
+    )

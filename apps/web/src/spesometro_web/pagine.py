@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from nicegui import app, ui
 from spesometro_core import StatoJob
 from spesometro_core.scontrino import oggi_in_italia
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
@@ -69,6 +70,11 @@ TESTO_OFFERTE_NON_LETTE = "Le offerte non si possono leggere ora: riprova tra po
 MESSAGGIO_CREDENZIALI_ERRATE = "Email o password non corrette."
 MESSAGGIO_SERVIZIO_NON_DISPONIBILE = "Servizio di accesso non disponibile. Riprova tra poco."
 MESSAGGIO_TROPPI_TENTATIVI = "Troppi tentativi di accesso. Riprova più tardi."
+# Home (rifiniture 07): rilettura del matching finché un abbinamento è in corso.
+INTERVALLO_MATCHING_S = 3.0
+TESTO_RIPROVA_NON_RIUSCITA = (
+    "Non sono riuscito a rimettere in coda l'abbinamento: riprova tra poco."
+)
 TESTO_IN_ESTRAZIONE = "In estrazione"
 
 
@@ -238,8 +244,12 @@ def registra_pagine(
             with laterale:
                 mostra_volantini_aperti(stato_volantini)
 
+        in_corso = False
+        timer: ui.timer | None = None
+
         @ui.refreshable
         async def matching() -> None:
+            nonlocal in_corso
             try:
                 stato = await matching_home(user_id)
             except asyncio.CancelledError:
@@ -248,16 +258,40 @@ def registra_pagine(
                 # Database giù: la home resta usabile, senza contatori. Solo il tipo nel log.
                 log.warning("Contatori del matching non letti: %s", type(errore).__name__)
                 return
+            in_corso = any(s.matching_in_corso for s in stato.scontrini)
             _mostra_matching(stato, riprova)
+
+        async def rileggi() -> None:
+            await matching.refresh()
+            if not in_corso and timer is not None:
+                timer.deactivate()  # si riaccende con «Riprova»
+
+        def segui() -> None:
+            """Finché un abbinamento è in corso la home lo rilegge (rifiniture 07)."""
+            nonlocal timer
+            if not in_corso:
+                return
+            if timer is None:
+                with laterale:
+                    timer = ui.timer(INTERVALLO_MATCHING_S, rileggi, immediate=False)
+            else:
+                timer.activate()
 
         def riprova(receipt_id: uuid.UUID) -> Clic:
             async def clic() -> None:
-                esito = await riprova_matching(user_id, receipt_id)
+                try:
+                    esito = await riprova_matching(user_id, receipt_id)
+                except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
+                    log.warning("Riprova del matching non riuscita: %s", type(errore).__name__)
+                    ui.notify(TESTO_RIPROVA_NON_RIUSCITA, type="negative")
+                    return
                 ui.notify(messaggio_riprova(esito))
                 await matching.refresh()
+                segui()
 
             return clic
 
         with laterale:
             await matching()
+        segui()
         return None

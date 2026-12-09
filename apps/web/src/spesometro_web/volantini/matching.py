@@ -79,7 +79,7 @@ async def esegui_matching_volantino(
     `incorporatore`, poi l'embedding delle offerte del volantino."""
     flyer_id = _flyer_id(job)
     if flyer_id is None:
-        if await fallisci(session_factory, job.id, ERRORE_PAYLOAD):
+        if await fallisci(session_factory, job, ERRORE_PAYLOAD):
             log.warning("Job %s: %s", job.id, ERRORE_PAYLOAD)
         return
     await _esegui(
@@ -123,12 +123,12 @@ async def _esegui(
         # Solo il tipo: il messaggio potrebbe portare testi delle offerte.
         tipo = type(errore).__name__
         if not errore_passeggero(errore):
-            scritto = await fallisci(session_factory, job.id, tipo)
+            scritto = await fallisci(session_factory, job, tipo)
             log.warning("Job %s: abbinamento delle offerte fallito (%s)", job.id, tipo)
             if not scritto:
                 log.warning(ESECUZIONE_TARDIVA, job.id)
             return
-        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        stato = await rimetti_in_coda(session_factory, job, tipo, adesso=orologio())
         if stato is None:
             log.warning(ESECUZIONE_TARDIVA, job.id)
         else:
@@ -141,7 +141,7 @@ async def _esegui(
     if embedding is not None:
         risultato["embedding_offerte"] = embedding.offerte
         risultato["costo_usd"] = str(esito.costo_usd + embedding.costo_usd)
-    if await completa(session_factory, job.id, risultato):
+    if await completa(session_factory, job, risultato):
         log.info(
             "Job %s: offerte abbinate %s su %s, non mappate %s",
             job.id,

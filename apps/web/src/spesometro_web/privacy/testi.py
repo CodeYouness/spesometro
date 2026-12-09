@@ -46,11 +46,11 @@ SEZIONI = (
     Sezione(
         "Minimizzazione",
         (
-            "Le immagini sono ridimensionate prima dell'invio ai modelli e puoi ritagliarle a "
-            "mano. Lo schema di estrazione non ha campi di pagamento e il testo estratto passa "
-            "da una redazione automatica (codici fiscali, numeri di carta) prima di essere "
-            "salvato o tracciato. Se non ritagli la zona del pagamento, quella parte della foto "
-            "può raggiungere il fornitore del modello.",
+            "Le immagini sono ridotte e ripulite dai metadati (posizione, dispositivo) prima "
+            "dell'invio ai modelli, ma l'immagine intera, ridotta, arriva al fornitore del "
+            "modello: anche la zona del pagamento, se è nella foto. Lo schema di estrazione non "
+            "ha campi di pagamento e il testo estratto passa da una redazione automatica (codici "
+            "fiscali, numeri di carta) prima di essere salvato o tracciato.",
         ),
     ),
     Sezione(

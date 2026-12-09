@@ -355,4 +355,6 @@ def pulsante_correggi(prodotto: ProdottoInRevisione, contesto: ContestoRevisione
                 f"annulla-correzione-{id_}"
             )
             ui.button("Salva", on_click=salva).mark(f"salva-correzione-{id_}")
-    ui.button("Correggi", on_click=dialogo.open).props("flat").mark(f"correggi correggi-{id_}")
+    ui.button("Correggi", on_click=dialogo.open).props(
+        "flat dense no-caps color=secondary"
+    ).classes("sc-link-azione").mark(f"correggi correggi-{id_}")

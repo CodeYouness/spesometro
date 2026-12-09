@@ -28,6 +28,14 @@ def testo_stato(stato: StatoVolantino, fallite: int = 0) -> str:
             return f"Completato con {testo_pagine_fallite(fallite)}"
 
 
+def titolo_volantino(catena: str, insegna: str | None) -> str:
+    """«Coop — Coop Alleanza 3.0»; l'insegna uguale alla catena non si ripete («Coop»)."""
+    nome = nome_catena(catena)
+    if insegna and insegna.strip().casefold() != nome.casefold():
+        return f"{nome} — {insegna.strip()}"
+    return nome
+
+
 def nome_catena(catena: str) -> str:
     try:
         return NOMI_CATENA[Catena(catena)]

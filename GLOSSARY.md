@@ -186,8 +186,8 @@ _Avoid_: soglie di matching (quelle decidono auto-accetta/revisione, non le prev
 ### Dati personali
 
 **Minimizzazione**:
-Insieme delle riduzioni applicate a uno scontrino perché all'esterno e in archivio arrivi solo ciò che serve: immagine rimpicciolita e senza metadati, ritaglio facoltativo fatto dall'utente, nessun dato di pagamento richiesto, redazione di ciò che è stato estratto.
-_Avoid_: anonimizzazione (lo scontrino resta dell'utente), taglio automatico (non esiste)
+Insieme delle riduzioni applicate a uno scontrino perché all'esterno e in archivio arrivi solo ciò che serve: immagine rimpicciolita e senza metadati, nessun dato di pagamento richiesto, redazione di ciò che è stato estratto. L'immagine va intera al provider: il ritaglio manuale previsto all'inizio non è stato realizzato (ADR 0007, precisazione 9/12).
+_Avoid_: anonimizzazione (lo scontrino resta dell'utente), taglio automatico e ritaglio (non esistono)
 
 **Redazione**:
 Sostituzione, nel testo estratto da uno scontrino, dei dati personali riconoscibili (numero di carta mascherato, codice fiscale, codice fidelity) con un segnaposto che ne dice solo il tipo; avviene prima che il dato venga salvato o tracciato.
@@ -201,7 +201,7 @@ _Avoid_: modello (il provider ne offre più d'uno), client
 
 **Fetta**:
 Porzione verticale di uno scontrino troppo lungo per stare in una sola immagine; le fette si sovrappongono e vanno al `Provider` insieme, in ordine, come un unico scontrino.
-_Avoid_: pagina (è del volantino), ritaglio (è quello facoltativo dell'utente)
+_Avoid_: pagina (è del volantino), ritaglio (previsto per l'utente, non realizzato)
 
 **Discrepanza**:
 Differenza tra la somma delle righe di uno scontrino, tolti gli sconti, e il totale stampato; zero se lo scontrino torna al centesimo. Una discrepanza fa ripetere l'estrazione una sola volta; se resta, lo scontrino arriva alla conferma dell'utente con la discrepanza dichiarata.
@@ -280,5 +280,5 @@ Riga sotto ogni risposta della chat che dice da quali dati vengono i numeri (sco
 _Avoid_: citazioni, riferimenti
 
 **Quota demo**:
-Limite giornaliero (giorno italiano) dell'account demo, separato dai tetti di spesa: 30 `Job` che chiamano modelli (ogni pagina di volantino vale 1) e, a parte, 40 domande alla chat (messaggi `utente` del giorno). Un'azione che la sforerebbe è rifiutata per intero; le domande non contano nei `Job` né nei caricamenti all'ora (ADR 0030, 0031).
+Limite giornaliero (giorno italiano) dell'account demo, separato dai tetti di spesa: 30 `Job` dei caricamenti, cioè dei tipi in `TIPI_JOB_QUOTA` (`estrazione_scontrino`, `preparazione_volantino`, `estrazione_pagina_volantino`; ogni pagina di volantino vale 1), mentre matching, embedding e ricalcolo non la consumano e «Riprova»/«Riabbina» entrano con 0 lavori; e, a parte, 40 domande alla chat (messaggi `utente` del giorno). Un'azione che la sforerebbe è rifiutata per intero; le domande non contano nei `Job` né nei caricamenti all'ora (ADR 0030, 0031).
 _Avoid_: limite della demo, crediti

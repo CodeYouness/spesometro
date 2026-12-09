@@ -37,7 +37,7 @@ Dettagli in `docs/adr/`.
 - **Niente backfill dei volantini passati**: solo 14 recuperabili all'8/11; storico dai volantini raccolti in avanti + scontrini. → `0004-niente-backfill-volantini.md`
 - **Magazzino, lista e confronto prezzi lavorano su `ProductGroup`**, mai sul singolo `Product`; niente `ProductEquivalence`. → `0005-gruppi-di-prodotto.md`
 - **Prezzo di riferimento dagli scontrini**, mai la mediana dei prezzi da volantino; verdetto anche per confronto tra catene; soglia di viaggio. → `0006-prezzo-di-riferimento.md`
-- **Minimizzazione senza taglio automatico**: ridimensionamento, ritaglio manuale facoltativo, schema senza campi di pagamento, redazione regex sul JSON prima di persistenza e tracce. → `0007-minimizzazione.md`
+- **Minimizzazione senza taglio automatico**: ridimensionamento, immagine intera al provider (ritaglio manuale non realizzato, precisazione 9/12), schema senza campi di pagamento, redazione regex sul JSON prima di persistenza e tracce. → `0007-minimizzazione.md`
 - **Login lato server con Supabase Auth, niente JWKS.** → `0008-login-lato-server.md`
 - **Ricalcolo notturno nel processo dell'app; nessuna libreria di forecasting in produzione** (statsforecast, Chronos-2, Timestral solo nel gruppo `notebook`). → `0009-ricalcolo-notturno-in-process.md`
 - **Matching: alias → trigrammi `pg_trgm` → LLM**; embedding solo se l'eval lo richiede; nessun indice HNSW. → `0010-matching-trigrammi.md`
@@ -48,6 +48,7 @@ Dettagli in `docs/adr/`.
 - **Matching con Claude Haiku 5.5 a effort `xhigh`** (`TEXT_PROVIDER=anthropic` di default; Mistral selezionabile). → `0027-matching-con-haiku.md`
 - **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
 - **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
+- **App su `spesometro.younesslijassi.com`** (dominio personalizzato Railway, dichiarato in `.railway/railway.ts`; il dominio `*.up.railway.app` resta attivo; nessun proxy Cloudflare). → `0034-sottodominio-spesometro.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

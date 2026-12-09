@@ -77,3 +77,32 @@ async def test_le_pagine_autenticate_hanno_il_link_nel_pie_di_pagina(
     await user.open(percorso)
 
     await user.should_see(marker="link-privacy")
+
+
+def test_la_minimizzazione_non_promette_il_ritaglio() -> None:
+    from spesometro_web.privacy.testi import SEZIONI
+
+    minimizzazione = next(s for s in SEZIONI if s.titolo == "Minimizzazione")
+    testo = " ".join(minimizzazione.paragrafi)
+
+    assert "ritagl" not in testo.lower()
+    assert "immagine intera" in testo
+    assert "ridott" in testo
+    assert "fornitore del modello" in testo
+
+
+async def test_da_loggati_la_privacy_ha_il_menu(user: User) -> None:
+    await _entra(user)
+
+    await user.open("/privacy")
+
+    await user.should_see("Titolare del trattamento: da configurare")
+    await user.should_see(marker="menu")
+    await user.should_not_see(marker="link-login")
+
+
+async def test_senza_login_la_privacy_non_ha_il_menu(user: User) -> None:
+    await user.open("/privacy")
+
+    await user.should_see(marker="link-login")
+    await user.should_not_see(marker="menu")

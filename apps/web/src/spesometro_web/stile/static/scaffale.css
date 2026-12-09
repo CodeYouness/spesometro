@@ -103,7 +103,8 @@ p { text-wrap: pretty; }
 
 /* Fascia della demo: la striscia «copia non fiscale». */
 .sc-fascia-demo { width: 100%; background: var(--sc-demo-fondo); color: var(--sc-demo-testo);
-  border-bottom: 1px dashed var(--sc-demo-testo); text-align: center; padding: 6px 16px; }
+  border-bottom: 1px dashed var(--sc-demo-testo); text-align: center; padding: 6px 16px;
+  display: flex; flex-wrap: wrap; justify-content: center; column-gap: 8px; }
 
 /* Barra in alto e barra in basso. */
 .sc-testata.q-header { background: var(--sc-carta); color: var(--sc-inchiostro);
@@ -326,3 +327,19 @@ p { text-wrap: pretty; }
   .sc-accesso-spiegazione { font-size: 15px; }
   .sc-accesso { padding: 20px 16px; }
 }
+
+/* Riga «modello · tempo · costo» (rifiniture 05): dato della macchina, mono grigio. */
+.sc-consumo { font-family: var(--sc-mono); font-stretch: 75%; font-size: 11px; line-height: 1.4;
+  color: var(--sc-grigio); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+
+/* «Come funziona» (rifiniture 06): passi della pipeline come registro, grafo su carta. */
+.sc-passo { grid-template-columns: 180px minmax(0, 1fr); align-items: start; }
+.sc-grafo { padding: 16px; overflow-x: auto; }
+.sc-grafo svg { max-width: 100%; height: auto; }
+@media (max-width: 767px) { .sc-passo { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* Select delle preferenze: larghe quanto la voce più lunga (rifiniture 09). */
+.sc-campo-largo { min-width: 220px; }
+
+/* Riga «… · Annulla» dopo «È finito» e «Non è questo» (rifiniture 09b): resta 10 secondi. */
+.sc-annulla { padding: 6px 0; border-bottom: 1px dashed var(--sc-riga); }

@@ -341,6 +341,9 @@ def test_gruppo_senza_prezzo_resta_nell_abituale_fuori_dal_totale():
     assert sale.catena is COOP and sale.prezzo is None and sale.costo is None
     assert p.totale == D("1.00")
     assert any("senza prezzo" in s for s in p.spiegazione)
+    assert (
+        "1 voce senza prezzo: resta nella catena abituale e non entra nel totale." in p.spiegazione
+    )
 
 
 def test_gruppo_senza_prezzo_nell_abituale_va_dove_costa_ma_non_conta():

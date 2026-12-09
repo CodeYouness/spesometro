@@ -271,6 +271,64 @@ async def test_il_blocco_vale_anche_per_input_vuoti(httpx2_mock) -> None:
     limite, orologio = LimiteTentativi(), Orologio()
     await _falliti(httpx2_mock, 5, limite=limite, orologio=orologio)
 
-    assert await _accedi(Ammessi(UID), "", "", limite=limite, orologio=orologio) == (
+    # La chiave è indirizzo + email: con l'email della coppia bloccata, password vuota.
+    assert await _accedi(Ammessi(UID), "a@b.it", "", limite=limite, orologio=orologio) == (
+        TroppiTentativi()
+    )
+
+
+async def _falliti_con(httpx2_mock, email: str, n: int, **kw) -> None:
+    for _ in range(n):
+        httpx2_mock.add_response(method="POST", url=URL, status_code=400, json={})
+        assert await _accedi(Ammessi(UID), email, **kw) == CredenzialiErrate()
+
+
+async def test_due_email_dallo_stesso_indirizzo_non_si_bloccano_a_vicenda(httpx2_mock) -> None:
+    limite, orologio = LimiteTentativi(), Orologio()
+    await _falliti_con(httpx2_mock, "uno@b.it", 5, limite=limite, orologio=orologio)
+
+    assert await _accedi(Ammessi(UID), "uno@b.it", limite=limite, orologio=orologio) == (
+        TroppiTentativi()
+    )
+    httpx2_mock.add_response(method="POST", url=URL, json=RISPOSTA_OK)
+    esito = await _accedi(Ammessi(UID), "a@b.it", limite=limite, orologio=orologio)
+    assert esito == Riuscito(UID, "a@b.it")
+
+
+async def test_l_email_e_normalizzata_nella_chiave(httpx2_mock) -> None:
+    limite, orologio = LimiteTentativi(), Orologio()
+    await _falliti_con(httpx2_mock, " A@B.it ", 3, limite=limite, orologio=orologio)
+    await _falliti_con(httpx2_mock, "a@b.IT", 2, limite=limite, orologio=orologio)
+
+    assert await _accedi(Ammessi(UID), "a@b.it", limite=limite, orologio=orologio) == (
+        TroppiTentativi()
+    )
+
+
+async def test_trenta_errori_dallo_stesso_indirizzo_bloccano_ogni_email(httpx2_mock) -> None:
+    limite, orologio = LimiteTentativi(), Orologio()
+    for i in range(30):
+        await _falliti_con(httpx2_mock, f"u{i}@b.it", 1, limite=limite, orologio=orologio)
+
+    esito = await _accedi(Ammessi(UID), "nuova@b.it", limite=limite, orologio=orologio)
+
+    assert esito == TroppiTentativi()
+    httpx2_mock.add_response(method="POST", url=URL, status_code=400, json={})
+    altro = await _accedi(
+        Ammessi(UID), "nuova@b.it", limite=limite, orologio=orologio, indirizzo="9.9.9.9"
+    )
+    assert altro == CredenzialiErrate()
+
+
+async def test_l_accesso_riuscito_non_azzera_il_tetto_per_indirizzo(httpx2_mock) -> None:
+    limite, orologio = LimiteTentativi(), Orologio()
+    for i in range(29):
+        await _falliti_con(httpx2_mock, f"u{i}@b.it", 1, limite=limite, orologio=orologio)
+    httpx2_mock.add_response(method="POST", url=URL, json=RISPOSTA_OK)
+    assert await _accedi(Ammessi(UID), limite=limite, orologio=orologio) == Riuscito(UID, "a@b.it")
+
+    await _falliti_con(httpx2_mock, "altra@b.it", 1, limite=limite, orologio=orologio)
+
+    assert await _accedi(Ammessi(UID), "terza@b.it", limite=limite, orologio=orologio) == (
         TroppiTentativi()
     )

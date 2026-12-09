@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -81,9 +81,13 @@ def testo_costo(riga: Mapping[str, Any]) -> str | None:
 
 def righe_per_catena(proposta: Mapping[str, Any]) -> list[tuple[str, list[Mapping[str, Any]]]]:
     """Le righe divise per catena, nell'ordine delle catene della proposta; solo catene con
-    righe."""
+    righe. Senza `catene` (la lista approvata salva solo le righe) l'ordine è quello in cui le
+    catene compaiono nelle righe."""
     sezioni = []
-    for catena in proposta.get("catene", []):
+    catene = proposta.get("catene") or list(
+        dict.fromkeys(r["catena"] for r in proposta.get("righe", []))
+    )
+    for catena in catene:
         righe = [r for r in proposta.get("righe", []) if r["catena"] == catena]
         if righe:
             sezioni.append((catena, righe))
@@ -109,3 +113,17 @@ def testo_approvata_da_te(quando: datetime) -> str:
 def testo_ruolo_catena(proposta: Mapping[str, Any], catena: str) -> str:
     """«abituale» per la catena di sempre, «+1 viaggio» per le altre."""
     return "abituale" if proposta.get("abituale") == catena else "+1 viaggio"
+
+
+def quantita_valida(testo: str) -> Decimal | None:
+    """Un numero finito ≥ 0, con la virgola o il punto (0 vale «togli»); altrimenti `None`."""
+    try:
+        valore = Decimal(testo.replace(",", "."))
+    except InvalidOperation:
+        return None
+    return valore if valore.is_finite() and valore >= 0 else None
+
+
+def testo_quantita_non_valida(testo: str, nome: str) -> str:
+    scritto = f"«{testo}»" if testo else "un campo vuoto"
+    return f"Quantità non valida per {nome}: {scritto}. Scrivi un numero, per esempio 2 o 1,5."

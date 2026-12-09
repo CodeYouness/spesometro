@@ -367,6 +367,29 @@ async def test_e_finito_salva_il_feedback_e_la_voce_diventa_probabilmente_finita
     ] == [(latte, date(2026, 11, 25), "finito")]
 
 
+async def test_annulla_dopo_e_finito_cancella_il_feedback_e_ricalcola(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    """Rifiniture 09b: «Annulla» in riga per 10 secondi toglie il feedback appena scritto."""
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"e-finito-{latte}").click()
+    await user.should_see(marker="annulla-finito", retries=20)
+    await user.should_see("«latte» segnato come finito.")
+    assert _testo(user, f"stato-{latte}") == "probabilmente finito"
+
+    user.find(marker="annulla-finito").click()
+
+    await user.should_not_see(marker="annulla-finito", retries=20)
+    await user.should_see(marker=f"e-finito-{latte}", retries=20)
+    assert _testo(user, f"stato-{latte}") == "in casa"
+    async with fabbrica() as session:
+        assert (await session.execute(select(InventoryFeedback))).all() == []
+
+
 async def test_e_finito_non_c_e_sulle_voci_gia_finite(user: User, fabbrica: Fabbrica) -> None:
     pane = await _gruppo(fabbrica, "pane", durata_tipica_giorni=2)
     await _acquisto(fabbrica, await _prodotto(fabbrica, pane, nome="Pane"), "2026-11-20")
@@ -583,7 +606,7 @@ async def test_col_database_giu_e_finito_avvisa_e_la_pagina_resta(
     async def database_giu(*args: Any, **kwargs: Any) -> bool:
         raise ConnectionRefusedError("pooler giù")
 
-    monkeypatch.setattr(sys.modules[MODULO_PAGINA], "segna_feedback", database_giu)
+    monkeypatch.setattr(sys.modules[MODULO_PAGINA], "registra_feedback", database_giu)
     await user.open(PERCORSO)
 
     user.find(marker=f"e-finito-{latte}").click()
@@ -591,3 +614,25 @@ async def test_col_database_giu_e_finito_avvisa_e_la_pagina_resta(
     await user.should_see("Non sono riuscito a salvarlo: riprova tra poco.")
     await user.should_see(marker=f"e-finito-{latte}")
     assert _testo(user, f"stato-{latte}") == "in casa"
+
+
+async def test_annulla_col_database_giu_avvisa(
+    user: User, fabbrica: Fabbrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Code review: la riga «Annulla» sparisce al clic, ma l'avviso d'errore si vede lo stesso."""
+    latte = await _gruppo(fabbrica, "latte")
+    await _acquisto(fabbrica, await _prodotto(fabbrica, latte), "2026-11-22")
+    await _entra(user)
+
+    async def database_giu(*args: Any, **kwargs: Any) -> None:
+        raise ConnectionRefusedError("pooler giù")
+
+    monkeypatch.setattr(sys.modules[MODULO_PAGINA], "annulla_feedback", database_giu)
+    await user.open(PERCORSO)
+    user.find(marker=f"e-finito-{latte}").click()
+    await user.should_see(marker="annulla-finito", retries=20)
+
+    user.find(marker="annulla-finito").click()
+
+    await user.should_see("Non sono riuscito a salvarlo: riprova tra poco.", retries=20)
+    await user.should_not_see(marker="annulla-finito")

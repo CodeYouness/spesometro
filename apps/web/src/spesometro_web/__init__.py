@@ -10,6 +10,7 @@ from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web import (
     chat,
+    come_funziona,
     lista,
     magazzino,
     preferenze,
@@ -18,9 +19,13 @@ from spesometro_web import (
     salvataggio,
     volantini,
 )
-from spesometro_web.demo import imposta_account_demo
+from spesometro_web.come_funziona.testi import ModelliInUso
+from spesometro_web.demo import LetturaLavori, imposta_account_demo
+from spesometro_web.guardrail import lettura_lavori_di_oggi
+from spesometro_web.inesistente import registra_404
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
+    FunzioneRiprova,
     LetturaMatchingHome,
     funzione_riprova,
     lettura_matching_home,
@@ -35,7 +40,7 @@ from spesometro_web.stile import applica_tema
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
-__all__ = ["ServizioLista", "crea_worker", "mount_ui"]
+__all__ = ["ModelliInUso", "ServizioLista", "crea_worker", "mount_ui"]
 
 
 def mount_ui(
@@ -51,13 +56,16 @@ def mount_ui(
     caricamento_volantini_acceso: bool = True,
     bozze_aperte: LetturaBozzeAperte | None = None,
     matching_home: LetturaMatchingHome | None = None,
+    riprova_matching: FunzioneRiprova | None = None,
     volantini_home: LetturaVolantiniHome | None = None,
     servizio_lista: ServizioLista | None = None,
     demo_user_id: uuid.UUID | None = None,
+    lavori_demo: LetturaLavori | None = None,
     provider_chat: ProviderChat | None = None,
     incorporatore: Incorporatore | None = None,
     privacy_titolare: str | None = None,
     privacy_contatto: str | None = None,
+    modelli: ModelliInUso | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -69,21 +77,25 @@ def mount_ui(
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
     i contatori del matching nella home, e per `volantini_home`, i volantini aperti e «le offerte
     che ti riguardano». `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
-    la fascia «storico sintetico». `servizio_lista` è il grafo della lista: il checkpointer
+    la fascia «storico sintetico» con i lavori di oggi (`lavori_demo`: di default la lettura
+    vera dal database). `servizio_lista` è il grafo della lista: il checkpointer
     glielo imposta il `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice
     «non disponibile». `provider_chat` e `incorporatore` sono quelli della chat (Mistral, ADR
     0031): senza provider `/chat` dice «Chat non configurata»; senza incorporatore la chat non
     cerca nei volantini. `privacy_titolare` e `privacy_contatto` vanno nella pagina
-    pubblica `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`).
+    pubblica `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`). `modelli`: quelli
+    configurati, nominati in `/come-funziona`; senza, la pagina resta generica.
     """
-    imposta_account_demo(demo_user_id)
+    imposta_account_demo(
+        demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
+    )
     applica_tema()
     registra_pagine(
         accedi=accedi,
         orologio=orologio,
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
-        riprova_matching=funzione_riprova(session_factory, orologio),
+        riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
         volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
     )
     salvataggio.registra_pagine(
@@ -113,9 +125,11 @@ def mount_ui(
         incorporatore=incorporatore,
     )
     privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
+    come_funziona.registra(modelli=modelli)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)
+    registra_404(nicegui_app)
     ui.run_with(
         app,
         mount_path="/",

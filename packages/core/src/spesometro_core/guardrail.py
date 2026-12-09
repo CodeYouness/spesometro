@@ -39,18 +39,25 @@ TIPI_JOB_LLM = frozenset(
 )
 # Un caricamento è il `Job` che nasce da un file dell'utente: scontrino o volantino.
 TIPI_CARICAMENTO = frozenset({"estrazione_scontrino", "preparazione_volantino"})
+# La quota demo conta solo i lavori dei caricamenti (rifiniture 02, ADR 0030 precisazione 9/12):
+# scontrino, preparazione e pagine del volantino. Matching, embedding e ricalcolo non consumano
+# la quota (nascono da sé o da una conferma) ma restano sotto i tetti di spesa.
+TIPI_JOB_QUOTA = frozenset(
+    {"estrazione_scontrino", "preparazione_volantino", "estrazione_pagina_volantino"}
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Consumo:
     """Ciò che conta per i limiti, letto dai `Job` e dai messaggi della chat: spesa del giorno
-    italiano (dell'utente e di tutti; `Job` più messaggi), `Job` LLM dell'utente nel giorno,
+    italiano (dell'utente e di tutti; `Job` più messaggi), `Job` della quota (`TIPI_JOB_QUOTA`)
+    dell'utente nel giorno,
     caricamenti nell'ultima ora e l'istante del più vecchio di questi (`None` se nessuno),
     domande in chat dell'utente nel giorno."""
 
     spesa_utente: Decimal
     spesa_globale: Decimal
-    job_llm_oggi: int
+    job_quota_oggi: int
     caricamenti_ultima_ora: int
     primo_caricamento: datetime | None = None
     domande_oggi: int = 0
@@ -58,9 +65,10 @@ class Consumo:
 
 @dataclass(frozen=True, slots=True)
 class Richiesta:
-    """L'azione da ammettere: quanti `Job` LLM accoda (1 per scontrino, preparazione, riprova,
-    riabbina; le pagine per la conferma di un volantino), se è un caricamento e se è una domanda
-    in chat (0 `Job`, conta nella quota delle domande della demo e non in quella dei `Job`)."""
+    """L'azione da ammettere: quanti `Job` della quota accoda (1 per scontrino e preparazione;
+    le pagine per la conferma di un volantino e per «Riprova le pagine fallite»; 0 per «Riprova»
+    del matching e «Riabbina», che passano solo dai tetti di spesa), se è un caricamento e se è
+    una domanda in chat (0 `Job`, conta nella quota delle domande della demo)."""
 
     job_llm: int
     caricamento: bool = False
@@ -69,6 +77,8 @@ class Richiesta:
 
 # Una domanda in chat: nessun `Job`, non è un caricamento.
 DOMANDA_IN_CHAT = Richiesta(job_llm=0, domanda_chat=True)
+# «Riprova» del matching e «Riabbina le offerte»: controllate all'ingresso, non consumano.
+FUORI_QUOTA = Richiesta(job_llm=0)
 
 
 class Motivo(StrEnum):
@@ -119,7 +129,7 @@ def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool) -> Ammissi
     if demo and richiesta.domanda_chat:
         if consumo.domande_oggi + 1 > QUOTA_DEMO_DOMANDE:
             return rifiutato(Motivo.QUOTA_DEMO_DOMANDE)
-    elif demo and consumo.job_llm_oggi + richiesta.job_llm > QUOTA_DEMO_JOB:
+    elif demo and consumo.job_quota_oggi + richiesta.job_llm > QUOTA_DEMO_JOB:
         return rifiutato(Motivo.QUOTA_DEMO)
     if richiesta.caricamento and consumo.caricamenti_ultima_ora >= CARICAMENTI_ORA:
         primo = consumo.primo_caricamento

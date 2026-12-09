@@ -196,12 +196,12 @@ async def esegui_estrazione(
         else await _receipt_con_chiave(session_factory, user_id=job.user_id, chiave=chiave)
     )
     if gia_salvato is None:
-        if await completa(session_factory, job.id, risultato_estrazione(esito)):
+        if await completa(session_factory, job, risultato_estrazione(esito)):
             log.info("Job %s: bozza da confermare", job.id)
         else:
             log.warning(ESECUZIONE_TARDIVA, job.id)
         return
-    if not await completa(session_factory, job.id, risultato_duplicata(esito, gia_salvato)):
+    if not await completa(session_factory, job, risultato_duplicata(esito, gia_salvato)):
         # Il `Job` è di un'altra esecuzione: l'originale potrebbe servirle ancora.
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return
@@ -254,11 +254,11 @@ async def _registra_fallimento(
     stato: StatoJob | None
     if fallimento.decisione is Decisione.FALLISCI_SUBITO:
         scritto = await fallisci(
-            session_factory, job.id, fallimento.errore, risultato=fallimento.risultato
+            session_factory, job, fallimento.errore, risultato=fallimento.risultato
         )
         stato = StatoJob.FAILED if scritto else None
     else:
-        stato = await rimetti_in_coda(session_factory, job.id, fallimento.errore, adesso=adesso)
+        stato = await rimetti_in_coda(session_factory, job, fallimento.errore, adesso=adesso)
     if stato is None:
         # Il `Job` è di un'altra esecuzione: niente da scrivere né da eliminare.
         log.warning(ESECUZIONE_TARDIVA, job.id)

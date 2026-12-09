@@ -559,14 +559,42 @@ async def segna_feedback(
 ) -> bool:
     """Salva «Ne ho ancora» o «È finito» sul gruppo, col giorno `oggi` (italiano); False se il
     gruppo non è dell'utente. Il magazzino non cambia finché chi chiama non ricalcola."""
-    if not await _gruppo_dell_utente(session, user_id=user_id, group_id=group_id):
-        return False
-    await session.execute(
-        insert(InventoryFeedback).values(
-            user_id=user_id, group_id=group_id, giorno=oggi, tipo=tipo.value
-        )
+    return (
+        await registra_feedback(session, user_id=user_id, group_id=group_id, tipo=tipo, oggi=oggi)
+        is not None
     )
-    return True
+
+
+async def registra_feedback(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    group_id: uuid.UUID,
+    tipo: TipoFeedback,
+    oggi: date,
+) -> uuid.UUID | None:
+    """Come `segna_feedback`, ma restituisce l'id del feedback (per «Annulla», rifiniture 09b);
+    `None` se il gruppo non è dell'utente."""
+    if not await _gruppo_dell_utente(session, user_id=user_id, group_id=group_id):
+        return None
+    return await session.scalar(
+        insert(InventoryFeedback)
+        .values(user_id=user_id, group_id=group_id, giorno=oggi, tipo=tipo.value)
+        .returning(InventoryFeedback.id)
+    )
+
+
+async def annulla_feedback(
+    session: AsyncSession, *, user_id: uuid.UUID, feedback_id: uuid.UUID
+) -> bool:
+    """«Annulla» dopo «È finito» (rifiniture 09b, ADR 0029 precisazione 9/12): cancella il
+    feedback appena scritto, solo se è dell'utente. Chi chiama poi ricalcola."""
+    cancellato = await session.execute(
+        delete(InventoryFeedback)
+        .where(InventoryFeedback.id == feedback_id, InventoryFeedback.user_id == user_id)
+        .returning(InventoryFeedback.id)
+    )
+    return cancellato.scalar_one_or_none() is not None
 
 
 class EsitoScadenza(StrEnum):

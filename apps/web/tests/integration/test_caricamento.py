@@ -148,9 +148,9 @@ async def test_il_job_di_un_altro_utente_e_un_id_inesistente_sono_pagine_che_non
         risposta = await user.http_client.get(percorso)
 
         assert risposta.status_code == inesistente.status_code == 404
-        # Lo stesso messaggio della pagina di NiceGUI per un percorso sconosciuto.
-        assert "404: Not Found" in inesistente.text
-        assert "404: Not Found" in risposta.text
+        # Lo stesso messaggio, in italiano, della pagina per un percorso sconosciuto.
+        assert "Pagina non trovata" in inesistente.text
+        assert "Pagina non trovata" in risposta.text
         assert "Estrazione in attesa" not in risposta.text
 
 

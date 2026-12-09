@@ -654,8 +654,10 @@ def spiegazione(proposta: Proposta, risparmio_minimo: Decimal) -> tuple[str, ...
     sconosciuti = sum(1 for r in proposta.righe if r.prezzo is None)
     if sconosciuti:
         righe.append(
-            f"{sconosciuti} {'voce' if sconosciuti == 1 else 'voci'} senza prezzo: "
-            "restano nella catena abituale e non entrano nel totale."
+            f"{sconosciuti} voce senza prezzo: resta nella catena abituale e non entra nel totale."
+            if sconosciuti == 1
+            else f"{sconosciuti} voci senza prezzo: restano nella catena abituale e non entrano "
+            "nel totale."
         )
     return tuple(righe)
 

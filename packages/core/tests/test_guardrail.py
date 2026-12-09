@@ -8,12 +8,14 @@ from spesometro_core.guardrail import (
     CARICAMENTI_ORA,
     DOMANDA_IN_CHAT,
     FINESTRA_CARICAMENTI,
+    FUORI_QUOTA,
     QUOTA_DEMO_DOMANDE,
     QUOTA_DEMO_JOB,
     TETTO_GLOBALE_USD,
     TETTO_UTENTE_USD,
     TIPI_CARICAMENTO,
     TIPI_JOB_LLM,
+    TIPI_JOB_QUOTA,
     Ammesso,
     Consumo,
     Motivo,
@@ -34,7 +36,7 @@ def _consumo(
     *,
     spesa_utente: str = "0",
     spesa_globale: str = "0",
-    job_llm_oggi: int = 0,
+    job_quota_oggi: int = 0,
     caricamenti: int = 0,
     primo_caricamento: datetime | None = None,
     domande: int = 0,
@@ -42,7 +44,7 @@ def _consumo(
     return Consumo(
         spesa_utente=D(spesa_utente),
         spesa_globale=D(spesa_globale),
-        job_llm_oggi=job_llm_oggi,
+        job_quota_oggi=job_quota_oggi,
         caricamenti_ultima_ora=caricamenti,
         primo_caricamento=primo_caricamento,
         domande_oggi=domande,
@@ -70,6 +72,26 @@ def test_i_tipi_llm_sono_i_sette_che_chiamano_un_modello() -> None:
     } == TIPI_JOB_LLM
     assert {"estrazione_scontrino", "preparazione_volantino"} == TIPI_CARICAMENTO
     assert TIPI_CARICAMENTO <= TIPI_JOB_LLM
+
+
+def test_la_quota_conta_solo_i_lavori_dei_caricamenti() -> None:
+    assert {
+        "estrazione_scontrino",
+        "preparazione_volantino",
+        "estrazione_pagina_volantino",
+    } == TIPI_JOB_QUOTA
+    assert TIPI_CARICAMENTO <= TIPI_JOB_QUOTA <= TIPI_JOB_LLM
+
+
+def test_riprova_e_riabbina_passano_anche_a_quota_piena() -> None:
+    assert ammissione(_consumo(job_quota_oggi=30), FUORI_QUOTA, demo=True) == Ammesso()
+
+
+def test_riprova_e_riabbina_restano_sotto_i_tetti_di_spesa() -> None:
+    esito = ammissione(_consumo(spesa_utente="0.50"), FUORI_QUOTA, demo=True)
+
+    assert isinstance(esito, Rifiutato)
+    assert esito.motivo is Motivo.TETTO_UTENTE
 
 
 def test_senza_consumo_si_e_ammessi() -> None:
@@ -120,7 +142,7 @@ def test_il_rifiuto_per_spesa_porta_la_spesa() -> None:
     [(29, 1, True), (30, 1, False), (25, 5, True), (25, 6, False), (0, 31, False)],
 )
 def test_quota_demo_al_bordo(oggi: int, richiesti: int, ammesso: bool) -> None:
-    esito = ammissione(_consumo(job_llm_oggi=oggi), Richiesta(job_llm=richiesti), demo=True)
+    esito = ammissione(_consumo(job_quota_oggi=oggi), Richiesta(job_llm=richiesti), demo=True)
 
     assert (esito == Ammesso()) is ammesso
     if not ammesso:
@@ -128,18 +150,18 @@ def test_quota_demo_al_bordo(oggi: int, richiesti: int, ammesso: bool) -> None:
 
 
 def test_la_quota_demo_non_vale_per_gli_altri_utenti() -> None:
-    assert ammissione(_consumo(job_llm_oggi=300), Richiesta(job_llm=40), demo=False) == Ammesso()
+    assert ammissione(_consumo(job_quota_oggi=300), Richiesta(job_llm=40), demo=False) == Ammesso()
 
 
 def test_la_demo_e_soggetta_anche_ai_tetti_di_spesa_prima_della_quota() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.50", job_llm_oggi=30), RIPROVA, demo=True)
+    esito = ammissione(_consumo(spesa_utente="0.50", job_quota_oggi=30), RIPROVA, demo=True)
 
     assert isinstance(esito, Rifiutato)
     assert esito.motivo is Motivo.TETTO_UTENTE
 
 
 def test_la_quota_demo_viene_prima_dei_caricamenti() -> None:
-    consumo = _consumo(job_llm_oggi=30, caricamenti=10, primo_caricamento=ADESSO)
+    consumo = _consumo(job_quota_oggi=30, caricamenti=10, primo_caricamento=ADESSO)
 
     esito = ammissione(consumo, CARICAMENTO, demo=True)
 
@@ -210,14 +232,14 @@ def test_la_quota_delle_domande_non_vale_per_gli_altri_utenti() -> None:
 
 @pytest.mark.parametrize("demo", [False, True])
 def test_le_domande_non_contano_nella_quota_dei_job_ne_nei_caricamenti(demo: bool) -> None:
-    consumo = _consumo(job_llm_oggi=31, caricamenti=12, primo_caricamento=ADESSO, domande=39)
+    consumo = _consumo(job_quota_oggi=31, caricamenti=12, primo_caricamento=ADESSO, domande=39)
 
     assert ammissione(consumo, DOMANDA_IN_CHAT, demo=demo) == Ammesso()
 
 
 def test_le_domande_della_demo_non_consumano_la_quota_dei_job() -> None:
     # 40 domande fatte, 29 lavori: un caricamento passa ancora.
-    consumo = _consumo(job_llm_oggi=29, domande=40)
+    consumo = _consumo(job_quota_oggi=29, domande=40)
 
     assert ammissione(consumo, CARICAMENTO, demo=True) == Ammesso()
 

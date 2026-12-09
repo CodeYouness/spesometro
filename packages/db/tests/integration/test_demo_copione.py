@@ -18,6 +18,7 @@ from spesometro_core import Catena, CondizioneOfferta, UnitaBase
 from spesometro_core.lista import (
     MotivoScarto,
     Proposta,
+    Riga,
     aggiungi_scorta_extra,
     catena_abituale,
     ottimizza,
@@ -27,7 +28,8 @@ from spesometro_core.verdetto import Etichetta, offerte_per_la_home
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.demo.seed import ripristina_demo
 from spesometro_db.lista import leggi_dati_per_la_lista
-from spesometro_db.magazzino import VoceMagazzino, voci_magazzino
+from spesometro_db.magazzino import VoceMagazzino, ricalcola_magazzino, voci_magazzino
+from spesometro_db.revisione import elementi_in_revisione
 from spesometro_db.verdetti import OffertaConVerdetto, offerte_con_verdetto
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -35,6 +37,7 @@ Fabbrica = async_sessionmaker[AsyncSession]
 DEMO = uuid.UUID("0de70de7-0000-4000-8000-000000000002")
 MERCOLEDI = date(2026, 12, 16)
 VENERDI = date(2026, 12, 18)  # il giorno dell'ultimo seed in produzione
+SABATO = date(2026, 12, 19)  # la presentazione: il seed della sera prima letto il giorno dopo
 DOMENICA = date(2026, 12, 20)
 
 
@@ -55,10 +58,15 @@ class Demo:
     abituale_dedotta: bool
 
 
-async def _demo(fabbrica: Fabbrica, oggi: date) -> Demo:
-    """Seed, poi le stesse letture e la stessa composizione dei nodi del grafo della lista
-    (`confronta_offerte`, `ottimizza_carrello`), senza LangGraph."""
-    await ripristina_demo(fabbrica, user_id=DEMO, oggi=oggi)
+async def _demo(fabbrica: Fabbrica, oggi: date, *, seed: date | None = None) -> Demo:
+    """Seed (il giorno `seed`, di default `oggi`), poi le stesse letture e la stessa
+    composizione dei nodi del grafo della lista (`confronta_offerte`, `ottimizza_carrello`),
+    senza LangGraph. Con un seed di un altro giorno il magazzino si ricalcola a `oggi`, come
+    all'apertura delle pagine e nel ricalcolo notturno."""
+    await ripristina_demo(fabbrica, user_id=DEMO, oggi=seed or oggi)
+    if seed is not None and seed != oggi:
+        async with fabbrica() as session, session.begin():
+            await ricalcola_magazzino(session, user_id=DEMO, oggi=oggi)
     verdetti = await offerte_con_verdetto(fabbrica, user_id=DEMO, oggi=oggi)
     async with fabbrica() as session:
         voci = await voci_magazzino(session, user_id=DEMO)
@@ -181,3 +189,52 @@ async def test_copione_della_lista(fabbrica: Fabbrica, oggi: date) -> None:
     # Quantità plausibili per una coppia (il pane fresco non si compra a 5 filoni).
     pane = next(r for r in righe if r.nome == "Pane fresco")
     assert pane.quantita <= 3, pane
+
+
+def _riga(p: Proposta, nome: str) -> Riga:
+    return next(r for r in p.righe if r.nome == nome)
+
+
+@pytest.mark.parametrize(
+    ("seed", "oggi"),
+    [(MERCOLEDI, MERCOLEDI), (VENERDI, VENERDI), (DOMENICA, DOMENICA), (VENERDI, SABATO)],
+    ids=["mercoledi", "venerdi", "domenica", "seed-venerdi-letto-sabato"],
+)
+async def test_quantita_credibili_in_lista(fabbrica: Fabbrica, seed: date, oggi: date) -> None:
+    """Rifiniture 10: l'acqua sono le due confezioni da 9 L dell'offerta Eurospin, il latte non
+    supera i 4 L; anche col seed del 18/12 letto il 19/12."""
+    demo = await _demo(fabbrica, oggi, seed=seed)
+    p = demo.proposta
+    acqua = _riga(p, "Acqua naturale")
+    assert (acqua.quantita, acqua.catena, acqua.scorta_extra) == (
+        Decimal(18),
+        Catena.EUROSPIN,
+        Decimal(0),
+    ), acqua
+    latte = _riga(p, "Latte parzialmente scremato UHT")
+    assert latte.quantita <= 4, latte
+    assert p.catene == (Catena.LIDL, Catena.EUROSPIN), p.spiegazione
+    assert p.risparmi[Catena.EUROSPIN] >= Decimal(5), p.spiegazione
+    assert p.scartata is not None and p.scartata[0] is Catena.COOP, p.spiegazione
+
+
+async def test_seed_del_venerdi_letto_il_sabato_tiene_il_copione(fabbrica: Fabbrica) -> None:
+    demo = await _demo(fabbrica, SABATO, seed=VENERDI)
+    etichette = _etichette(demo.verdetti)
+    assert Etichetta.CONVIENE in etichette and Etichetta.STORICO_INSUFFICIENTE in etichette
+    assert {0, 1, 2} <= {v.stima.livello for v in demo.voci}
+    assert any(r.scorta_extra > 0 for r in demo.proposta.righe)
+
+
+async def test_la_coda_di_revisione_ha_quattro_abbinamenti_a_confidenza_media(
+    fabbrica: Fabbrica,
+) -> None:
+    await ripristina_demo(fabbrica, user_id=DEMO, oggi=VENERDI)
+    async with fabbrica() as session:
+        elementi = await elementi_in_revisione(session, user_id=DEMO)
+    assert len(elementi) == 4
+    assert all(
+        e.confidenza is not None and Decimal("0.40") < e.confidenza < Decimal("0.85")
+        for e in elementi
+    ), elementi
+    assert {e.catena for e in elementi} == {Catena.EUROSPIN.value, Catena.COOP.value}

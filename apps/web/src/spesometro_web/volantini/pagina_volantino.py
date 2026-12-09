@@ -10,11 +10,11 @@ valide non prende, e dopo una calibrazione delle soglie. «Riabbina» e «Riprov
 fallite» passano prima dai guardrail (ADR 0030): oltre un limite un avviso, nulla in coda.
 """
 
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 
 from nicegui import ui
-from nicegui.error import error_content
 from spesometro_core.guardrail import Richiesta, messaggio_rifiuto
 from spesometro_core.offerte_volantino import StatoVolantino, stato_volantino
 from spesometro_db.coda import FabbricaSessioni
@@ -25,11 +25,13 @@ from spesometro_db.volantini import (
     riprova_pagine_fallite,
     volantino_letto,
 )
-from starlette.exceptions import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import UN_JOB, verifica_ammissione
+from spesometro_web.guardrail import SENZA_QUOTA, verifica_ammissione
+from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import titolo as titolo_pagina
@@ -38,20 +40,17 @@ from spesometro_web.volantini.caricamento import elimina_file
 from spesometro_web.volantini.pagina_preparazione import PREFISSO_VOLANTINO
 from spesometro_web.volantini.testi import (
     NOMI_TIPO_TESTO,
-    nome_catena,
     testo_avanzamento,
     testo_scartate,
     testo_stato,
     testo_validita,
+    titolo_volantino,
 )
+
+log = logging.getLogger(__name__)
 
 INTERVALLO_AGGIORNAMENTO_S = 1.0
 PERCORSO_VOLANTINI = "/volantini"
-
-
-def _pagina_inesistente() -> None:
-    ui.context.client.status_code = 404
-    error_content(404, HTTPException(404))
 
 
 def stato_di(volantino: VolantinoLetto) -> StatoVolantino:
@@ -70,9 +69,7 @@ def mostra_volantino(
 ) -> None:
     """Testata, stato, avanzamento, offerte; «riprova le pagine fallite», «riabbina le offerte»
     ed «elimina»."""
-    titolo = nome_catena(volantino.catena)
-    if volantino.insegna:
-        titolo += f" — {volantino.insegna}"
+    titolo = titolo_volantino(volantino.catena, volantino.insegna)
     titolo_pagina(titolo).mark("volantino-catena")
     ui.label(
         f"Validità: {testo_validita(volantino.validita_da, volantino.validita_a)}, "
@@ -89,6 +86,9 @@ def mostra_volantino(
         scartate = testo_scartate(volantino.scartate)
         if scartate:
             ui.label(scartate).mark("volantino-scartate")
+        if volantino.consumo is not None:
+            c = volantino.consumo
+            riga_consumo(c.modello, c.durata_s, c.costo_usd, marker="consumo-volantino")
     if volantino.pagine.fallite and volantino.pagine.in_corso == 0:
         ui.button("Riprova le pagine fallite", on_click=riprova).mark("riprova-pagine")
     if volantino.incluso and stato is not StatoVolantino.IN_LAVORAZIONE:
@@ -118,11 +118,16 @@ def registra(
         try:
             id_volantino = uuid.UUID(flyer_id)
         except ValueError:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
-        letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
+        try:
+            letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
+        except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
+            log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
+            pagina_non_disponibile()
+            return None
         if letto is None:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
 
         area = ui.column().mark("contenuto-volantino")
@@ -138,8 +143,10 @@ def registra(
             return rifiutato is None
 
         async def riprova() -> None:
-            # Le pagine fallite tornano in coda: un `Job` LLM ciascuna, come alla conferma.
-            if not await ammessa(Richiesta(job_llm=max(mostrato.pagine.fallite, 1))):
+            # Le pagine fallite tornano in coda: `Job` già creati, che la quota demo ha già
+            # contato (il conteggio è su `creato_il`); come «Riprova» e «Riabbina», solo i tetti
+            # di spesa (code review, 9/12).
+            if not await ammessa(SENZA_QUOTA):
                 return
             n = await riprova_pagine_fallite(
                 session_factory, user_id=user_id, flyer_id=id_volantino
@@ -148,7 +155,7 @@ def registra(
             await aggiorna(forza=True)
 
         async def riabbina() -> None:
-            if not await ammessa(UN_JOB):
+            if not await ammessa(SENZA_QUOTA):
                 return
             accodato = await accoda_matching_se_finito(
                 session_factory, user_id=user_id, flyer_id=id_volantino

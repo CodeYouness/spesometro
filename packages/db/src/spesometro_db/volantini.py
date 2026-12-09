@@ -22,6 +22,7 @@ from enum import StrEnum
 from typing import Any
 
 from spesometro_core import Fonte, StatoJob, StatoProvenienza
+from spesometro_core.numeri import decimale_dal_json
 from spesometro_core.offerte_volantino import offerta_da_salvare
 from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
@@ -384,11 +385,23 @@ class VolantinoLetto:
     abbinate: int
     scartate: dict[str, int]
     """Offerte scartate dall'estrazione per motivo, dai `risultato` delle pagine fatte."""
+    consumo: "ConsumoPagine | None" = None
+    """Modello, durata e costo delle pagine (rifiniture 05); `None` se nessuna pagina li ha."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumoPagine:
+    """Somma dei `risultato` delle pagine: modello (l'ultimo letto), secondi (`durata_s`, o
+    `tempo_s` per le pagine di prima del 9/12), costo in dollari."""
+
+    modello: str | None
+    durata_s: float | None
+    costo_usd: Decimal | None
 
 
 async def _conteggi_pagine(
     session: AsyncSession, *, user_id: uuid.UUID, flyer_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int]]]:
+) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int], "ConsumoPagine | None"]]:
     righe = (
         await session.execute(
             select(Job.payload[CHIAVE_FLYER_ID].astext, Job.stato, Job.risultato).where(
@@ -399,11 +412,13 @@ async def _conteggi_pagine(
         )
     ).all()
     grezzi: dict[uuid.UUID, dict[str, Any]] = {
-        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}} for f in flyer_ids
+        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}, "consumo": [None, None, None]}
+        for f in flyer_ids
     }
     for flyer, stato, risultato in righe:
         conto = grezzi[uuid.UUID(flyer)]
         conto["totale"] += 1
+        _somma_consumo(conto["consumo"], risultato or {})
         if stato == StatoJob.DONE.value:
             conto["fatte"] += 1
             for motivo, n in ((risultato or {}).get("scartate_per_motivo") or {}).items():
@@ -411,9 +426,31 @@ async def _conteggi_pagine(
         elif stato == StatoJob.FAILED.value:
             conto["fallite"] += 1
     return {
-        f: (ConteggiPagine(c["totale"], c["fatte"], c["fallite"]), c["scartate"])
+        f: (
+            ConteggiPagine(c["totale"], c["fatte"], c["fallite"]),
+            c["scartate"],
+            ConsumoPagine(
+                c["consumo"][0],
+                None if c["consumo"][1] is None else float(c["consumo"][1]),
+                c["consumo"][2],
+            )
+            if c["consumo"][0]
+            else None,
+        )
         for f, c in grezzi.items()
     }
+
+
+def _somma_consumo(somma: list[Any], risultato: dict[str, Any]) -> None:
+    modello = risultato.get("modello")
+    if isinstance(modello, str) and modello:
+        somma[0] = modello
+    durata = decimale_dal_json(risultato.get("durata_s", risultato.get("tempo_s")))
+    if durata is not None:
+        somma[1] = (somma[1] or Decimal(0)) + durata
+    costo = decimale_dal_json(risultato.get("costo_usd"))
+    if costo is not None:
+        somma[2] = (somma[2] or Decimal(0)) + costo
 
 
 async def volantini_dell_utente(
@@ -467,6 +504,7 @@ async def volantini_dell_utente(
             offerte=n_offerte,
             abbinate=n_abbinate,
             scartate=conteggi[f.id][1],
+            consumo=conteggi[f.id][2],
         )
         for f, n_offerte, n_abbinate in righe
     ]
@@ -721,22 +759,78 @@ async def offerte_per_id(
         return [OffertaLetta(**r._mapping) for r in righe]
 
 
+@dataclass(frozen=True, slots=True)
+class OffertaStaccata:
+    """Come era un'offerta prima di «Non è questo»: ciò che serve a `ripristina_offerta`."""
+
+    id: uuid.UUID
+    group_id: uuid.UUID
+    product_id: uuid.UUID | None
+    confidenza: Decimal | None
+    stato: str
+    gruppo_rifiutato_id: uuid.UUID | None
+
+
 async def stacca_offerta(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, offer_id: uuid.UUID
-) -> bool:
+) -> OffertaStaccata | None:
     """«Non è questo»: l'offerta dell'utente perde gruppo e prodotto, ricorda il gruppo tolto
-    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `False` se non è sua o
-    non ha un gruppo. Le offerte non toccano il magazzino: nessun ricalcolo."""
+    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `None` se non è sua o
+    non ha un gruppo; altrimenti com'era prima, per «Annulla». Le offerte non toccano il
+    magazzino: nessun ricalcolo."""
     async with session_factory() as session, session.begin():
-        riga = await session.execute(
+        prima = (
+            await session.execute(
+                select(
+                    Offer.id,
+                    Offer.group_id,
+                    Offer.product_id,
+                    Offer.confidenza,
+                    Offer.stato,
+                    Offer.gruppo_rifiutato_id,
+                )
+                .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+                .with_for_update()
+            )
+        ).one_or_none()
+        if prima is None:
+            return None
+        await session.execute(
             update(Offer)
-            .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+            .where(Offer.id == offer_id, Offer.user_id == user_id)
             .values(
                 gruppo_rifiutato_id=Offer.group_id,
                 group_id=None,
                 product_id=None,
                 confidenza=None,
                 stato=StatoProvenienza.RIFIUTATO.value,
+            )
+        )
+    return OffertaStaccata(*prima)
+
+
+async def ripristina_offerta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, staccata: OffertaStaccata
+) -> bool:
+    """«Annulla» dopo «Non è questo» (rifiniture 09b, ADR 0029 precisazione 9/12): gruppo,
+    prodotto, confidenza, stato e gruppo rifiutato tornano com'erano. Solo se l'offerta è ancora
+    staccata da quel gruppo (nessun abbinamento nel frattempo); `True` se ha scritto."""
+    async with session_factory() as session, session.begin():
+        riga = await session.execute(
+            update(Offer)
+            .where(
+                Offer.id == staccata.id,
+                Offer.user_id == user_id,
+                Offer.group_id.is_(None),
+                Offer.stato == StatoProvenienza.RIFIUTATO.value,
+                Offer.gruppo_rifiutato_id == staccata.group_id,
+            )
+            .values(
+                group_id=staccata.group_id,
+                product_id=staccata.product_id,
+                confidenza=staccata.confidenza,
+                stato=staccata.stato,
+                gruppo_rifiutato_id=staccata.gruppo_rifiutato_id,
             )
             .returning(Offer.id)
         )

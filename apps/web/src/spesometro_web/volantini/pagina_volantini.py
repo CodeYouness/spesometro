@@ -18,7 +18,7 @@ from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.volantini.pagina_caricamento import PERCORSO_CARICAMENTO_VOLANTINI
 from spesometro_web.volantini.pagina_preparazione import percorso_volantino
 from spesometro_web.volantini.pagina_volantino import PERCORSO_VOLANTINI, stato_di
-from spesometro_web.volantini.testi import nome_catena, testo_stato, testo_validita
+from spesometro_web.volantini.testi import testo_stato, testo_validita, titolo_volantino
 
 log = logging.getLogger(__name__)
 
@@ -28,9 +28,7 @@ TESTO_NON_DISPONIBILI = "Volantini non disponibili: riprova tra poco."
 
 def testo_volantino(volantino: VolantinoLetto) -> str:
     """«Lidl — insegna, dal … al …: Completato, 42 offerte»."""
-    titolo = nome_catena(volantino.catena)
-    if volantino.insegna:
-        titolo += f" — {volantino.insegna}"
+    titolo = titolo_volantino(volantino.catena, volantino.insegna)
     stato = testo_stato(stato_di(volantino), volantino.pagine.fallite)
     offerte = "1 offerta" if volantino.offerte == 1 else f"{volantino.offerte} offerte"
     validita = testo_validita(volantino.validita_da, volantino.validita_a)

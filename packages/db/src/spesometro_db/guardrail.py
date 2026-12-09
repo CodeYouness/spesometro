@@ -3,10 +3,10 @@ guardrail S4, ADR 0030 e 0031).
 
 Nessuna tabella e nessuna migrazione: spesa del giorno italiano dai `costo_usd` nel `risultato`
 dei `Job` creati nel giorno più i `costo_usd` dei `chat_message` creati nel giorno (dell'utente e
-di tutti), `Job` LLM dell'utente nel giorno, caricamenti negli ultimi 60 minuti, domande in chat
-dell'utente nel giorno. Le regole stanno in `spesometro_core.guardrail`; qui la lettura e il
-`log.warning` al primo rifiuto del giorno per tetto di spesa. Il worker non la usa mai: ciò che
-è in coda finisce.
+di tutti), `Job` della quota (`TIPI_JOB_QUOTA`) dell'utente nel giorno, caricamenti negli
+ultimi 60 minuti, domande in chat dell'utente nel giorno. Le regole stanno in
+`spesometro_core.guardrail`; qui la lettura e il `log.warning` al primo rifiuto del giorno per
+tetto di spesa. Il worker non la usa mai: ciò che è in coda finisce.
 """
 
 import logging
@@ -19,7 +19,7 @@ from spesometro_core.guardrail import (
     FINESTRA_CARICAMENTI,
     FUSO_DEI_LIMITI,
     TIPI_CARICAMENTO,
-    TIPI_JOB_LLM,
+    TIPI_JOB_QUOTA,
     Consumo,
     Motivo,
     Rifiutato,
@@ -57,7 +57,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
             select(
                 func.coalesce(func.sum(costo).filter(suo), 0),
                 func.coalesce(func.sum(costo), 0),
-                func.count().filter(and_(suo, Job.tipo.in_(TIPI_JOB_LLM))),
+                func.count().filter(and_(suo, Job.tipo.in_(TIPI_JOB_QUOTA))),
             ).where(Job.creato_il >= inizio, Job.creato_il < fine)
         )
     ).one()
@@ -86,7 +86,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
     return Consumo(
         spesa_utente=Decimal(giorno[0]) + Decimal(chat[0]),
         spesa_globale=Decimal(giorno[1]) + Decimal(chat[1]),
-        job_llm_oggi=giorno[2],
+        job_quota_oggi=giorno[2],
         caricamenti_ultima_ora=caricamenti[0],
         primo_caricamento=caricamenti[1],
         domande_oggi=chat[2],

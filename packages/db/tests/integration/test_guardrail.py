@@ -105,7 +105,7 @@ async def test_la_spesa_del_giorno_parte_dalla_mezzanotte_italiana(fabbrica: Fab
     letto = await _consumo(fabbrica, io)
 
     assert letto.spesa_utente == D("0.1125")
-    assert letto.job_llm_oggi == 2
+    assert letto.job_quota_oggi == 2
 
 
 async def test_alle_23_30_utc_il_giorno_italiano_e_gia_il_successivo(fabbrica: Fabbrica) -> None:
@@ -167,7 +167,7 @@ async def test_un_costo_mancante_o_non_numerico_conta_zero(
     letto = await _consumo(fabbrica, io)
 
     assert letto.spesa_utente == D("0.01")
-    assert letto.job_llm_oggi == 2
+    assert letto.job_quota_oggi == 2
 
 
 @pytest.mark.parametrize(("costo", "atteso"), [("1E-7", "0.0000001"), (0.25, "0.25"), ("3", "3")])
@@ -194,7 +194,7 @@ async def test_la_spesa_globale_somma_tutti_gli_utenti_quella_dell_utente_solo_l
     assert (suo.spesa_utente, suo.spesa_globale) == (D("1.30"), D("1.50"))
 
 
-async def test_i_job_llm_di_oggi_escludono_i_tipi_che_non_chiamano_modelli(
+async def test_la_quota_di_oggi_conta_solo_scontrini_preparazioni_e_pagine(
     fabbrica: Fabbrica,
 ) -> None:
     io, altro = await utente(fabbrica), await utente(fabbrica)
@@ -214,7 +214,7 @@ async def test_i_job_llm_di_oggi_escludono_i_tipi_che_non_chiamano_modelli(
 
     letto = await _consumo(fabbrica, io)
 
-    assert letto.job_llm_oggi == 7
+    assert letto.job_quota_oggi == 3
     # Il costo conta comunque, qualunque sia il tipo.
     assert letto.spesa_utente == D("0.10")
 
@@ -244,7 +244,7 @@ async def test_la_finestra_dei_caricamenti_attraversa_la_mezzanotte(fabbrica: Fa
     letto = await _consumo(fabbrica, io, MEZZANOTTE + timedelta(minutes=30))
 
     assert letto.caricamenti_ultima_ora == 2
-    assert letto.job_llm_oggi == 1
+    assert letto.job_quota_oggi == 1
 
 
 # --- Messaggi della chat (ticket 07): spesa e domande del giorno ------------------------------
@@ -262,7 +262,7 @@ async def test_la_spesa_somma_job_e_messaggi_della_chat(fabbrica: Fabbrica) -> N
     assert letto.spesa_globale == D("0.2425")
     assert letto.domande_oggi == 2
     # Le domande non sono `Job` né caricamenti.
-    assert (letto.job_llm_oggi, letto.caricamenti_ultima_ora) == (1, 1)
+    assert (letto.job_quota_oggi, letto.caricamenti_ultima_ora) == (1, 1)
 
 
 async def test_la_spesa_dei_soli_messaggi_conta(fabbrica: Fabbrica) -> None:
@@ -272,7 +272,7 @@ async def test_la_spesa_dei_soli_messaggi_conta(fabbrica: Fabbrica) -> None:
     letto = await _consumo(fabbrica, io)
 
     assert (letto.spesa_utente, letto.spesa_globale) == (D("0.50"), D("0.50"))
-    assert letto.job_llm_oggi == 0
+    assert letto.job_quota_oggi == 0
 
 
 async def test_i_messaggi_contano_dalla_mezzanotte_italiana(fabbrica: Fabbrica) -> None:

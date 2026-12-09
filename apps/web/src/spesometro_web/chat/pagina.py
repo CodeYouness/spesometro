@@ -43,6 +43,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.chat import testi
+from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio
@@ -78,6 +79,8 @@ def mostra_messaggio(messaggio: MessaggioSalvato) -> None:
     with ui.element("div").classes("sc-risposta").mark("messaggio-risposta"):
         ui.label(senza_grassetto(messaggio.testo)).classes("sc-risposta-testo")
         ui.label(testi.riga_delle_fonti(messaggio.fonti)).classes("sc-fonti sc-mono").mark("fonti")
+        # Modello e costo (la chat non salva la durata; rifiniture 05).
+        riga_consumo(messaggio.modello, None, messaggio.costo_usd, marker="consumo-risposta")
 
 
 def registra(

@@ -149,7 +149,7 @@ async def esegui_matching(
         if not errore_passeggero(errore):
             await _fallisci(session_factory, job, tipo)
             return
-        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        stato = await rimetti_in_coda(session_factory, job, tipo, adesso=orologio())
         if stato is None:
             log.warning(ESECUZIONE_TARDIVA, job.id)
         else:
@@ -159,7 +159,7 @@ async def esegui_matching(
         await _fallisci(session_factory, job, ERRORE_RECEIPT)
         return
     risultato = risultato_matching(esito)
-    if await completa(session_factory, job.id, risultato):
+    if await completa(session_factory, job, risultato):
         log.info(
             "Job %s: matching eseguito, righe per passo %s, non valide %s",
             job.id,
@@ -183,7 +183,7 @@ def ha_scritto(esito: EsitoMatching) -> bool:
 
 
 async def _fallisci(session_factory: FabbricaSessioni, job: JobPreso, errore: str) -> None:
-    if await fallisci(session_factory, job.id, errore):
+    if await fallisci(session_factory, job, errore):
         log.warning("Job %s: matching fallito (%s)", job.id, errore)
     else:
         log.warning(ESECUZIONE_TARDIVA, job.id)

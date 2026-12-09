@@ -4,16 +4,30 @@ L'istante corrente arriva sempre da chi chiama (`adesso`), così che i test spos
 `lease_scade_il` vale per un `Job` `running` come scadenza del lease, per uno `pending` rimesso
 in coda come «non prima di»: la liberazione dei lease guarda solo i `running`.
 Le funzioni usano la `session_factory` ricevuta: nessun engine proprio (ADR 0001).
+
+Durata (rifiniture 05, 9/12): il worker esegue ogni `Job` dentro `misura_esecuzione`; `completa`
+e `fallisci` aggiungono allora `durata_s` (secondi, un decimale) al `risultato`. Nessuna colonna
+nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti.
+
+Esecuzione tardiva (code review, 9/12): le scritture d'esito (`completa`, `fallisci`,
+`rimetti_in_coda`, `riaccoda_interrotto`) ricevono il `JobPreso` e scrivono solo se il `Job` è
+ancora `running` con gli stessi `tentativi`. Con un deploy sovrapposto il nuovo processo rimette
+in coda e riprende un `Job` che il vecchio sta ancora eseguendo: il `Job` torna `running`, ma con
+un tentativo in più, e l'esito del vecchio processo non scrive. Con un id nudo (test, strumenti)
+vale solo il controllo su `running`.
 """
 
+import time
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from spesometro_core import StatoJob
-from sqlalchemy import insert, or_, select, update
+from sqlalchemy import case, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.models import Job
@@ -22,8 +36,32 @@ DURATA_LEASE = timedelta(minutes=5)
 TENTATIVI_MASSIMI = 3
 ATTESA_BASE = timedelta(seconds=30)
 ERRORE_LEASE_SCADUTO = "lease scaduto: tentativi esauriti"
+# All'avvio i `Job` rimasti `running` tornano in coda, ma non prima di questo ritardo: durante un
+# deploy il vecchio processo lavora ancora per qualche istante (rifiniture 04, 9/12).
+RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=90)
+ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
+
+CHIAVE_DURATA = "durata_s"
+_inizio_esecuzione: ContextVar[float | None] = ContextVar("inizio_esecuzione", default=None)
+
+
+@contextmanager
+def misura_esecuzione() -> Iterator[None]:
+    """Il `Job` eseguito qui dentro chiude il suo `risultato` con `durata_s`."""
+    token = _inizio_esecuzione.set(time.perf_counter())
+    try:
+        yield
+    finally:
+        _inizio_esecuzione.reset(token)
+
+
+def _con_durata(risultato: dict[str, Any]) -> dict[str, Any]:
+    inizio = _inizio_esecuzione.get()
+    if inizio is None:
+        return risultato
+    return risultato | {CHIAVE_DURATA: round(time.perf_counter() - inizio, 1)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,9 +134,17 @@ async def stato_del_job(
 
 
 async def prendi_prossimo(
-    session_factory: FabbricaSessioni, tipi: Collection[str], *, adesso: datetime
+    session_factory: FabbricaSessioni,
+    tipi: Collection[str],
+    *,
+    adesso: datetime,
+    priorita: Sequence[str] = (),
 ) -> JobPreso | None:
     """Prende il `Job` `pending` più vecchio tra i `tipi` richiesti, o `None` se non ce n'è.
+
+    `priorita`: tipi in ordine di precedenza (rifiniture 04): prima il tipo che viene prima,
+    poi i tipi non elencati; a parità di tipo, FIFO. Chi chiama decide l'ordine: la coda non
+    conosce i tipi di lavoro.
 
     Un `Job` rimesso in coda si prende solo finita la sua attesa (`lease_scade_il <= adesso`).
     `FOR UPDATE SKIP LOCKED`: due prese concorrenti non ottengono mai lo stesso `Job`.
@@ -110,7 +156,7 @@ async def prendi_prossimo(
             Job.tipo.in_(list(tipi)),
             or_(Job.lease_scade_il.is_(None), Job.lease_scade_il <= adesso),
         )
-        .order_by(Job.creato_il, Job.id)
+        .order_by(*_ordine(priorita), Job.creato_il, Job.id)
         .limit(1)
         .with_for_update(skip_locked=True)
         .scalar_subquery()
@@ -139,40 +185,44 @@ async def prendi_prossimo(
     )
 
 
+type JobDaChiudere = JobPreso | uuid.UUID
+
+
 async def completa(
-    session_factory: FabbricaSessioni, job_id: uuid.UUID, risultato: dict[str, Any]
+    session_factory: FabbricaSessioni, job: JobDaChiudere, risultato: dict[str, Any]
 ) -> bool:
     """`done` con il `risultato`; il lease si azzera.
 
-    Solo un `Job` ancora `running`: un completamento arrivato tardi (lease scaduto, `Job`
-    liberato e rieseguito) non scrive nulla. Restituisce `True` se ha scritto.
+    Solo un `Job` ancora `running` e, col `JobPreso`, con gli stessi `tentativi`: un
+    completamento arrivato tardi (lease scaduto o riavvio, `Job` liberato e rieseguito) non
+    scrive nulla. Restituisce `True` se ha scritto.
     """
     return await _aggiorna_se_running(
         session_factory,
-        job_id,
+        job,
         stato=StatoJob.DONE.value,
-        risultato=risultato,
+        risultato=_con_durata(risultato),
         lease_scade_il=None,
     )
 
 
 async def completa_in_sessione(
-    session: AsyncSession, job_id: uuid.UUID, risultato: dict[str, Any]
+    session: AsyncSession, job: JobDaChiudere, risultato: dict[str, Any]
 ) -> bool:
     """Come `completa`, nella transazione già aperta di chi chiama: il lavoro del `Job` e la sua
     chiusura vanno insieme (per esempio il ricalcolo del magazzino)."""
     return await _aggiorna_se_running_in_sessione(
         session,
-        job_id,
+        job,
         stato=StatoJob.DONE.value,
-        risultato=risultato,
+        risultato=_con_durata(risultato),
         lease_scade_il=None,
     )
 
 
 async def fallisci(
     session_factory: FabbricaSessioni,
-    job_id: uuid.UUID,
+    job: JobDaChiudere,
     errore: str,
     *,
     risultato: dict[str, Any] | None = None,
@@ -182,10 +232,10 @@ async def fallisci(
     `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo).
     Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
-    valori: dict[str, Any] = {"risultato": risultato} if risultato is not None else {}
+    valori: dict[str, Any] = {"risultato": _con_durata(risultato)} if risultato is not None else {}
     return await _aggiorna_se_running(
         session_factory,
-        job_id,
+        job,
         stato=StatoJob.FAILED.value,
         errore=errore,
         lease_scade_il=None,
@@ -194,14 +244,16 @@ async def fallisci(
 
 
 async def rimetti_in_coda(
-    session_factory: FabbricaSessioni, job_id: uuid.UUID, errore: str, *, adesso: datetime
+    session_factory: FabbricaSessioni, job: JobDaChiudere, errore: str, *, adesso: datetime
 ) -> StatoJob | None:
     """Di nuovo `pending` se restano tentativi, altrimenti `failed` con l'`errore`.
 
     Un `Job` di nuovo `pending` si riprende solo dopo `attesa_prima_del_nuovo_tentativo`
     (`lease_scade_il` fa da «non prima di»). Restituisce lo stato in cui il `Job` è finito, o
-    `None` se il `Job` non è più `running` (esecuzione arrivata tardi): allora non scrive nulla.
+    `None` se il `Job` non è più `running` o, col `JobPreso`, ha altri `tentativi` (esecuzione
+    arrivata tardi): allora non scrive nulla.
     """
+    job_id = _id_di(job)
     async with session_factory() as session, session.begin():
         riga = (
             await session.execute(
@@ -210,7 +262,9 @@ async def rimetti_in_coda(
         ).one_or_none()
         if riga is None:
             raise LookupError(f"Job {job_id} inesistente")
-        if riga.stato != StatoJob.RUNNING.value:
+        if riga.stato != StatoJob.RUNNING.value or (
+            isinstance(job, JobPreso) and riga.tentativi != job.tentativi
+        ):
             return None
         tentativi = riga.tentativi
         stato = stato_dopo_interruzione(tentativi)
@@ -219,6 +273,22 @@ async def rimetti_in_coda(
             valori["lease_scade_il"] = adesso + attesa_prima_del_nuovo_tentativo(tentativi)
         await session.execute(update(Job).where(Job.id == job_id).values(**valori))
     return stato
+
+
+def _ordine(priorita: Sequence[str]) -> list[Any]:
+    if not priorita:
+        return []
+    rango = {tipo: i for i, tipo in enumerate(priorita)}
+    return [case(rango, value=Job.tipo, else_=len(priorita))]
+
+
+async def riaccoda_interrotto(session_factory: FabbricaSessioni, job: JobDaChiudere) -> bool:
+    """Il `Job` che il worker stava eseguendo quando è stato cancellato (spegnimento): di nuovo
+    `pending` subito, i tentativi restano. Solo se ancora `running` (e, col `JobPreso`, con gli
+    stessi `tentativi`); `True` se ha scritto."""
+    return await _aggiorna_se_running(
+        session_factory, job, stato=StatoJob.PENDING.value, lease_scade_il=None
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -230,6 +300,36 @@ class JobInterrotto:
     tipo: str
     payload: dict[str, Any] | None
     stato: StatoJob
+
+
+async def riaccoda_all_avvio(
+    session_factory: FabbricaSessioni, *, adesso: datetime
+) -> list[JobInterrotto]:
+    """All'avvio del worker i `Job` `running` sono orfani (una replica): tornano `pending`, presi
+    non prima di `adesso + RITARDO_RIPRESA_ALL_AVVIO`; i tentativi restano quelli fatti, così un
+    `Job` che uccide il processo finisce comunque `failed` a tentativi esauriti.
+
+    Come `interrompi_lease_scaduti` dice quali `Job` ha toccato e come li ha lasciati: chi esegue
+    un tipo di `Job` reagisce a quelli chiusi `failed` qui (per esempio l'ultima pagina di un
+    volantino, che accoda il matching di fine volantino).
+    """
+    async with session_factory() as session, session.begin():
+        orfani = (
+            await session.execute(
+                select(Job.id, Job.user_id, Job.tipo, Job.payload, Job.tentativi)
+                .where(Job.stato == StatoJob.RUNNING.value)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        interrotti = []
+        for riga in orfani:
+            stato = stato_dopo_interruzione(riga.tentativi)
+            valori = _valori_interruzione(stato, ERRORE_ORFANO)
+            if stato is StatoJob.PENDING:
+                valori["lease_scade_il"] = adesso + RITARDO_RIPRESA_ALL_AVVIO
+            await session.execute(update(Job).where(Job.id == riga.id).values(**valori))
+            interrotti.append(JobInterrotto(riga.id, riga.user_id, riga.tipo, riga.payload, stato))
+    return interrotti
 
 
 async def libera_lease_scaduti(session_factory: FabbricaSessioni, *, adesso: datetime) -> int:
@@ -272,20 +372,24 @@ def _valori_interruzione(stato: StatoJob, errore: str) -> dict[str, Any]:
     return valori
 
 
+def _id_di(job: JobDaChiudere) -> uuid.UUID:
+    return job.id if isinstance(job, JobPreso) else job
+
+
 async def _aggiorna_se_running(
-    session_factory: FabbricaSessioni, job_id: uuid.UUID, **valori: Any
+    session_factory: FabbricaSessioni, job: JobDaChiudere, **valori: Any
 ) -> bool:
     async with session_factory() as session, session.begin():
-        return await _aggiorna_se_running_in_sessione(session, job_id, **valori)
+        return await _aggiorna_se_running_in_sessione(session, job, **valori)
 
 
 async def _aggiorna_se_running_in_sessione(
-    session: AsyncSession, job_id: uuid.UUID, **valori: Any
+    session: AsyncSession, job: JobDaChiudere, **valori: Any
 ) -> bool:
+    condizioni = [Job.id == _id_di(job), Job.stato == StatoJob.RUNNING.value]
+    if isinstance(job, JobPreso):
+        condizioni.append(Job.tentativi == job.tentativi)
     risultato = await session.execute(
-        update(Job)
-        .where(Job.id == job_id, Job.stato == StatoJob.RUNNING.value)
-        .values(**valori)
-        .returning(Job.id)
+        update(Job).where(*condizioni).values(**valori).returning(Job.id)
     )
     return risultato.one_or_none() is not None
