@@ -49,6 +49,7 @@ Dettagli in `docs/adr/`.
 - **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
 - **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
 - **App su `spesometro.younesslijassi.com`** (dominio personalizzato Railway, dichiarato in `.railway/railway.ts`; il dominio `*.up.railway.app` resta attivo; nessun proxy Cloudflare). → `0034-sottodominio-spesometro.md`
+- **Eval senza RAGAS**: scorer deterministici a tolleranza numerica, cifre errate separate tra righe allineate e non, intervalli (bootstrap, Wilson, 20 semi), baseline «mai finito» per il magazzino. → `0035-eval-senza-ragas-scorer-a-tolleranza.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni
