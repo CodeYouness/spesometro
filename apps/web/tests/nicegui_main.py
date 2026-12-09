@@ -114,6 +114,8 @@ mount_ui(
     servizio_lista=servizio_lista,
     # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
     demo_user_id=getattr(app.state, "demo_user_id_di_test", None),
+    # «Riprova» del matching vera, salvo i test che ne mettono una finta in `app.state`.
+    riprova_matching=getattr(app.state, "riprova_matching_di_test", None),
     lavori_demo=lavori_demo,
     # La chat: nessun provider («Chat non configurata»), salvo i test che mettono in
     # `app.state.chat_di_test` un provider e un incorporatore finti.

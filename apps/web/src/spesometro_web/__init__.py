@@ -22,6 +22,7 @@ from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
+    FunzioneRiprova,
     LetturaMatchingHome,
     funzione_riprova,
     lettura_matching_home,
@@ -52,6 +53,7 @@ def mount_ui(
     caricamento_volantini_acceso: bool = True,
     bozze_aperte: LetturaBozzeAperte | None = None,
     matching_home: LetturaMatchingHome | None = None,
+    riprova_matching: FunzioneRiprova | None = None,
     volantini_home: LetturaVolantiniHome | None = None,
     servizio_lista: ServizioLista | None = None,
     demo_user_id: uuid.UUID | None = None,
@@ -88,7 +90,7 @@ def mount_ui(
         orologio=orologio,
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
-        riprova_matching=funzione_riprova(session_factory, orologio),
+        riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
         volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
     )
     salvataggio.registra_pagine(
