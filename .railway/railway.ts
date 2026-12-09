@@ -5,8 +5,9 @@ import { defineRailway, github, project, service } from "railway/iac";
 export const partial = "spesometro";
 export default defineRailway(() => {
   const spesometro = service("spesometro", {
-    // Branch dichiarato per chiarezza: è già il default del servizio.
-    source: github("CodeYouness/spesometro", { branch: "main" }),
+    // Branch dichiarato per chiarezza: è già il default del servizio. `checkSuites`: il
+    // deploy parte solo dopo i check di GitHub Actions («Wait for CI», già acceso in dashboard).
+    source: github("CodeYouness/spesometro", { branch: "main", checkSuites: true }),
     build: { buildEnvironment: "V3", builder: "DOCKERFILE", dockerfilePath: "docker/Dockerfile" },
     // Dominio personalizzato (ADR 0034); il dominio generato *.up.railway.app resta attivo.
     domains: [{ domain: "spesometro.younesslijassi.com", port: 8080 }],
