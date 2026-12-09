@@ -6,7 +6,7 @@ from collections.abc import Callable
 from datetime import date, datetime
 
 import pytest
-from spesometro_db import create_engine, create_session_factory
+from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.demo.__main__ import main
 
 from packages.db.tests.integration.dati_magazzino import gruppo, prodotto, riga, scontrino, utente
@@ -184,3 +184,43 @@ def test_senza_demo_user_id_giusta_nessuna_scrittura(
     assert "DEMO_USER_ID" in capsys.readouterr().err
     assert _conteggi(sql, altro) == prima
     assert sql("SELECT count(*) AS n FROM app_user WHERE id = $1", DEMO)[0]["n"] == 0
+
+
+def test_account_con_molti_gruppi_estranei_non_si_tocca(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Incidente del 9/12: `DEMO_USER_ID` del `.env` puntava a un account vero."""
+
+    async def run() -> None:
+        engine = create_engine(db, pool_size=1)
+        try:
+            fabbrica = create_session_factory(engine)
+            await crea_profilo(fabbrica, DEMO)
+            for i in range(11):
+                await gruppo(fabbrica, DEMO, nome=f"gruppo vero {i}")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    prima = _conteggi(sql, DEMO)
+    assert _seed(monkeypatch) == 2
+    assert "non sembra l'account demo" in capsys.readouterr().err
+    assert _conteggi(sql, DEMO) == prima
+
+
+def test_pochi_gruppi_estranei_si_riscrive(db, sql: Sql, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Qualche scontrino caricato dal vivo sulla demo non blocca il reseed."""
+    assert _seed(monkeypatch) == 0
+
+    async def run() -> None:
+        engine = create_engine(db, pool_size=1)
+        try:
+            fabbrica = create_session_factory(engine)
+            for i in range(3):
+                await gruppo(fabbrica, DEMO, nome=f"dal vivo {i}")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+    assert _seed(monkeypatch) == 0
+    assert _conteggi(sql, DEMO)["product_group"] == 35

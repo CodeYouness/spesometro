@@ -6,24 +6,25 @@ Procedura per riscrivere lo storico sintetico dell'account demo (ADR 0028) e dar
 
 ## Prima di iniziare
 
-- `.env` locale con `DATABASE_URL` della produzione, **session pooler porta 5432** (ADR 0001), e `DEMO_USER_ID` uguale all'UUID dell'account demo in Supabase Auth.
+- **Variabili di Railway, mai il `.env` locale:** i comandi girano con `railway run`, che passa `DATABASE_URL` (session pooler 5432, ADR 0001) e `DEMO_USER_ID` del servizio. Il 9/12 un `.env` con un `DEMO_USER_ID` diverso ha puntato il reseed su un altro utente (fermato dal vincolo unico, nessun dato perso). Il comando ora rifiuta un utente con più di 10 gruppi fuori dallo scenario.
+- `railway` collegato al progetto nella cartella del repo (`railway status`).
 - L'app su Railway accesa: gli embedding li calcola il suo worker, non il comando.
-- Tutti i comandi partono dalla root del repo.
+- Tutti i comandi partono dalla root del repo, aggiornata a `main`.
 
 ## 1. Reseed
 
 ```bash
-(set -a; source .env; set +a; uv run python -m spesometro_db.demo "$DEMO_USER_ID")
+railway run sh -c 'uv run python -m spesometro_db.demo "$DEMO_USER_ID"'
 ```
 
 Senza `--oggi` lo scenario finisce ieri (ora italiana) e i volantini valgono la settimana corrente; di venerdì valgono fino alla domenica della settimana dopo, quindi un seed del 18/12 resta valido fino al 27/12. Il comando cancella i dati dell'account demo (comprese le liste e i loro checkpoint) e li riscrive in una transazione, poi ricalcola il magazzino. Non scrive `Job` e non chiama modelli: la quota «n/30 lavori oggi» resta com'era.
 
-L'uscita è un riepilogo di conteggi: 35 gruppi, una ventina di scontrini, oltre 30 offerte e il numero dei gruppi da comprare. Un errore «DEMO_USER_ID» vuol dire che l'UUID non coincide: non è stato scritto nulla.
+L'uscita è un riepilogo di conteggi: 35 gruppi, una ventina di scontrini, oltre 30 offerte e il numero dei gruppi da comprare. Un errore «DEMO_USER_ID» vuol dire che l'UUID non coincide; «non sembra l'account demo» vuol dire che l'utente ha troppi dati suoi: in entrambi i casi non è stato scritto nulla.
 
 ## 2. Embedding delle offerte
 
 ```bash
-(set -a; source .env; set +a; uv run python -m spesometro_db.embedding)
+railway run uv run python -m spesometro_db.embedding
 ```
 
 Accoda un `Job` `embedding_offerte` per ogni utente con offerte valide senza vettore; lo esegue il worker dell'app entro qualche secondo. Senza questo passo la ricerca nei volantini della chat non trova le offerte della demo fino al ricalcolo notturno delle 3.
