@@ -7,13 +7,13 @@ Le funzioni usano la `session_factory` ricevuta: nessun engine proprio (ADR 0001
 """
 
 import uuid
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 
 from spesometro_core import StatoJob
-from sqlalchemy import insert, or_, select, update
+from sqlalchemy import case, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.models import Job
@@ -22,6 +22,10 @@ DURATA_LEASE = timedelta(minutes=5)
 TENTATIVI_MASSIMI = 3
 ATTESA_BASE = timedelta(seconds=30)
 ERRORE_LEASE_SCADUTO = "lease scaduto: tentativi esauriti"
+# All'avvio i `Job` rimasti `running` tornano in coda, ma non prima di questo ritardo: durante un
+# deploy il vecchio processo lavora ancora per qualche istante (rifiniture 04, 9/12).
+RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=90)
+ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
 
@@ -96,9 +100,17 @@ async def stato_del_job(
 
 
 async def prendi_prossimo(
-    session_factory: FabbricaSessioni, tipi: Collection[str], *, adesso: datetime
+    session_factory: FabbricaSessioni,
+    tipi: Collection[str],
+    *,
+    adesso: datetime,
+    priorita: Sequence[str] = (),
 ) -> JobPreso | None:
     """Prende il `Job` `pending` più vecchio tra i `tipi` richiesti, o `None` se non ce n'è.
+
+    `priorita`: tipi in ordine di precedenza (rifiniture 04): prima il tipo che viene prima,
+    poi i tipi non elencati; a parità di tipo, FIFO. Chi chiama decide l'ordine: la coda non
+    conosce i tipi di lavoro.
 
     Un `Job` rimesso in coda si prende solo finita la sua attesa (`lease_scade_il <= adesso`).
     `FOR UPDATE SKIP LOCKED`: due prese concorrenti non ottengono mai lo stesso `Job`.
@@ -110,7 +122,7 @@ async def prendi_prossimo(
             Job.tipo.in_(list(tipi)),
             or_(Job.lease_scade_il.is_(None), Job.lease_scade_il <= adesso),
         )
-        .order_by(Job.creato_il, Job.id)
+        .order_by(*_ordine(priorita), Job.creato_il, Job.id)
         .limit(1)
         .with_for_update(skip_locked=True)
         .scalar_subquery()
@@ -219,6 +231,45 @@ async def rimetti_in_coda(
             valori["lease_scade_il"] = adesso + attesa_prima_del_nuovo_tentativo(tentativi)
         await session.execute(update(Job).where(Job.id == job_id).values(**valori))
     return stato
+
+
+def _ordine(priorita: Sequence[str]) -> list[Any]:
+    if not priorita:
+        return []
+    rango = {tipo: i for i, tipo in enumerate(priorita)}
+    return [case(rango, value=Job.tipo, else_=len(priorita))]
+
+
+async def riaccoda_all_avvio(session_factory: FabbricaSessioni, *, adesso: datetime) -> int:
+    """All'avvio del worker i `Job` `running` sono orfani (una replica): tornano `pending`, presi
+    non prima di `adesso + RITARDO_RIPRESA_ALL_AVVIO`; i tentativi restano quelli fatti, così un
+    `Job` che uccide il processo finisce comunque `failed` a tentativi esauriti.
+
+    Restituisce quanti `Job` ha toccato.
+    """
+    async with session_factory() as session, session.begin():
+        orfani = (
+            await session.execute(
+                select(Job.id, Job.tentativi)
+                .where(Job.stato == StatoJob.RUNNING.value)
+                .with_for_update(skip_locked=True)
+            )
+        ).all()
+        for riga in orfani:
+            stato = stato_dopo_interruzione(riga.tentativi)
+            valori = _valori_interruzione(stato, ERRORE_ORFANO)
+            if stato is StatoJob.PENDING:
+                valori["lease_scade_il"] = adesso + RITARDO_RIPRESA_ALL_AVVIO
+            await session.execute(update(Job).where(Job.id == riga.id).values(**valori))
+    return len(orfani)
+
+
+async def riaccoda_interrotto(session_factory: FabbricaSessioni, job_id: uuid.UUID) -> bool:
+    """Il `Job` che il worker stava eseguendo quando è stato cancellato (spegnimento): di nuovo
+    `pending` subito, i tentativi restano. Solo se ancora `running`; `True` se ha scritto."""
+    return await _aggiorna_se_running(
+        session_factory, job_id, stato=StatoJob.PENDING.value, lease_scade_il=None
+    )
 
 
 @dataclass(frozen=True, slots=True)

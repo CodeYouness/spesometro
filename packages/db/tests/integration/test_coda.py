@@ -13,7 +13,10 @@ from spesometro_db.coda import (
     completa,
     fallisci,
     libera_lease_scaduti,
+    RITARDO_RIPRESA_ALL_AVVIO,
     prendi_prossimo,
+    riaccoda_all_avvio,
+    riaccoda_interrotto,
     rimetti_in_coda,
     stato_del_job,
 )
@@ -381,3 +384,95 @@ async def test_stato_del_job_solo_dell_utente(fabbrica: Fabbrica, utente: uuid.U
     await completa(fabbrica, job_id, {})
     async with fabbrica() as session:
         assert await stato_del_job(session, job_id=job_id, user_id=utente) is StatoJob.DONE
+
+
+PAGINA = "estrazione_pagina_volantino"
+MATCHING = "matching_scontrino"
+
+
+async def test_con_la_priorita_lo_scontrino_passa_davanti_al_volantino_gia_in_coda(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    pagina = await accoda(fabbrica, user_id=utente, tipo=PAGINA, payload=None)
+    scontrino = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    matching = await accoda(fabbrica, user_id=utente, tipo=MATCHING, payload=None)
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET creato_il = now() - interval '1 hour' WHERE id = :id"),
+            {"id": pagina},
+        )
+    tipi = [ESTRAZIONE, MATCHING, PAGINA]
+    priorita = [ESTRAZIONE, MATCHING]
+
+    prese = [await prendi_prossimo(fabbrica, tipi, adesso=ADESSO, priorita=priorita) for _ in tipi]
+
+    assert [p.id for p in prese if p is not None] == [scontrino, matching, pagina]
+
+
+async def test_senza_priorita_resta_fifo(fabbrica: Fabbrica, utente: uuid.UUID) -> None:
+    pagina = await accoda(fabbrica, user_id=utente, tipo=PAGINA, payload=None)
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET creato_il = now() - interval '1 hour' WHERE id = :id"),
+            {"id": pagina},
+        )
+    await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE, PAGINA], adesso=ADESSO)
+
+    assert preso is not None and preso.id == pagina
+
+
+async def test_all_avvio_i_running_tornano_pending_con_attesa_senza_toccare_i_tentativi(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    orfano = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    in_attesa = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    avvio = ADESSO + timedelta(seconds=10)
+
+    assert await riaccoda_all_avvio(fabbrica, adesso=avvio) == 1
+
+    riga = await _job(fabbrica, orfano)
+    assert riga["stato"] == "pending"
+    assert riga["tentativi"] == 1
+    assert riga["lease_scade_il"] == avvio + RITARDO_RIPRESA_ALL_AVVIO
+    assert (await _job(fabbrica, in_attesa))["stato"] == "pending"
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=avvio)
+    assert preso is not None and preso.id == in_attesa
+    assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=avvio) is None
+    ripreso = await prendi_prossimo(
+        fabbrica, [ESTRAZIONE], adesso=avvio + RITARDO_RIPRESA_ALL_AVVIO
+    )
+    assert ripreso is not None and ripreso.id == orfano
+
+
+async def test_all_avvio_un_orfano_a_tentativi_esauriti_diventa_failed(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET stato = 'running', tentativi = 3 WHERE id = :id"), {"id": job_id}
+        )
+
+    await riaccoda_all_avvio(fabbrica, adesso=ADESSO)
+
+    riga = await _job(fabbrica, job_id)
+    assert riga["stato"] == "failed"
+    assert riga["errore"]
+
+
+async def test_un_job_interrotto_dalla_cancellazione_torna_pending_subito(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+
+    assert await riaccoda_interrotto(fabbrica, job_id)
+
+    riga = await _job(fabbrica, job_id)
+    assert riga["stato"] == "pending"
+    assert riga["lease_scade_il"] is None
+    assert riga["tentativi"] == 1
+    assert not await riaccoda_interrotto(fabbrica, job_id)

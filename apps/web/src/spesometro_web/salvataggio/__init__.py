@@ -13,6 +13,7 @@ from functools import partial
 from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import Incorporatore
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
@@ -28,6 +29,18 @@ from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
+
+# Ordine della coda (rifiniture 04): lo scontrino dal vivo non aspetta un volantino da 30
+# pagine. Prima l'estrazione e il matching dello scontrino, poi la preparazione del volantino e
+# il ricalcolo; dopo le pagine e il matching del volantino; gli altri tipi in fondo. A parità FIFO.
+PRIORITA_JOB = (
+    TIPO_ESTRAZIONE,
+    TIPO_MATCHING,
+    TIPO_PREPARAZIONE,
+    TIPO_RICALCOLO_MAGAZZINO,
+    TIPO_PAGINA,
+    TIPO_MATCHING_VOLANTINO,
+)
 
 
 def registra_pagine(
@@ -119,6 +132,7 @@ def crea_worker(
         esecutori=esecutori,
         orologio=orologio,
         chiusure=chiusure,
+        priorita=PRIORITA_JOB,
         pulizie=partial(
             _pulizie,
             session_factory=session_factory,
