@@ -17,11 +17,12 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 
 from spesometro_core import Fonte, StatoJob, StatoProvenienza
+from spesometro_core.numeri import decimale_dal_json
 from spesometro_core.offerte_volantino import offerta_da_salvare
 from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
@@ -398,16 +399,6 @@ class ConsumoPagine:
     costo_usd: Decimal | None
 
 
-def _numero(valore: Any) -> Decimal | None:
-    if valore is None or isinstance(valore, bool):
-        return None
-    try:
-        numero = Decimal(str(valore))
-    except InvalidOperation:
-        return None
-    return numero if numero.is_finite() else None
-
-
 async def _conteggi_pagine(
     session: AsyncSession, *, user_id: uuid.UUID, flyer_ids: Sequence[uuid.UUID]
 ) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int], "ConsumoPagine | None"]]:
@@ -454,10 +445,10 @@ def _somma_consumo(somma: list[Any], risultato: dict[str, Any]) -> None:
     modello = risultato.get("modello")
     if isinstance(modello, str) and modello:
         somma[0] = modello
-    durata = _numero(risultato.get("durata_s", risultato.get("tempo_s")))
+    durata = decimale_dal_json(risultato.get("durata_s", risultato.get("tempo_s")))
     if durata is not None:
         somma[1] = (somma[1] or Decimal(0)) + durata
-    costo = _numero(risultato.get("costo_usd"))
+    costo = decimale_dal_json(risultato.get("costo_usd"))
     if costo is not None:
         somma[2] = (somma[2] or Decimal(0)) + costo
 

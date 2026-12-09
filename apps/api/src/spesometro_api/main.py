@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from spesometro_db import create_engine, create_session_factory, utente_ammesso
 from spesometro_db.engine import database_raggiungibile
-from spesometro_web import ServizioLista, crea_worker, mount_ui
+from spesometro_web import ModelliInUso, ServizioLista, crea_worker, mount_ui
 from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
@@ -108,4 +108,10 @@ mount_ui(
     incorporatore=impostazioni.incorporatore,
     privacy_titolare=impostazioni.privacy_titolare,
     privacy_contatto=impostazioni.privacy_contatto,
+    # I modelli configurati, nominati in `/come-funziona` (mai scritti fissi).
+    modelli=ModelliInUso(
+        visione=impostazioni.provider.modello,
+        testo=impostazioni.provider_testo.modello,
+        chat=None if impostazioni.provider_chat is None else impostazioni.provider_chat.modello,
+    ),
 )

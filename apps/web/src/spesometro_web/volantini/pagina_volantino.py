@@ -143,8 +143,10 @@ def registra(
             return rifiutato is None
 
         async def riprova() -> None:
-            # Le pagine fallite tornano in coda: un `Job` LLM ciascuna, come alla conferma.
-            if not await ammessa(Richiesta(job_llm=max(mostrato.pagine.fallite, 1))):
+            # Le pagine fallite tornano in coda: `Job` già creati, che la quota demo ha già
+            # contato (il conteggio è su `creato_il`); come «Riprova» e «Riabbina», solo i tetti
+            # di spesa (code review, 9/12).
+            if not await ammessa(SENZA_QUOTA):
                 return
             n = await riprova_pagine_fallite(
                 session_factory, user_id=user_id, flyer_id=id_volantino

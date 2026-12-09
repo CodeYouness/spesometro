@@ -59,17 +59,17 @@ async def esegui_embedding_offerte(
         # Solo il tipo: il messaggio potrebbe portare testi delle offerte.
         tipo = type(errore).__name__
         if not errore_passeggero(errore):
-            if not await fallisci(session_factory, job.id, tipo):
+            if not await fallisci(session_factory, job, tipo):
                 log.warning(ESECUZIONE_TARDIVA, job.id)
             log.warning("Job %s: embedding delle offerte fallito (%s)", job.id, tipo)
             return
-        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        stato = await rimetti_in_coda(session_factory, job, tipo, adesso=orologio())
         if stato is None:
             log.warning(ESECUZIONE_TARDIVA, job.id)
         else:
             log.warning("Job %s: embedding non riuscito (%s), ora %s", job.id, tipo, stato)
         return
-    if await completa(session_factory, job.id, risultato_embedding(esito)):
+    if await completa(session_factory, job, risultato_embedding(esito)):
         log.info("Job %s: %s offerte incorporate", job.id, esito.offerte)
     else:
         log.warning(ESECUZIONE_TARDIVA, job.id)

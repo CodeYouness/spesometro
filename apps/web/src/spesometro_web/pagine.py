@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from nicegui import app, ui
 from spesometro_core import StatoJob
 from spesometro_core.scontrino import oggi_in_italia
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
@@ -280,9 +281,7 @@ def registra_pagine(
             async def clic() -> None:
                 try:
                     esito = await riprova_matching(user_id, receipt_id)
-                except asyncio.CancelledError:
-                    raise
-                except Exception as errore:
+                except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
                     log.warning("Riprova del matching non riuscita: %s", type(errore).__name__)
                     ui.notify(TESTO_RIPROVA_NON_RIUSCITA, type="negative")
                     return

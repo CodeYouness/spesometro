@@ -25,48 +25,66 @@ class Passo:
     cosa: str
 
 
-PIPELINE = (
-    Passo(
-        "Scontrino",
-        "modello",
-        "La foto, ridotta e senza metadati, va a Claude Haiku 5.5, che restituisce un JSON "
-        "con uno schema fisso (nessun campo di pagamento). Se la somma delle righe non torna "
-        "col totale, il modello riprova con la discrepanza. Il testo passa dalla redazione "
-        "prima di essere salvato.",
-    ),
-    Passo("Conferma", "tu", "Controlli la bozza, correggi e confermi: prima nulla è salvato."),
-    Passo(
-        "Abbinamento",
-        "codice + modello",
-        "Ogni riga cerca il tuo prodotto: prima gli alias già confermati, poi la somiglianza "
-        "dei trigrammi in Postgres, solo alla fine il modello. Sotto soglia di confidenza la "
-        "riga va in revisione e la decidi tu.",
-    ),
-    Passo(
-        "Magazzino",
-        "codice",
-        "Dai tuoi acquisti stima quanto ti resta e quando finisce, con un livello di "
-        "confidenza; «È finito» e «Ne ho ancora» la correggono. Ricalcolo ogni notte.",
-    ),
-    Passo(
-        "Offerte",
-        "modello + codice",
-        "Le pagine dei volantini le legge il modello; il verdetto lo dà il codice, contro il "
-        "prezzo che paghi tu di solito (dagli scontrini, mai dalla media dei volantini).",
-    ),
-    Passo(
-        "Lista",
-        "codice + tu",
-        "Il grafo qui sotto: stima il fabbisogno, sceglie le catene solo se il viaggio "
-        "conviene, si ferma e aspetta che tu approvi, modifichi o scarti.",
-    ),
-    Passo(
-        "Chat",
-        "modello",
-        "Mistral risponde usando strumenti in sola lettura sui tuoi dati, con le fonti sotto "
-        "ogni risposta. Non scrive nulla.",
-    ),
-)
+@dataclass(frozen=True, slots=True)
+class ModelliInUso:
+    """I modelli configurati (`VISION_PROVIDER`, `TEXT_PROVIDER`, `CHAT_PROVIDER`): la pagina li
+    nomina così come sono, mai scritti fissi (code review, 9/12). `None`: non noto o assente."""
+
+    visione: str | None = None
+    testo: str | None = None
+    chat: str | None = None
+
+
+def _modello(generico: str, nome: str | None) -> str:
+    return f"{generico} ({nome})" if nome else generico
+
+
+def pipeline(modelli: ModelliInUso = ModelliInUso()) -> tuple[Passo, ...]:
+    visione = _modello("il modello di visione", modelli.visione)
+    return (
+        Passo(
+            "Scontrino",
+            "modello",
+            f"La foto, ridotta e senza metadati, va al {visione.removeprefix('il ')}, che "
+            "restituisce un JSON con uno schema fisso (nessun campo di pagamento). Se la somma "
+            "delle righe non torna col totale, il modello riprova con la discrepanza. Il testo "
+            "passa dalla redazione prima di essere salvato.",
+        ),
+        Passo("Conferma", "tu", "Controlli la bozza, correggi e confermi: prima nulla è salvato."),
+        Passo(
+            "Abbinamento",
+            "codice + modello",
+            "Ogni riga cerca il tuo prodotto: prima gli alias già confermati, poi la somiglianza "
+            "dei trigrammi in Postgres, solo alla fine "
+            f"{_modello('il modello di testo', modelli.testo)}. Sotto soglia di confidenza la "
+            "riga va in revisione e la decidi tu.",
+        ),
+        Passo(
+            "Magazzino",
+            "codice",
+            "Dai tuoi acquisti stima quanto ti resta e quando finisce, con un livello di "
+            "confidenza; «È finito» e «Ne ho ancora» la correggono. Ricalcolo ogni notte.",
+        ),
+        Passo(
+            "Offerte",
+            "modello + codice",
+            f"Le pagine dei volantini le legge {visione}; il verdetto lo dà il codice, contro il "
+            "prezzo che paghi tu di solito (dagli scontrini, mai dalla media dei volantini).",
+        ),
+        Passo(
+            "Lista",
+            "codice + tu",
+            "Il grafo qui sotto: stima il fabbisogno, sceglie le catene solo se il viaggio "
+            "conviene, si ferma e aspetta che tu approvi, modifichi o scarti.",
+        ),
+        Passo(
+            "Chat",
+            "modello",
+            f"{_modello('Il modello della chat', modelli.chat)} risponde usando strumenti in "
+            "sola lettura sui tuoi dati, con le fonti sotto ogni risposta. Non scrive nulla.",
+        ),
+    )
+
 
 TITOLO_GRAFO = "Il grafo della lista"
 NOTA_GRAFO = (

@@ -76,20 +76,20 @@ def _esito(*passi: Passo | None) -> EsitoMatching:
 class _Coda:
     """Le scritture del `Job` registrate al posto del database."""
 
-    completati: list[uuid.UUID] = field(default_factory=list)
-    falliti: list[uuid.UUID] = field(default_factory=list)
+    completati: list[JobPreso] = field(default_factory=list)
+    falliti: list[JobPreso] = field(default_factory=list)
 
 
 @pytest.fixture
 def coda(monkeypatch: pytest.MonkeyPatch) -> _Coda:
     coda = _Coda()
 
-    async def completa(session_factory: object, job_id: uuid.UUID, risultato: object) -> bool:
-        coda.completati.append(job_id)
+    async def completa(session_factory: object, job: JobPreso, risultato: object) -> bool:
+        coda.completati.append(job)
         return True
 
-    async def fallisci(session_factory: object, job_id: uuid.UUID, errore: str) -> bool:
-        coda.falliti.append(job_id)
+    async def fallisci(session_factory: object, job: JobPreso, errore: str) -> bool:
+        coda.falliti.append(job)
         return True
 
     monkeypatch.setattr(esecuzione, "completa", completa)
@@ -124,7 +124,7 @@ async def test_un_ricalcolo_fallito_non_fa_fallire_il_job_di_matching(
     job = _job()
     await _esegui(ricalcola_magazzino_dopo, job)
 
-    assert coda.completati == [job.id]
+    assert coda.completati == [job]
     assert coda.falliti == []
     assert "OperationalError" in caplog.text
     assert f"Job {job.id}: magazzino non ricalcolato" in caplog.text

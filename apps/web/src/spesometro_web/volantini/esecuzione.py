@@ -112,20 +112,20 @@ async def esegui_preparazione(
     except asyncio.CancelledError:
         raise
     except TroppePagine as errore:
-        if await completa(session_factory, job.id, risultato_respinta(str(errore))):
+        if await completa(session_factory, job, risultato_respinta(str(errore))):
             await elimina_file(storage, [pdf] if pdf else [], job_id=job.id)
         return
     except ErrorePdf as errore:
-        if await fallisci(session_factory, job.id, f"ErrorePdf: {errore}"):
+        if await fallisci(session_factory, job, f"ErrorePdf: {errore}"):
             await elimina_file(storage, [pdf] if pdf else [], job_id=job.id)
         return
     except Exception as errore:
         tipo = type(errore).__name__
-        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        stato = await rimetti_in_coda(session_factory, job, tipo, adesso=orologio())
         log.warning("Job %s: preparazione non riuscita (%s), ora %s", job.id, tipo, stato)
         return
     proposta = await _proponi(job, provider, storage, pagine[0]) if pagine else None
-    if await completa(session_factory, job.id, risultato_preparazione(pagine, proposta)):
+    if await completa(session_factory, job, risultato_preparazione(pagine, proposta)):
         log.info("Job %s: testata da confermare (%d pagine)", job.id, len(pagine))
         if pdf is not None:
             await elimina_file(storage, [pdf], job_id=job.id)
@@ -194,7 +194,7 @@ async def esegui_pagina(
     risultato = risultato_pagina(esito, salvate or 0)
     if salvate is None:
         risultato["volantino_eliminato"] = True
-    if not await completa(session_factory, job.id, risultato):
+    if not await completa(session_factory, job, risultato):
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return
     log.info("Job %s: pagina estratta, %s offerte salvate", job.id, salvate)
@@ -214,11 +214,11 @@ async def _registra_fallimento(
     stato: StatoJob | None
     if fallimento.decisione is Decisione.FALLISCI_SUBITO:
         scritto = await fallisci(
-            session_factory, job.id, fallimento.errore, risultato=fallimento.risultato
+            session_factory, job, fallimento.errore, risultato=fallimento.risultato
         )
         stato = StatoJob.FAILED if scritto else None
     else:
-        stato = await rimetti_in_coda(session_factory, job.id, fallimento.errore, adesso=adesso)
+        stato = await rimetti_in_coda(session_factory, job, fallimento.errore, adesso=adesso)
     if stato is None:
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return

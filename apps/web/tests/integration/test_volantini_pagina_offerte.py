@@ -1,10 +1,12 @@
 """Pagina `/offerte` e «non è questo» (ticket 10). Oggi è il 25/11/2026 (nicegui_main)."""
 
+import sys
 import uuid
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from nicegui.testing import User
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo
@@ -154,6 +156,68 @@ async def test_annulla_dopo_non_e_questo_ripristina_l_offerta(
     [dopo] = await righe(fabbrica, "SELECT * FROM offer WHERE id = :id", id=offerta)
     campi = ("group_id", "product_id", "confidenza", "stato", "gruppo_rifiutato_id")
     assert {c: dopo[c] for c in campi} == {c: prima[c] for c in campi}
+
+
+MODULO_PAGINA = "spesometro_web.volantini.pagina_offerte"
+
+
+async def _offerta_in_pagina(user: User, fabbrica: Fabbrica) -> uuid.UUID:
+    gruppo = await crea_gruppo(fabbrica, "Latte parzialmente scremato")
+    flyer = await crea_flyer(fabbrica, UID)
+    offerta = await _offerta(
+        fabbrica, flyer, "Latte parzialmente scremato", group_id=gruppo, confidenza=Decimal("1")
+    )
+    await entra(user)
+    await user.open("/offerte")
+    await user.should_see(marker=f"non-e-questo-{offerta}", retries=ATTESA)
+    return offerta
+
+
+async def _database_giu(*args: Any, **kwargs: Any) -> None:
+    raise ConnectionRefusedError("pooler giù")
+
+
+async def test_non_e_questo_col_database_giu_avvisa_e_l_offerta_resta(
+    user: User, fabbrica: Fabbrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys.modules[MODULO_PAGINA], "stacca_offerta", _database_giu)
+    offerta = await _offerta_in_pagina(user, fabbrica)
+
+    user.find(marker=f"non-e-questo-{offerta}").click()
+
+    await user.should_see("Offerta non staccata: riprova tra poco.", retries=ATTESA)
+    await user.should_see(marker=f"non-e-questo-{offerta}")
+    await user.should_not_see(marker="annulla-staccata")
+
+
+@pytest.mark.parametrize(
+    ("ripristino", "messaggio"),
+    [
+        ("cambiata", "Offerta non ripristinata: nel frattempo è cambiata."),
+        ("database_giu", "Offerta non ripristinata: riprova tra poco."),
+    ],
+)
+async def test_annulla_non_riuscito_dopo_non_e_questo_avvisa(
+    user: User,
+    fabbrica: Fabbrica,
+    monkeypatch: pytest.MonkeyPatch,
+    ripristino: str,
+    messaggio: str,
+) -> None:
+    async def cambiata(*args: Any, **kwargs: Any) -> bool:
+        return False
+
+    modulo = sys.modules[MODULO_PAGINA]
+    finta = cambiata if ripristino == "cambiata" else _database_giu
+    monkeypatch.setattr(modulo, "ripristina_offerta", finta)
+    offerta = await _offerta_in_pagina(user, fabbrica)
+    user.find(marker=f"non-e-questo-{offerta}").click()
+    await user.should_see(marker="annulla-staccata", retries=ATTESA)
+
+    user.find(marker="annulla-staccata").click()
+
+    await user.should_see(messaggio, retries=ATTESA)
+    await user.should_not_see(marker="annulla-staccata")
 
 
 async def test_ripristina_offerta_non_scrive_se_nel_frattempo_e_cambiata(

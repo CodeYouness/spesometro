@@ -20,7 +20,10 @@ def offri_annulla(
 
     async def clic() -> None:
         area.clear()  # un clic solo: il link sparisce prima di annullare
-        await annulla()
+        # Il link è appena stato cancellato: ciò che `annulla` disegna o notifica (l'errore)
+        # va nel contenitore, che resta, non nello slot del link (code review, 9/12).
+        with area:
+            await annulla()
 
     with area, ui.row().classes("items-center gap-2 sc-annulla").mark("riga-annulla"):
         ui.label(testo).classes("sc-mono")

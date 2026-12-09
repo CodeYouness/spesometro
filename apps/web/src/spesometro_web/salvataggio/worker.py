@@ -97,8 +97,8 @@ class Worker:
         `pulizie`: la passata di pulizia, all'avvio e poi ogni ora; `None`, nessuna passata.
 
         `chiusure`: tipo di `Job` → reazione a un `Job` di quel tipo chiuso `failed` dal lease
-        scaduto (tentativi esauriti), che il suo esecutore non vede: per esempio l'ultima pagina
-        di un volantino, che deve accodare il matching di fine volantino.
+        scaduto o all'avvio (tentativi esauriti), che il suo esecutore non vede: per esempio
+        l'ultima pagina di un volantino, che deve accodare il matching di fine volantino.
 
         `pianificazione`: il lavoro di ogni giorno italiano, dopo le `ORA_PIANIFICAZIONE` (il
         ricalcolo notturno); `None`, nessuna pianificazione.
@@ -186,7 +186,7 @@ class Worker:
         """Il `Job` interrotto dalla cancellazione torna `pending`; un errore resta nei log."""
         try:
             await asyncio.wait_for(
-                riaccoda_interrotto(self._session_factory, job.id), TIMEOUT_RIACCODAMENTO_S
+                riaccoda_interrotto(self._session_factory, job), TIMEOUT_RIACCODAMENTO_S
             )
         except asyncio.CancelledError:
             raise
@@ -198,23 +198,31 @@ class Worker:
                 type(errore).__name__,
             )
 
-    async def _riaccoda_orfani(self) -> None:
-        """All'avvio: i `Job` rimasti `running` tornano in coda. Col database giù il ciclo parte
-        lo stesso (gli orfani li libera poi il lease scaduto)."""
+    async def riaccoda_orfani(self) -> None:
+        """All'avvio: i `Job` rimasti `running` tornano in coda; per quelli chiusi `failed` a
+        tentativi esauriti la reazione del loro tipo, come per i lease scaduti. Col database giù
+        il ciclo parte lo stesso (gli orfani li libera poi il lease scaduto)."""
         try:
-            n = await riaccoda_all_avvio(self._session_factory, adesso=self._orologio())
+            orfani = await riaccoda_all_avvio(self._session_factory, adesso=self._orologio())
         except asyncio.CancelledError:
             raise
         except Exception as errore:
             log.warning("Job orfani non rimessi in coda all'avvio: %s", type(errore).__name__)
             return
-        if n:
-            log.info("Job orfani rimessi in coda all'avvio: %d", n)
+        if orfani:
+            log.info("Job orfani rimessi in coda all'avvio: %d", len(orfani))
+        await self._reagisci_alle_chiusure(orfani)
 
     async def _libera_lease_scaduti(self) -> None:
-        """I lease scaduti; per ogni `Job` chiuso `failed` la reazione del suo tipo, se c'è. Un
-        errore nella reazione resta qui (nel log id e tipo); `CancelledError` sale."""
-        for job in await interrompi_lease_scaduti(self._session_factory, adesso=self._orologio()):
+        """I lease scaduti, poi le reazioni ai `Job` chiusi `failed`."""
+        await self._reagisci_alle_chiusure(
+            await interrompi_lease_scaduti(self._session_factory, adesso=self._orologio())
+        )
+
+    async def _reagisci_alle_chiusure(self, interrotti: Sequence[JobInterrotto]) -> None:
+        """Per ogni `Job` chiuso `failed` fuori dal suo esecutore la reazione del suo tipo, se
+        c'è. Un errore nella reazione resta qui (nel log id e tipo); `CancelledError` sale."""
+        for job in interrotti:
             chiusura = self._chiusure.get(job.tipo)
             if job.stato is not StatoJob.FAILED or chiusura is None:
                 continue
@@ -232,7 +240,7 @@ class Worker:
 
     async def esegui(self) -> NoReturn:
         """Il ciclo: finisce solo con la cancellazione del task (`CancelledError`)."""
-        await self._riaccoda_orfani()
+        await self.riaccoda_orfani()
         while True:
             await self._pulisci_se_tocca()
             await self._pianifica_se_tocca()

@@ -12,6 +12,7 @@ from spesometro_db.coda import (
     RITARDO_RIPRESA_ALL_AVVIO,
     accoda,
     completa,
+    completa_in_sessione,
     fallisci,
     libera_lease_scaduti,
     prendi_prossimo,
@@ -369,6 +370,31 @@ async def test_un_job_non_piu_running_non_si_rimette_in_coda(
     assert stato is None
 
 
+async def test_l_esecuzione_superata_da_una_ripresa_dopo_il_riavvio_non_scrive(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    # Deploy sovrapposto: il vecchio processo esegue ancora il `Job` quando il nuovo lo rimette
+    # in coda all'avvio e, passati i 90 s, lo riprende. Il `Job` è di nuovo `running`, ma con un
+    # tentativo in più: l'esito del vecchio processo non deve scrivere.
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    vecchio = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    await riaccoda_all_avvio(fabbrica, adesso=ADESSO)
+    nuovo = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO + RITARDO_RIPRESA_ALL_AVVIO)
+    assert vecchio is not None and nuovo is not None and nuovo.id == job_id
+    prima = await _job(fabbrica, job_id)
+
+    assert await completa(fabbrica, vecchio, {"esito": "da_confermare"}) is False
+    async with fabbrica() as session, session.begin():
+        assert await completa_in_sessione(session, vecchio, {"giorno": "x"}) is False
+    assert await fallisci(fabbrica, vecchio, "RifiutoDelModello") is False
+    assert await rimetti_in_coda(fabbrica, vecchio, "ConnectError", adesso=ADESSO) is None
+    assert await riaccoda_interrotto(fabbrica, vecchio) is False
+    assert await _job(fabbrica, job_id) == prima
+
+    assert await completa(fabbrica, nuovo, {"esito": "da_confermare"}) is True
+    assert (await _job(fabbrica, job_id))["stato"] == "done"
+
+
 async def test_stato_del_job_solo_dell_utente(fabbrica: Fabbrica, utente: uuid.UUID) -> None:
     altro = uuid.uuid4()
     await crea_profilo(fabbrica, altro)
@@ -431,7 +457,7 @@ async def test_all_avvio_i_running_tornano_pending_con_attesa_senza_toccare_i_te
     in_attesa = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
     avvio = ADESSO + timedelta(seconds=10)
 
-    assert await riaccoda_all_avvio(fabbrica, adesso=avvio) == 1
+    assert len(await riaccoda_all_avvio(fabbrica, adesso=avvio)) == 1
 
     riga = await _job(fabbrica, orfano)
     assert riga["stato"] == "pending"

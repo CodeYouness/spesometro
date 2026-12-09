@@ -7,22 +7,13 @@ Senza modello nessuna riga; le parti mancanti (per esempio la durata dei `Job` d
 """
 
 from collections.abc import Mapping
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from nicegui import ui
+from spesometro_core.numeri import decimale_dal_json
 
 MILLESIMO = Decimal("0.001")
-
-
-def _decimale(valore: Any) -> Decimal | None:
-    if valore is None or isinstance(valore, bool):
-        return None
-    try:
-        numero = Decimal(str(valore))
-    except InvalidOperation:
-        return None
-    return numero if numero.is_finite() else None
 
 
 def testo_durata(secondi: float) -> str:
@@ -61,11 +52,11 @@ def consumo_da_risultato(
     vale `None`."""
     r = risultato or {}
     modello = r.get("modello")
-    durata = _decimale(r.get("durata_s"))
+    durata = decimale_dal_json(r.get("durata_s"))
     return (
         modello if isinstance(modello, str) else None,
         None if durata is None else float(durata),
-        _decimale(r.get("costo_usd")),
+        decimale_dal_json(r.get("costo_usd")),
     )
 
 

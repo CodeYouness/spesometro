@@ -48,6 +48,9 @@ from spesometro_web.volantini.testi import (
 )
 
 TESTO_STACCATA = "Offerta staccata dal gruppo."
+TESTO_NON_STACCATA = "Offerta non staccata: riprova tra poco."
+TESTO_NON_RIPRISTINATA = "Offerta non ripristinata: riprova tra poco."
+TESTO_CAMBIATA = "Offerta non ripristinata: nel frattempo è cambiata."
 
 log = logging.getLogger(__name__)
 
@@ -142,6 +145,11 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         # La riga «Annulla» dopo «Non è questo», in cima all'elenco (rifiniture 09b).
         area_annulla = ui.element("div").classes("w-full")
         area = ui.column().classes("w-full gap-6")
+        avvisi = ui.element("div")
+
+        def avvisa(testo: str, tipo: str) -> None:
+            with avvisi:
+                ui.notify(testo, type=tipo)
 
         async def disegna() -> None:
             oggi = oggi_in_italia(orologio())
@@ -183,13 +191,29 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
 
         def _stacca(offer_id: uuid.UUID) -> Callable[[], Awaitable[None]]:
             async def stacca() -> None:
-                staccata = await stacca_offerta(session_factory, user_id=user_id, offer_id=offer_id)
+                try:
+                    staccata = await stacca_offerta(
+                        session_factory, user_id=user_id, offer_id=offer_id
+                    )
+                except (SQLAlchemyError, OSError) as errore:
+                    log.warning("Offerta non staccata: %s", type(errore).__name__)
+                    avvisa(TESTO_NON_STACCATA, "negative")
+                    return
                 await disegna()
                 if staccata is None:
                     return
 
                 async def annulla() -> None:
-                    await ripristina_offerta(session_factory, user_id=user_id, staccata=staccata)
+                    try:
+                        ripristinata = await ripristina_offerta(
+                            session_factory, user_id=user_id, staccata=staccata
+                        )
+                    except (SQLAlchemyError, OSError) as errore:
+                        log.warning("Offerta non ripristinata: %s", type(errore).__name__)
+                        avvisa(TESTO_NON_RIPRISTINATA, "negative")
+                        return
+                    if not ripristinata:
+                        avvisa(TESTO_CAMBIATA, "warning")
                     await disegna()
 
                 offri_annulla(area_annulla, TESTO_STACCATA, annulla, marker="annulla-staccata")

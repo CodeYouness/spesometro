@@ -99,3 +99,30 @@ async def test_ultima_pagina_fallita_per_lease_scaduto_accoda_il_matching(
     assert "lease" in fallita["errore"]
     matching = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino'")
     assert [m["stato"] for m in matching] == ["done"]
+
+
+async def test_ultima_pagina_orfana_a_tentativi_esauriti_all_avvio_accoda_il_matching(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    await volantino_in_estrazione(fabbrica, storage_volantini, pagine=2)
+    w, _ = worker(fabbrica, storage_volantini, [risposta_pagina(offerta("Latte"))])
+    assert await w.passo()  # una pagina estratta; l'altra resta aperta
+    # L'altra pagina era al terzo tentativo quando il processo si è fermato: lease non scaduto.
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE job SET stato = 'running', tentativi = 3, "
+                "lease_scade_il = :dopo WHERE tipo = 'estrazione_pagina_volantino' "
+                "AND stato = 'pending'"
+            ),
+            {"dopo": ADESSO + timedelta(minutes=4)},
+        )
+
+    await w.riaccoda_orfani()  # l'avvio del worker
+    assert await esegui_tutto(w) == 1  # il matching di fine volantino
+
+    fatta, fallita = await righe(fabbrica, PAGINE)
+    assert (fatta["stato"], fallita["stato"]) == ("done", "failed")
+    assert "riavvio" in fallita["errore"]
+    matching = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino'")
+    assert [m["stato"] for m in matching] == ["done"]

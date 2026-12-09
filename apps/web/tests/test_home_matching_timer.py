@@ -11,6 +11,7 @@ from nicegui import ui
 from nicegui.testing import User
 from spesometro_web.matching.riprova import ScontrinoConRigheDaAbbinare, StatoMatchingHome
 from spesometro_web.pagine import TESTO_RIPROVA_NON_RIUSCITA
+from sqlalchemy.exc import OperationalError
 
 RECEIPT = uuid.UUID(int=7)
 
@@ -57,10 +58,16 @@ def letture() -> Iterator[_Letture]:
     del nicegui_app.state.matching_home_di_test
 
 
-@pytest.fixture
-def riprova_rotta() -> Iterator[None]:
+@pytest.fixture(
+    params=[
+        ConnectionRefusedError("database giù"),
+        OperationalError("SELECT 1", {}, Exception("pooler giù")),
+    ],
+    ids=["oserror", "sqlalchemy"],
+)
+def riprova_rotta(request: pytest.FixtureRequest) -> Iterator[None]:
     async def rotta(user_id: uuid.UUID, receipt_id: uuid.UUID):
-        raise ConnectionRefusedError("database giù")
+        raise request.param
 
     nicegui_app.state.matching_home_di_test = _SempreFermo()
     nicegui_app.state.riprova_matching_di_test = rotta

@@ -60,7 +60,7 @@ async def esegui_ricalcolo_magazzino(
     try:
         async with session_factory() as session, session.begin():
             await ricalcola_magazzino(session, user_id=job.user_id, oggi=oggi)
-            if not await completa_in_sessione(session, job.id, {CHIAVE_GIORNO: oggi.isoformat()}):
+            if not await completa_in_sessione(session, job, {CHIAVE_GIORNO: oggi.isoformat()}):
                 raise _NonPiuRunning
     except asyncio.CancelledError:
         raise
@@ -71,12 +71,12 @@ async def esegui_ricalcolo_magazzino(
         # Solo il tipo: il messaggio potrebbe portare dati degli scontrini.
         tipo = type(errore).__name__
         if not errore_passeggero(errore):
-            if await fallisci(session_factory, job.id, tipo):
+            if await fallisci(session_factory, job, tipo):
                 log.warning("Job %s: ricalcolo del magazzino fallito (%s)", job.id, tipo)
             else:
                 log.warning(ESECUZIONE_TARDIVA, job.id)
             return
-        stato = await rimetti_in_coda(session_factory, job.id, tipo, adesso=orologio())
+        stato = await rimetti_in_coda(session_factory, job, tipo, adesso=orologio())
         if stato is None:
             log.warning(ESECUZIONE_TARDIVA, job.id)
         else:

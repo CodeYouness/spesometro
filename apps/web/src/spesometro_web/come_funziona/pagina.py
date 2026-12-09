@@ -15,7 +15,10 @@ from spesometro_web.stile.componenti import etichetta, titolo, titolo_sezione
 PERCORSO_COME_FUNZIONA = COME_FUNZIONA
 
 
-def registra() -> None:
+def registra(*, modelli: testi.ModelliInUso | None = None) -> None:
+    """`modelli`: quelli configurati, nominati nella pipeline; `None`, testi generici."""
+    passi = testi.pipeline(modelli or testi.ModelliInUso())
+
     @ui.page(PERCORSO_COME_FUNZIONA)
     def come_funziona() -> RedirectResponse | None:
         user_id = utente_corrente_id()
@@ -26,7 +29,7 @@ def registra() -> None:
         ui.label(testi.INTRO).classes("sc-prosa")
 
         with ui.column().classes("sc-registro w-full gap-0").mark("pipeline"):
-            for n, passo in enumerate(testi.PIPELINE, start=1):
+            for n, passo in enumerate(passi, start=1):
                 with ui.element("div").classes("sc-registro-riga sc-passo").mark(f"passo-{n}"):
                     with ui.column().classes("gap-0"):
                         ui.label(f"{n}. {passo.nome}").classes("font-medium")

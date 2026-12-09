@@ -280,5 +280,5 @@ Riga sotto ogni risposta della chat che dice da quali dati vengono i numeri (sco
 _Avoid_: citazioni, riferimenti
 
 **Quota demo**:
-Limite giornaliero (giorno italiano) dell'account demo, separato dai tetti di spesa: 30 `Job` che chiamano modelli (ogni pagina di volantino vale 1) e, a parte, 40 domande alla chat (messaggi `utente` del giorno). Un'azione che la sforerebbe è rifiutata per intero; le domande non contano nei `Job` né nei caricamenti all'ora (ADR 0030, 0031).
+Limite giornaliero (giorno italiano) dell'account demo, separato dai tetti di spesa: 30 `Job` dei caricamenti, cioè dei tipi in `TIPI_JOB_QUOTA` (`estrazione_scontrino`, `preparazione_volantino`, `estrazione_pagina_volantino`; ogni pagina di volantino vale 1), mentre matching, embedding e ricalcolo non la consumano e «Riprova»/«Riabbina» entrano con 0 lavori; e, a parte, 40 domande alla chat (messaggi `utente` del giorno). Un'azione che la sforerebbe è rifiutata per intero; le domande non contano nei `Job` né nei caricamenti all'ora (ADR 0030, 0031).
 _Avoid_: limite della demo, crediti

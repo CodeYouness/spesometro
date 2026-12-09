@@ -88,3 +88,16 @@ async def test_i_link_nel_piede_e_nel_menu(user: User, marker: str) -> None:
     await user.open("/lista")
 
     await user.should_see(marker=marker)
+
+
+def test_i_modelli_della_pipeline_vengono_dalla_configurazione() -> None:
+    """Code review: nessun modello scritto fisso; quelli in uso arrivano da `mount_ui`."""
+    from spesometro_web.come_funziona.testi import ModelliInUso, pipeline
+
+    passi = {p.nome: p.cosa for p in pipeline(ModelliInUso("visione-x", "testo-y", "chat-z"))}
+
+    assert "visione-x" in passi["Scontrino"] and "visione-x" in passi["Offerte"]
+    assert "testo-y" in passi["Abbinamento"]
+    assert "chat-z" in passi["Chat"]
+    generici = " ".join(p.cosa for p in pipeline())
+    assert "Haiku" not in generici and "Mistral" not in generici

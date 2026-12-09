@@ -388,9 +388,7 @@ async def test_entro_i_limiti_riabbina_accoda(user: User, fabbrica: Fabbrica) ->
     await user.should_see("Riabbinamento delle offerte in coda", retries=ATTESA)
 
 
-async def test_demo_oltre_la_quota_le_pagine_fallite_restano_fallite(
-    account_demo: None, user: User, fabbrica: Fabbrica
-) -> None:
+async def _pagina_fallita(fabbrica: Fabbrica) -> uuid.UUID:
     await crea_profilo(fabbrica, UID)
     flyer_id = await crea_flyer(fabbrica, UID)
     await _job(
@@ -399,17 +397,44 @@ async def test_demo_oltre_la_quota_le_pagine_fallite_restano_fallite(
         stato="failed",
         payload={"flyer_id": str(flyer_id), "pagina": 1, "percorso": "x"},
     )
-    await _job(fabbrica, quanti=29)
+    return flyer_id
+
+
+async def _stati_delle_pagine(fabbrica: Fabbrica) -> list[str]:
+    stati = await righe(
+        fabbrica, "SELECT stato FROM job WHERE tipo = 'estrazione_pagina_volantino'"
+    )
+    return [s["stato"] for s in stati]
+
+
+async def test_demo_a_quota_piena_le_pagine_fallite_si_riprovano_lo_stesso(
+    account_demo: None, user: User, fabbrica: Fabbrica
+) -> None:
+    """Code review: la riprova rimette in coda `Job` già contati (il conteggio è su `creato_il`),
+    quindi non consuma la quota ed entra con 0 lavori, come «Riprova» e «Riabbina»."""
+    flyer_id = await _pagina_fallita(fabbrica)
+    await _job(fabbrica, quanti=29)  # con la pagina fallita, 30/30
     await entra(user)
     await user.open(f"/volantini/{flyer_id}")
 
     user.find(marker="riprova-pagine").click()
 
-    await user.should_see("(questo ne chiede 1)", retries=ATTESA)
-    stati = await righe(
-        fabbrica, "SELECT stato FROM job WHERE tipo = 'estrazione_pagina_volantino'"
-    )
-    assert [s["stato"] for s in stati] == ["failed"]
+    await user.should_see("Pagine di nuovo in coda: 1", retries=ATTESA)
+    assert await _stati_delle_pagine(fabbrica) == ["pending"]
+
+
+async def test_oltre_il_tetto_le_pagine_fallite_restano_fallite(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    flyer_id = await _pagina_fallita(fabbrica)
+    await _job(fabbrica, user_id=ALTRO, costo="3")
+    await entra(user)
+    await user.open(f"/volantini/{flyer_id}")
+
+    user.find(marker="riprova-pagine").click()
+
+    await user.should_see(TETTO_GLOBALE, retries=ATTESA)
+    assert await _stati_delle_pagine(fabbrica) == ["failed"]
 
 
 async def test_demo_la_fascia_conta_i_soli_lavori_della_quota(
