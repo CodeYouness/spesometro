@@ -10,6 +10,7 @@ from spesometro_db.coda import FabbricaSessioni
 
 from spesometro_web import (
     chat,
+    come_funziona,
     lista,
     magazzino,
     preferenze,
@@ -120,6 +121,7 @@ def mount_ui(
         incorporatore=incorporatore,
     )
     privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
+    come_funziona.registra()
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)

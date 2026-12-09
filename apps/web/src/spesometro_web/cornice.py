@@ -4,8 +4,8 @@ Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagi
 di pagina sono elementi di layout). Dentro:
 - la fascia «storico sintetico» per l'account demo (ADR 0028);
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, Revisione, Preferenze, Privacy, Esci);
-- il piè di pagina: su desktop il link «Privacy», su telefono la barra fissa con Offerte, Lista,
+  menu (Volantini, Revisione, Preferenze, Come funziona, Privacy, Esci);
+- il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa con Offerte, Lista,
   «Foto», Casa (magazzino) e Chat.
 La voce attiva si ricava dal percorso della richiesta. Il login ha il suo link alla privacy,
 senza cornice. I percorsi sono scritti qui per non importare le pagine (che importano la cornice);
@@ -13,7 +13,8 @@ un test controlla che coincidano con le costanti delle pagine.
 
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
 `link-chat`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`, `link-preferenze`,
-`link-privacy`, `esci`, `barra-<voce>`, `barra-foto`, `fascia-demo`.
+`link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`, `barra-<voce>`,
+`barra-foto`, `fascia-demo`.
 """
 
 import uuid
@@ -34,6 +35,7 @@ CHAT = "/chat"
 CARICAMENTO = "/scontrini/carica"
 REVISIONE = "/revisione"
 PREFERENZE = "/preferenze"
+COME_FUNZIONA = "/come-funziona"
 LOGIN = "/login"
 
 
@@ -86,6 +88,7 @@ def _classi_voce(base: str, attiva: bool) -> str:
 def piede_di_pagina(percorso: str) -> None:
     with ui.footer(fixed=False).classes("sc-barra-basso"):
         with ui.row().classes("sc-solo-desktop sc-piede w-full"):
+            ui.link("Come funziona", COME_FUNZIONA).mark("link-come-funziona")
             ui.link("Privacy", PERCORSO_PRIVACY).mark("link-privacy")
         with (
             ui.element("nav").classes("sc-solo-telefono w-full").props('aria-label="Sezioni"'),
@@ -139,6 +142,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
                     ("Volantini", VOLANTINI, "menu-volantini"),
                     ("Revisione", REVISIONE, "link-revisione"),
                     ("Preferenze", PREFERENZE, "link-preferenze"),
+                    ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
                     ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
                 ):
                     ui.link(testo, destinazione).classes("sc-voce-menu").mark(marker)

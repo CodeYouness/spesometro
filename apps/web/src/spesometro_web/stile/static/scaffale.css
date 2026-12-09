@@ -331,3 +331,9 @@ p { text-wrap: pretty; }
 /* Riga «modello · tempo · costo» (rifiniture 05): dato della macchina, mono grigio. */
 .sc-consumo { font-family: var(--sc-mono); font-stretch: 75%; font-size: 11px; line-height: 1.4;
   color: var(--sc-grigio); letter-spacing: .02em; font-variant-numeric: tabular-nums; }
+
+/* «Come funziona» (rifiniture 06): passi della pipeline come registro, grafo su carta. */
+.sc-passo { grid-template-columns: 180px minmax(0, 1fr); align-items: start; }
+.sc-grafo { padding: 16px; overflow-x: auto; }
+.sc-grafo svg { max-width: 100%; height: auto; }
+@media (max-width: 767px) { .sc-passo { grid-template-columns: minmax(0, 1fr) !important; } }
