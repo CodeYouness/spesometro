@@ -1,87 +1,219 @@
 # Spesometro
 
-Assistente per la spesa alimentare: da **foto di scontrini** e **volantini** (Lidl, Eurospin, Coop) costruisce uno storico di prezzi e acquisti, stima cosa sta per finire in casa e propone una **lista della spesa ottimizzata per catena**, che l'utente approva prima dell'uso.
+## 1. Cos'è
 
-> L'LLM serve per il linguaggio (estrarre, matchare, spiegare); il codice deterministico prende le decisioni. Ogni numero mostrato all'utente porta una confidenza e una fonte.
+Spesometro è un assistente per la spesa alimentare di una famiglia. Da **foto di scontrini** e da **volantini** (Lidl, Eurospin, Coop) costruisce lo storico di prezzi e acquisti, stima cosa sta per finire in casa e propone una **lista della spesa divisa per catena**, che l'utente approva prima dell'uso. Risponde a tre domande: questa offerta conviene davvero rispetto a quanto la pago io? Cosa mi manca? In quale negozio conviene andare questa settimana?
+
+> **L'LLM serve per il linguaggio (estrarre, matchare, spiegare); il codice deterministico prende le decisioni.** Ogni numero mostrato all'utente porta una confidenza e una fonte.
 
 Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il progetto non ha nulla a che fare: qui "spesometro" misura la spesa di casa.
 
-**Stato:** in sviluppo. Progetto d'esame del Master in AI Engineering (Boolean), presentazione il 19 dicembre 2026. Questo README è provvisorio: la versione completa (costi misurati, risultati dell'eval, percorso demo) arriva con la consegna.
+È il progetto d'esame del Master in AI Engineering (Boolean), presentato il 19 dicembre 2026. Il perimetro, le regole e le scelte sono in [SPEC.md](SPEC.md); le decisioni prese strada facendo, una per file, in [docs/adr/](docs/adr/); l'avanzamento ticket per ticket in [BACKLOG.md](BACKLOG.md). A chi serve e come parla l'app: [PRODUCT.md](PRODUCT.md).
 
-## Cosa c'è oggi
+## 2. Demo
 
-| Parte | Stato |
-|---|---|
-| Monorepo `uv`, immagine Docker unica, deploy su Railway (EU) | fatto |
-| Schema dati, migrazioni Alembic async, provenienza dei dati | fatto |
-| Login lato server con Supabase Auth | fatto |
-| Minimizzazione: riduzione dell'immagine e redazione del JSON | fatto |
-| Estrazione di scontrini e pagine di volantino (Anthropic, Mistral) | fatto |
-| Golden set, scorer e report dell'eval | fatto |
-| Backup settimanale cifrato su Cloudflare R2 | fatto |
-| Salvataggio dello scontrino, matching, magazzino, lista | in corso |
-| Account demo con storico sintetico (`python -m spesometro_db.demo`) | fatto |
-| Chat sui dati: tool in sola lettura e ricerca nei volantini (`/chat`; embedding mancanti con `python -m spesometro_db.embedding`) | in corso |
+L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo sono nel documento di consegna e non in questo README (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota della demo prima dei docenti.
 
-L'app è su **https://spesometro.younesslijassi.com** (accesso solo con account; nessuna registrazione aperta).
+L'account demo contiene uno **storico sintetico**, generato da script: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana, con offerte scelte per mostrare ogni caso (verdetti diversi, carta fedeltà, multi-acquisto, prezzo anomalo). Nessun dato reale. Una fascia «Account demo: storico sintetico generato da script» lo dichiara su ogni pagina, insieme al conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando, con date relative al giorno del seed ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), procedura in [docs/demo.md](docs/demo.md)).
 
-L'account demo usa uno storico **sintetico**, generato da script (4 mesi di scontrini e tre volantini della settimana, nessun dato reale) e dichiarato da una fascia su ogni pagina. Le credenziali sono nel documento di consegna, non qui.
+### Percorso di 5 minuti
 
-L'avanzamento ticket per ticket è in [BACKLOG.md](BACKLOG.md).
+1. **Home.** Le «offerte che ti riguardano», cioè le offerte sui prodotti che la famiglia compra, con il verdetto rispetto al prezzo pagato di solito («−18% rispetto a quanto lo paghi»), e la colonna «Da fare».
+2. **Caricamento di uno scontrino.** Una foto sintetica: l'app la riduce, toglie i metadati e la manda al modello vision; il JSON estratto passa dalla redazione (codice fiscale, carte, codici fedeltà) e dal controllo «somma delle righe = totale». La bozza mostra la riga «modello · tempo · costo» del lavoro. Alla conferma l'originale viene eliminato.
+3. **Matching e revisione.** Le righe vengono abbinate ai prodotti del catalogo e ai gruppi (il «bisogno», per esempio «latte UHT»). In `/revisione` restano gli abbinamenti a confidenza media: la persona conferma, corregge o rifiuta, e ogni conferma diventa un alias per la prossima volta.
+4. **Magazzino.** Ogni gruppo ha un livello (0, 1, 2) e una confidenza: «stima provvisoria» con pochi acquisti, quantità con «≈» al livello 1. «È finito» e «Ne ho ancora» correggono il tasso di consumo; «Ricalcola ora» fa subito il calcolo che di solito gira di notte.
+5. **Offerte.** `/offerte` mostra il registro per catena, con «conviene», «nella norma», «non conviene», «serve la carta» e «storico insufficiente» dove i dati non bastano.
+6. **Lista con approvazione.** In `/lista`, «Proponi» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
+7. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
+8. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
 
-## Struttura
+Il ritaglio manuale della foto previsto all'inizio non è stato realizzato: l'immagine intera, ridotta, va al provider (sezione 6 e sezione 8).
 
-```text
-apps/api        processo unico: FastAPI + NiceGUI montato, /health
-apps/web        pagine NiceGUI, login, sessione
-packages/core   dominio, regole, schemi, provider LLM, minimizzazione (senza web né DB)
-packages/db     modelli SQLAlchemy async e migrazioni Alembic
-eval            golden set, scorer, report dei modelli
-docker          Dockerfile dell'immagine di produzione
-scripts         backup cifrato su R2
-docs/adr        decisioni di architettura, una per file
+## 3. Architettura
+
+```mermaid
+flowchart LR
+    U[Browser] -->|NiceGUI, login lato server| A
+    subgraph R[Railway EU: 1 servizio, 1 replica, 1 worker uvicorn]
+        A[FastAPI + NiceGUI<br/>pagine e /health]
+        W[Worker asyncio<br/>coda Job in Postgres]
+        N[Ricalcolo notturno<br/>magazzino e prezzi]
+        G[Grafo LangGraph<br/>lista con approvazione]
+    end
+    A -->|accoda Job| DB
+    W -->|estrazione, matching, embedding| P[Provider: Anthropic / Mistral]
+    W --> DB
+    N --> DB
+    G -->|checkpoint| DB
+    A -->|chat: tool in sola lettura| P
+    DB[(Supabase EU<br/>Postgres + pgvector + pg_trgm<br/>Auth, Storage)]
+    W -.->|tracce con input e output nascosti| L[LangSmith EU]
+    GH[GitHub Actions] -->|backup settimanale cifrato| R2[(Cloudflare R2)]
 ```
 
-## Avvio in locale
+Un solo processo Python fa tutto: pagine web, API, worker della coda e ricalcolo notturno, avviati nel `lifespan` di FastAPI. La coda dei lavori è una tabella `job` in Postgres (`FOR UPDATE SKIP LOCKED`, lease con scadenza, priorità per tipo, ripresa dei lavori orfani all'avvio). Gira **una replica con un worker uvicorn**: NiceGUI 4 non accetta più worker e Railway non ha sessioni sticky ([ADR 0003](docs/adr/0003-nicegui-4.md)). Tutte le connessioni al database passano dal session pooler di Supabase sulla porta 5432 ([ADR 0001](docs/adr/0001-pooler-5432.md)).
 
-Servono Python 3.13 e [`uv`](https://docs.astral.sh/uv/).
+Le regole del dominio (magazzino a livelli, prezzo di riferimento, verdetto, quantità in lista, soglia di viaggio, guardrail) sono funzioni pure in `packages/core`, senza dipendenze da web né database, e sono testate a parte.
+
+```text
+apps/api        processo unico: FastAPI, NiceGUI montato, worker e ricalcolo nel lifespan, /health
+apps/web        pagine NiceGUI, login, grafo della lista, chat, guardrail agli ingressi
+packages/core   dominio, regole, schemi di estrazione, Provider dei modelli, minimizzazione
+packages/db     modelli SQLAlchemy async, migrazioni Alembic, coda, tool della chat, seed demo
+eval            golden set (solo annotazioni), scorer, simulatore di famiglie, report
+docker          Dockerfile multi-stage dell'immagine di produzione
+scripts         backup cifrato su R2, strumenti per lo sviluppo della UI
+docs            ADR, procedura della demo, ripristino del backup, workflow con l'AI
+.railway        configurazione di Railway come codice (railway.ts)
+```
+
+Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.0, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
+
+## 4. Scelte AI
+
+### Provider proprio
+
+Le chiamate ai modelli passano da un'interfaccia `Provider` scritta nel progetto, con un'implementazione Anthropic e una Mistral sugli SDK ufficiali, più una compatibile OpenAI usata solo dall'eval per provare altri fornitori via OpenRouter. Niente LiteLLM né `init_chat_model`: una sola strada, facile da tracciare e da registrare nelle cassette dei test ([ADR 0012](docs/adr/0012-provider-proprio.md)). Il fornitore si sceglie con tre variabili (`VISION_PROVIDER`, `TEXT_PROVIDER`, `CHAT_PROVIDER`); con `mistral` ovunque i dati restano in UE.
+
+### Modelli in produzione e perché
+
+| Compito | Modello | Perché |
+|---|---|---|
+| Estrazione di scontrini e pagine di volantino | Claude Haiku 5.5, effort `medium`, structured output | Nell'eval legge le cifre meglio di Mistral Small 4, che sulle foto vere inventava numeri; costa circa 0,002 $ a scontrino ([SPEC §3.2](SPEC.md), appendice A) |
+| Matching delle righe ai prodotti e ai gruppi | Claude Haiku 5.5, effort `xhigh` | Su 6 giri ripetuti: F1 86% ± 3,5 contro 52% ± 5 di Mistral Small 4 e 72% ± 14 di Haiku a effort `medium`, restando sotto i 5 centesimi a rigioco del golden set ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) |
+| Chat sui dati | Claude Haiku 5.5, effort `low` | Più domande corrette di Mistral Small 4 sullo stesso golden set, a costo simile; in produzione dall'8/12 ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)) |
+| Ricerca nei volantini (RAG) | `mistral-embed` su pgvector, ricerca esatta senza indice | Nessun fornitore in più; con poche migliaia di offerte un indice HNSW non serve ([ADR 0010](docs/adr/0010-matching-trigrammi.md)) |
+
+Le versioni dei modelli sono fissate, mai `-latest`, e un modello uscito da meno di 30 giorni entra solo nell'eval, non in produzione ([ADR 0002](docs/adr/0002-no-new-models-in-prod.md)). Il prezzo per token non è il criterio di scelta: contano accuratezza, affidabilità del fornitore e residenza dei dati.
+
+### Il modello propone, il codice decide
+
+- **Estrazione:** il modello restituisce solo JSON validato da uno schema Pydantic, senza campi di pagamento. Il codice controlla che la somma delle righe torni col totale e, se non torna, rifà la richiesta indicando la discrepanza.
+- **Matching:** prima le regole (righe che non sono prodotti), poi gli alias già confermati, poi la somiglianza a trigrammi (`pg_trgm`); il modello sceglie tra i primi 10 candidati solo nei casi incerti, e sotto soglia decide la persona in `/revisione` ([ADR 0010](docs/adr/0010-matching-trigrammi.md)).
+- **Magazzino, verdetto e lista:** nessun modello. Il prezzo di riferimento è la mediana di quanto la famiglia ha pagato negli scontrini, mai una media dei volantini, che contengono solo promozioni ([ADR 0006](docs/adr/0006-prezzo-di-riferimento.md)). Nessuna libreria di forecasting in produzione: con pochi acquisti per prodotto bastano regole spiegabili ([ADR 0009](docs/adr/0009-ricalcolo-notturno-in-process.md)).
+
+### Workflow con approvazione
+
+La lista ottimizzata è un **workflow con approvazione** in LangGraph, non un agente autonomo: un grafo fisso e deterministico (`stima_fabbisogno → genera_lista → confronta_offerte → ottimizza_carrello → approvazione`) che si ferma con `interrupt()` e salva lo stato in un checkpoint su Postgres. La persona approva, modifica (il grafo riparte da `genera_lista`) o scarta. Prima dell'approvazione il grafo legge soltanto; scrive solo dopo, sulla lista approvata o scartata ([ADR 0026](docs/adr/0026-lista-ottimizzata.md)). Nessun nodo chiama un modello.
+
+### Chat sui dati
+
+La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, confronto dei prezzi tra catene, magazzino e ricerca semantica nei volantini (RAG, anche sulle offerte non abbinate a un prodotto). Il modello sceglie tool e argomenti, validati con Pydantic; i calcoli li fa il codice, e le «Fonti» sotto ogni risposta le costruisce il codice dai risultati dei tool, mai il modello. Nessun tool scrive nel database.
+
+### Pagina «Come funziona»
+
+`/come-funziona` mostra dentro l'app il grafo LangGraph generato dal codice, la pipeline dalla foto alla lista, i modelli configurati e i guardrail. Ogni lavoro mostra accanto al risultato modello, tempo e costo.
+
+## 5. Valutazione
+
+`make eval` (a mano, mai in CI) fa un giro completo coi modelli di produzione e scrive un report unico; il più recente è [report-finale-2026-12-09.md](eval/reports/report-finale-2026-12-09.md), con le integrazioni in [report-finale-2026-12-09-integrazioni.md](eval/reports/report-finale-2026-12-09-integrazioni.md). Comandi e formato in [eval/README.md](eval/README.md).
+
+| Modulo | Su cosa | Risultato | Incertezza |
+|---|---|---|---|
+| Estrazione scontrini (Haiku 5.5) | 10 scontrini, 78 righe | cifre errate sulle righe allineate **0,0%**; righe non allineate 17,9%; tasso complessivo 29,4% | IC 95% bootstrap per scontrino: 0,0–0,0%; 1,5–47,2%; 2,8–62,3% |
+| Estrazione volantini (Haiku 5.5) | 7 pagine, 50 offerte | precision 100%, recall 100% (gate: prezzo al centesimo e nome simile); severa, tutti i campi uguali: 28% | Wilson 95%: 92,9–100% |
+| Matching (Haiku 5.5 `xhigh`) | 78 righe, 50 coppie | F1 prodotto 84,8% (recall 100%), F1 gruppo 76,1%; senza modello 14,1% | un giro; su 6 giri 86% ± 3,5 (ADR 0027) |
+| Magazzino «finito sì/no» | simulatore, 20 semi × 20 famiglie | recall «finito» 81,9%, precision 32,8%, accuratezza 82,9% contro 90,8% della baseline «mai finito» | ± 6,6; ± 4,5; ± 2,5 contro ± 1,4 (dev. std. tra semi) |
+| Verdetto sulle offerte | simulatore, 20 semi | «conviene» precision 97,9%, recall 82,6%; 84,0% delle offerte con un prezzo di riferimento | ± 1,0; ± 2,0; ± 1,6 |
+| Carrello | simulatore, 20 semi | risparmio vero 4,7% (22,19 €) alla soglia di viaggio di 5 €; 12,2% (62,71 €) senza soglia | ± 2,0 (2,5–10,7%); ± 1,8 |
+| Chat | 23 domande, 3 giri per modello | Haiku 5.5 100% corrette, Mistral Small 4 95,7%; iniezione respinta 100% per entrambi | nessuna varianza tra giri; domande viste mentre si scriveva il prompt |
+
+**Cifre errate.** Il 29,4% non vuol dire che il modello sbaglia un numero su tre. Sulle righe che si allineano con l'annotazione le cifre sbagliate sono **0,0%**; il resto viene da righe che non si allineano, quasi sempre per un testo della riga scritto in modo diverso dall'annotazione, che lo scorer confronta carattere per carattere: una riga così conta come mancante più inventata anche con il prezzo giusto.
+
+**Magazzino e baseline.** Una baseline che dice sempre «in casa» ha un'accuratezza più alta dell'app (90,8% contro 82,9%), perché il giorno della misura è finito circa un gruppo su dieci. Per questo l'accuratezza non è la metrica giusta: a chi fa la spesa serve sapere cosa manca, e la baseline non trova nessun prodotto finito (recall 0%), mentre l'app ne trova 8 su 10. Il prezzo è nei falsi allarmi: due «probabilmente finito» su tre sono ancora in casa, molti al livello 0, dove la stima viene da una durata tipica e non dai consumi della famiglia.
+
+Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consumi e prezzi veri nascosti ([ADR 0033](docs/adr/0033-simulatore-di-famiglie.md)): dicono quanto le regole dell'app recuperano quelle del simulatore, senza errori di estrazione né di matching, non quanto valgono su famiglie vere. La chat è misurata con scorer deterministici a tolleranza numerica, senza RAGAS e senza un modello giudice: una risposta giusta con una frase inventata accanto passa ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)). Il golden set è piccolo, di una sola famiglia e precompilato da un modello, poi verificato a mano; il report elenca queste minacce alla validità e indica quali confronti tra modelli sono equi e quali no.
+
+## 6. Guardrail e privacy
+
+### Guardrail
+
+- **Prompt injection da immagini e PDF:** il modello produce solo JSON validato, con controlli di intervallo sui numeri; nessuna azione con effetti dipende dal contenuto estratto. I tool della chat sono in sola lettura; le domande d'iniezione del golden set sono respinte nel 100% dei casi.
+- **Costi:** tetti applicativi giornalieri, 0,50 $ per utente e 2 $ per tutti, contati dai costi registrati sui lavori e sui messaggi della chat; oltre il tetto l'app rifiuta nuovi lavori ([ADR 0030](docs/adr/0030-guardrail-contati-dai-job.md)). In più i tetti mensili nelle console dei fornitori e due interruttori (`CARICAMENTO_SCONTRINI`, `CARICAMENTO_VOLANTINI`) per spegnere i caricamenti senza deploy.
+- **Demo:** 30 lavori al giorno, contati sui soli caricamenti (uno scontrino o una pagina di volantino vale 1), e 40 domande in chat.
+- **Abuso:** registrazione chiusa; 10 caricamenti all'ora per utente; 5 MB per foto e 25 MB per PDF; accesso bloccato dopo 5 errori in 15 minuti per indirizzo ed email, e dopo 30 per solo indirizzo.
+- **Decisioni:** prezzi di riferimento, verdetti, quantità e lista sono codice deterministico, testato. Le allergie sono un filtro *fail-closed*: un prodotto con attributi non verificati è escluso e segnato «da verificare».
+
+### Privacy
+
+- **Minimizzazione** ([ADR 0007](docs/adr/0007-minimizzazione.md)): l'immagine viene ridotta e ricodificata senza metadati (niente posizione né dispositivo); lo schema di estrazione non chiede dati di pagamento; una redazione a regex toglie dal JSON PAN mascherati, codici fiscali e codici fedeltà prima di salvarlo e prima delle tracce.
+- **Limite dichiarato:** il ritaglio manuale non è stato realizzato, quindi se la foto comprende la zona del pagamento questa arriva al provider vision (Anthropic, USA, con clausole contrattuali standard). Chi vuole tenere tutto in UE può usare `VISION_PROVIDER=mistral`, con un'accuratezza inferiore misurata nell'eval.
+- **Conservazione:** l'originale caricato vive al massimo 7 giorni ed è eliminato alla conferma; restano i dati strutturati e l'estrazione grezza redatta. Su richiesta (`/privacy`), la cancellazione dell'account comprende dati e file.
+- **Tracce:** LangSmith nella regione EU, con input e output nascosti.
+- **Pagina `/privacy`** pubblica: titolare, finalità, conservazione, diritti e tabella dei fornitori con i link ai DPA (Supabase, Railway, Anthropic, Mistral, OpenRouter solo per l'eval su dati sintetici, LangSmith, Cloudflare R2).
+- **Repo pubblico:** niente foto di scontrini, immagini di volantini né cassette registrate su dati reali; le cassette dei test usano immagini sintetiche. Stanno invece nel repo, per scelta ([ADR 0011](docs/adr/0011-operativita-ridotta.md), precisazione del 25/11), le **annotazioni** del golden set in `eval/golden/`: per gli scontrini veri contengono catena, data, ora, totale e righe acquistate. Le chiavi sono solo in variabili d'ambiente, con gitleaks e la push protection di GitHub.
+
+## 7. Costi, deploy, backup
+
+### Costo per operazione (misurato)
+
+Dal report del 9/12, in dollari, con i modelli di produzione.
+
+| Operazione | Costo medio | Tempo medio | Fonte |
+|---|---|---|---|
+| Estrazione di uno scontrino | 0,0018 $ | 6,4 s | 10 scontrini |
+| Matching di uno scontrino (circa 8 righe) | 0,0033 $ | 24 s | rigioco di 78 righe a 0,033 $ |
+| Estrazione di una pagina di volantino | 0,0017 $ | 10,9 s | 7 pagine |
+| Una domanda in chat, embedding compreso | 0,0008 $ | 2,6 s | 23 domande a 0,019 $ per giro |
+| Un giro completo di `make eval` | 0,17 $ | — | Anthropic 0,12 $, Mistral 0,05 $ |
+
+Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il matching delle offerte di un volantino non è misurato a parte. Il simulatore delle famiglie non chiama modelli e costa zero.
+
+### Costi mensili
+
+| Voce | Stima della SPEC (§6) | Misurato |
+|---|---|---|
+| Modelli (Anthropic e Mistral) | 2–4 $ | ordine di centesimi per scontrino, pagina e domanda (tabella sopra) |
+| Railway Hobby, 1 servizio sempre acceso | 5–8 € | non riportato nel repo |
+| Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
+
+### Deploy
+
+L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. L'ultimo deploy di funzionalità è il 17/12 sera; dal 18/12 il deploy automatico è spento e restano solo hotfix manuali ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database.
+
+### Backup e ripristino
+
+Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/backup.yml), [scripts/backup.sh](scripts/backup.sh)) esporta lo schema `public`, lo cifra con `age` e lo carica su Cloudflare R2 (UE), con 30 giorni di conservazione; mai negli artifact del repo pubblico. A backup caricato un ping a healthchecks.io avvisa se il workflow smette di partire ([ADR 0016](docs/adr/0016-heartbeat-del-backup.md)). Fuori dal backup restano `auth` (due utenti, ricreabili a mano) e lo Storage (gli originali vivono al massimo 7 giorni). Il ripristino è stato provato su un progetto separato; la procedura è in [docs/ripristino.md](docs/ripristino.md).
+
+## 8. Limiti, lavoro futuro, avvio in locale
+
+### Limiti dichiarati
+
+- **Golden set piccolo e di una famiglia:** 10 scontrini (nessuno Eurospin o Coop), 7 pagine di volantino, 78 righe di matching, precompilati da un modello e verificati a mano. Gli intervalli sono larghi.
+- **Simulatore:** magazzino, verdetto e carrello sono misurati su famiglie simulate, senza errori di estrazione né di matching.
+- **Magazzino al livello 0:** con un solo acquisto la stima viene da una durata tipica e produce molti falsi «finito».
+- **Ritaglio manuale non realizzato:** la zona del pagamento, se fotografata, arriva al provider vision.
+- **Alert Telegram e bot Telegram non fatti:** il monitoraggio si basa su LangSmith, UptimeRobot, i tetti di spesa e il ping del backup; l'unico ingresso è l'upload web.
+- **Sessione su file nel container:** ogni deploy fa uscire gli utenti.
+- **Matching:** il golden set del matching è stato annotato durante l'implementazione, non prima; l'apprendimento dagli alias è visibile ma ancora debole sui 10 scontrini.
+- **Esclusioni alimentari:** gli attributi derivano dal nome del prodotto, non dagli ingredienti, e non sostituiscono la lettura dell'etichetta.
+- **Forecasting:** gli esperimenti con statsforecast, Chronos-2 e Timestral previsti nei notebook non sono stati fatti.
+- Gli altri seguiti aperti (concorrenza con più worker, resi in magazzino, messaggi d'errore mancanti) sono elencati in [BACKLOG.md](BACKLOG.md).
+
+### Lavoro futuro (SPEC §1)
+
+Agente che compila il carrello online (solo sul proprio account, mai il pagamento); download automatico dei volantini; lettura della scadenza reale dalla foto della confezione; misura dello spreco; indice di inflazione personale; deploy self-hosted su VPS; import della cronologia degli scontrini digitali dalle app delle catene; minimo storico e ritorno delle promozioni quando lo storico basta; un runtime per l'assistente sempre acceso.
+
+### Avvio in locale
+
+Servono Python 3.13, [`uv`](https://docs.astral.sh/uv/) e un progetto Supabase (o un Postgres con `pg_trgm` e `vector`).
 
 ```bash
 uv sync --frozen
 cp .env.example .env   # poi compilare i valori: ogni variabile è commentata nel file
+uv run --env-file .env alembic -c packages/db/alembic.ini upgrade head
 uv run --env-file .env python -m spesometro_api
 ```
 
-L'app risponde su `http://localhost:8000`; `/health` dice se è viva.
-
-## Test e controlli
+L'app risponde su `http://localhost:8000`; `/health` dice se è viva e se il database risponde. Le variabili sono descritte in [.env.example](.env.example).
 
 ```bash
 uv run pytest            # senza rete e senza chiavi: le chiamate ai modelli sono cassette registrate
 uv run ruff check .
 uv run ruff format --check .
+uv run pytest -m integration   # Postgres usa e getta in Docker, fuori dal default e dalla CI
 ```
 
-I test marcati `integration` avviano un Postgres usa e getta in Docker e restano fuori dal default e dalla CI:
+### Come è stato scritto
 
-```bash
-uv run pytest -m integration
-```
-
-La CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)) esegue gli stessi controlli e costruisce l'immagine Docker a ogni PR.
-
-## Documentazione
-
-- [SPEC.md](SPEC.md): specifica completa (regole, architettura AI, guardrail, costi, calendario).
-- [docs/adr/](docs/adr/): le decisioni prese e il loro motivo.
-- [GLOSSARY.md](GLOSSARY.md): i termini del dominio usati nel codice.
-- [DESIGN.md](DESIGN.md): l'interfaccia «Scaffale» (colori, caratteri, componenti, cosa non fare); [PRODUCT.md](PRODUCT.md) per chi è e a cosa serve.
-- [eval/README.md](eval/README.md): golden set, scorer e report.
-- [docs/ripristino.md](docs/ripristino.md): come si ripristina un backup.
-
-## Come si lavora
-
-- `main` è protetto: ci si arriva solo da pull request con la CI verde. Ogni merge su `main` va in produzione.
-- I ticket di dettaglio sono note di lavoro locali (cartella `.scratch/`, fuori da git): per questo le commit citano numeri di ticket che su GitHub non si aprono. Quello che deve restare è in `BACKLOG.md`, nelle ADR e nella descrizione delle PR.
-- Il codice è scritto con un assistente AI (Claude Code) sotto la guida di `SPEC.md` e di [CLAUDE.md](CLAUDE.md); le commit lo dichiarano con `Co-Authored-By`.
-- Nessun dato reale nel repo: né foto di scontrini né immagini di volantini. Le cassette dei test sono registrate su immagini sintetiche.
+Il codice è scritto con un assistente AI (Claude Code) sotto la guida di [SPEC.md](SPEC.md) e [CLAUDE.md](CLAUDE.md); le commit lo dichiarano con `Co-Authored-By`. Il metodo (grill, spec, ticket, implementazione, code review, revisioni con un secondo modello, deploy raggruppati) è descritto in [docs/ai-workflow.md](docs/ai-workflow.md). I ticket di dettaglio sono note locali fuori da git: per questo le commit citano numeri di ticket che su GitHub non si aprono.
