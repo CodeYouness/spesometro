@@ -2,7 +2,7 @@ from typing import Any
 
 import pytest
 from spesometro_core import Scontrino
-from spesometro_eval.scorer import valuta_scontrini
+from spesometro_eval.scorer import intervallo_per_scontrino, valuta_scontrini
 
 
 def riga(testo: str, prezzo: str, quantita: str = "1", sconto: str = "0") -> dict[str, Any]:
@@ -39,6 +39,34 @@ def test_righe_mancanti_e_inventate() -> None:
     # Sbagliati: Pane 3 (mancante) + prezzo di Mele 1 + Borsa 3 (inventata) = 7.
     assert m.cifre_errate == pytest.approx(7 / 13)
     assert m.n_scontrini == 1
+    # Rifiniture 13: le due cause separate. Righe allineate: Latte e Mele, 2 x 3 = 6 cifre,
+    # sbagliata solo il prezzo di Mele. Righe non allineate: Pane mancante su 3 annotate,
+    # Borsa inventata su 3 predette.
+    assert m.cifre_errate_allineate == pytest.approx(1 / 6)
+    assert m.righe_mancanti == pytest.approx(1 / 3)
+    assert m.righe_inventate == pytest.approx(1 / 3)
+
+
+def test_scontrino_senza_predizione_non_ha_righe_allineate() -> None:
+    annotato = scontrino([riga("A", "1.00"), riga("B", "2.00")])
+
+    m = valuta_scontrini([(annotato, None)])
+
+    assert m.cifre_errate_allineate is None
+    assert m.righe_mancanti == 1.0
+    assert m.righe_inventate is None
+
+
+def test_bootstrap_per_scontrino_delle_cifre_errate() -> None:
+    giusto = scontrino([riga("A", "1.00")])
+    sbagliato = scontrino([riga("A", "9.00")])
+    coppie = [(giusto, giusto), (giusto, sbagliato)] * 3
+
+    intervallo = intervallo_per_scontrino(coppie, lambda m: m.cifre_errate_allineate)
+
+    assert intervallo is not None
+    basso, alto = intervallo
+    assert 0.0 <= basso < 1 / 6 < alto <= 1 / 3 + 1e-9
 
 
 def test_una_riga_saltata_non_sfalsa_le_successive() -> None:

@@ -21,7 +21,7 @@ Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi
 
 ## S2
 
-Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
+Quattro ticket; il resto della SPEC v1.4 §9 è diventato le feature di S3 e S4. Gate della fetta verticale online entro il 7/12 (SPEC appendice D): superato il 3/12, con 10, 11 e 12 verificati sul deploy.
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
@@ -38,11 +38,11 @@ Prima feature: salvataggio di volantini e offerte (spec `.scratch/salvataggio-vo
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); da provare con un volantino valido: `/offerte` e «non è questo» | S2-11, S2-12 |
+| S3-1 | Salvataggio volantini: caricamento → testata → pagine → `Offer` → gruppi, `/offerte` | 25,5 h | fatto: ticket 01–12 (PR #12), ticket 13 verificato sul deploy (salvataggio, eliminazione, «Riabbina le offerte»); `/offerte` provata con un volantino valido nella verifica di S3-2 (Lidl 3–9/12, 5/12); «non è questo» in uso sulla demo, con «Annulla» dalle rifiniture del 9/12 (PR #32) | S2-11, S2-12 |
 | S3-2 | Verdetto sulle offerte: prezzo di riferimento, confronto a confezione per i gruppi al pezzo, «offerte che ti riguardano» in home | 8 h | fatto (5/12): ticket 01–05 e revisione del diff, PR #14 unita; ticket 06 verificato sul deploy col volantino Lidl 3–9/12 (6 offerte abbinate, tutte «storico insufficiente»: ogni gruppo ha un solo acquisto) | S3-1 |
 | S3-3 | Lista ottimizzata: prezzo in catena, soglia di viaggio, scorta extra, grafo LangGraph con approvazione, `/preferenze` | 18 h | fatto (5/12): ticket 01–07 (PR #19 unita), 08 verificato sul deploy (0006 applicata, proposta e approvazione in produzione) | S3-2 |
-| S3-4 | Account demo: scenario sintetico di 4 mesi, comando `spesometro_db.demo` con guardia `DEMO_USER_ID`, fascia «storico sintetico» | 4 h | spec e ticket 01–05 (6/12, `.scratch/account-demo/`), ADR 0028; 01–04 fatti, 05 (utente demo, variabile e seed in produzione) dopo il merge | S3-3 |
-| S3-5 | Magazzino completo: feedback, livello 2, scadenza a mano, ricalcolo notturno con «Ricalcola ora»; offerte che seguono il gruppo del prodotto | 7 h | spec e ticket 01–08 (6/12), ADR 0029; migrazione 0007 | S3-3 |
+| S3-4 | Account demo: scenario sintetico di 4 mesi, comando `spesometro_db.demo` con guardia `DEMO_USER_ID`, fascia «storico sintetico» | 4 h | fatto (7/12): ticket 01–04 nella PR #22 unita, ADR 0028; 05 fatto: utente demo, `DEMO_USER_ID` e seed in produzione; reseed con `railway run` e guardia sull'utente sbagliato (9/12, `docs/demo.md`) | S3-3 |
+| S3-5 | Magazzino completo: feedback, livello 2, scadenza a mano, ricalcolo notturno con «Ricalcola ora»; offerte che seguono il gruppo del prodotto | 7 h | fatto (7/12): ticket 01–08 nella PR #22 unita, ADR 0029, migrazione 0007 in produzione | S3-3 |
 
 ## S4
 
@@ -50,13 +50,13 @@ Guardrail e pagina privacy (spec `.scratch/guardrail-s4/spec.md`, ticket in `.sc
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-1 | Guardrail: tetto di spesa, quota demo, caricamenti all'ora, /health, /privacy | 6 h | ticket 01–05 fatti, PR #23 unita (8/12, con la #24); 06: `/health` e `/privacy` verificati sul deploy, restano UptimeRobot e LangSmith (Youness) | S3-4 |
+| S4-1 | Guardrail: tetto di spesa, quota demo, caricamenti all'ora, /health, /privacy | 6 h | fatto (8/12): ticket 01–05, PR #23 unita con la #24; 06: `/health` e `/privacy` verificati sul deploy, UptimeRobot su `/health` e LangSmith EU attivi (Youness, 8/12) | S3-4 |
 
 Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scratch/chat-minimale/issues/`, ADR 0031).
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata) | S4-1 |
+| S4-2 | Chat minimale: `/chat` con cinque tool in sola lettura (il quinto, `confronta_prezzi`, dall'8/12), «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set v3 di 23 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata); in produzione con Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic`, ADR 0031) | S4-1 |
 
 Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch/design-ui/issues/`, ADR 0032, `DESIGN.md`).
 
@@ -64,7 +64,16 @@ Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S4-3 | DESIGN.md e UI: tema, cornice, home a cartellini, offerte e magazzino a registro, lista a scontrini, chat | 22 h | fatto (8/12): ticket 01–11, PR #26 unita e verificata sulla demo in produzione; pagina di accesso ridisegnata nella PR successiva; detector Impeccable a 0 | S4-2 |
 | S4-4 | Prova su proiettore (Youness): a 3 metri si leggono prezzo, verdetto e catena in home, offerte e lista | 0,5 h | fatto (8/12): tutto leggibile | S4-3 |
-| S4-5 | Eval finale: chat Mistral e Haiku ×3, simulatore di famiglie (magazzino, verdetto, carrello), matching nel tempo, `make eval` e report finale unico | 14 h | fatto (8/12): PR #29, `eval/reports/report-finale-2026-12-08.md`, 0,13 USD | S4-2 |
+| S4-5 | Eval finale: chat Mistral e Haiku ×3, simulatore di famiglie (magazzino, verdetto, carrello), matching nel tempo, `make eval` e report finale unico | 14 h | fatto (8/12): PR #29, `eval/reports/report-finale-2026-12-08.md`, 0,13 USD; report del 9/12 con metriche separate, intervalli e chat v3 (`report-finale-2026-12-09.md`, 0,17 USD, PR #34) | S4-2 |
+
+Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket in `.scratch/rifiniture-freeze/issues/`).
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S4-6 | Sottodominio `spesometro.younesslijassi.com` dichiarato in `.railway/railway.ts` | 0,5 h | fatto (9/12): PR #31 unita, ADR 0034; «Wait for CI» dichiarato nella PR #33 (aperta, nel prossimo deploy raggruppato) | — |
+| S4-7 | Rifiniture 01–10: `/privacy` senza ritaglio, quota demo sui soli caricamenti, blocco degli accessi per indirizzo ed email, `Job` orfani e priorità in coda, riga «modello · tempo · costo», `/come-funziona` col grafo, home a matching finito, lista approvata con «Perché così», testi e «Annulla», demo con revisione | 22 h | fatto (9/12): PR #32 unita con la #31 in un solo deploy; precisazioni ad ADR 0007, 0029, 0030 | S4-5 |
+| S4-8 | Rifiniture 10–13: reseed con `railway run` e guardia, privacy con la chat Anthropic, ritocchi della lista, eval con metriche oneste (ADR 0035) | 4,5 h | PR #34 (9/12): codice e report nel branch, merge nel prossimo deploy raggruppato | S4-7 |
+| S4-9 | Documenti coerenti e README finale in 8 sezioni | 3 h | fatto (9/12), nella PR #34 | S4-8 |
 
 ## Facoltativi
 

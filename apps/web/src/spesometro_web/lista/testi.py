@@ -6,7 +6,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from spesometro_core import Catena
+from spesometro_core import Catena, UnitaBase
 from spesometro_core.lista import euro_testo
 
 TESTO_LISTA_VUOTA = "Niente da comprare nei prossimi 7 giorni"
@@ -65,6 +65,19 @@ def numero(valore: Decimal) -> str:
     if valore == valore.to_integral_value():
         return str(valore.quantize(Decimal(1)))
     return str(valore.normalize()).replace(".", ",")
+
+
+def testo_unita_riga(riga: Mapping[str, Any]) -> str:
+    """L'unità della riga accordata alla quantità: «pezzo» per 1, «pezzi» altrimenti."""
+    unita = str(riga.get("unita_base", ""))
+    if unita == UnitaBase.PEZZO.value:
+        return "pezzo" if Decimal(str(riga.get("quantita", "0"))) == 1 else "pezzi"
+    return unita
+
+
+def testo_quantita_riga(riga: Mapping[str, Any]) -> str:
+    """«3 pezzi», «1 pezzo», «1,5 L» (rifiniture 12)."""
+    return f"{numero(Decimal(str(riga.get('quantita', '0'))))} {testo_unita_riga(riga)}".strip()
 
 
 def testo_prezzo(riga: Mapping[str, Any]) -> str:

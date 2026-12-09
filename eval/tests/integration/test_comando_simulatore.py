@@ -6,7 +6,7 @@ from pathlib import Path
 import asyncpg
 import pytest
 from spesometro_eval.cli import main
-from spesometro_eval.corsa_simulatore import leggi_predizione
+from spesometro_eval.corsa_simulatore import leggi_predizione, semi_scritti
 
 
 @pytest.mark.usefixtures("senza_docker")
@@ -39,6 +39,25 @@ def test_famiglie_scritte_lette_e_database_eliminato(
         return [r["datname"] for r in righe]
 
     assert asyncio.run(residui()) == []
+
+
+@pytest.mark.usefixtures("senza_docker")
+def test_piu_semi_ognuno_nella_sua_cartella_e_sezione_nel_report(
+    tmp_path: Path, url_server: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argomenti = ["simulatore", "--famiglie", "1", "--semi", "2", "--seme", "4"]
+    argomenti += ["--oggi", "2026-12-08", "--out", str(tmp_path / "sim")]
+    argomenti += ["--report", str(tmp_path / "report"), "--database-url", url_server]
+
+    assert main(argomenti) == 0
+
+    # Il primo seme resta anche al solito posto: il report finale lo legge come prima.
+    assert leggi_predizione(tmp_path / "sim" / "simulatore.json").seme == 4
+    assert [leggi_predizione(f).seme for f in semi_scritti(tmp_path / "sim")] == [4, 5]
+    report = (tmp_path / "report" / "report-simulatore-2026-12-08.md").read_text()
+    assert "## Simulatore su più semi" in report
+    assert "2 semi (4–5)" in report
+    assert "OK: 1 famiglie, 2 semi" in capsys.readouterr().out
 
 
 def test_host_non_locale_rifiutato(capsys: pytest.CaptureFixture[str]) -> None:

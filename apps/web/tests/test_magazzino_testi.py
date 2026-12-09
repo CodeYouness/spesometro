@@ -183,6 +183,10 @@ def test_titolo_senza_niente_che_finisce_e_al_singolare() -> None:
         ("Pesto 350 g", "l'ultima volta: Pesto 350 g × 2"),
         ("Pesto 350g", "l'ultima volta: Pesto 350g × 2"),
         ("Pesto", "l'ultima volta: Pesto 350 g × 2"),
+        # Rifiniture 12: un formato diverso già nel nome (6x1,5 L contro 9 L) basta.
+        ("Acqua naturale 6x1,5 L", "l'ultima volta: Acqua naturale 6x1,5 L × 2"),
+        ("Uova 6 pz", "l'ultima volta: Uova 6 pz × 2"),
+        ("Pesto alla genovese", "l'ultima volta: Pesto alla genovese 350 g × 2"),
     ],
 )
 def test_il_promemoria_non_ripete_il_formato_gia_nel_nome(nome: str, atteso: str) -> None:

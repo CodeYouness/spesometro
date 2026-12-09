@@ -110,14 +110,13 @@ SUB_PROCESSOR = (
     ),
     SubProcessor(
         "Anthropic",
-        "Modelli per l'estrazione e l'abbinamento",
+        "Modelli per l'estrazione, l'abbinamento e la chat sui dati",
         "USA (SCC)",
         "https://www.anthropic.com/legal/data-processing-addendum",
     ),
     SubProcessor(
         "Mistral AI",
-        "Chat sui dati e ricerca nei volantini (embedding); modelli alternativi per "
-        "estrazione e abbinamento",
+        "Ricerca nei volantini (embedding); modelli alternativi per estrazione, abbinamento e chat",
         "UE (Svezia)",
         "https://legal.mistral.ai/terms/data-processing-addendum",
     ),

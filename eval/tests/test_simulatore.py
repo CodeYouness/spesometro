@@ -7,12 +7,15 @@ from decimal import Decimal
 from spesometro_core import Catena
 from spesometro_eval.corsa_simulatore import (
     EsitoFamiglia,
+    PredizioneSimulatore,
     PropostaLetta,
     RigaLetta,
     VerdettoLetto,
     VoceLetta,
 )
+from spesometro_eval.report_simulatore import sezione_semi
 from spesometro_eval.scorer_simulatore import (
+    MetricheMagazzino,
     carrello_famiglia,
     metriche_magazzino,
     metriche_verdetto,
@@ -111,6 +114,17 @@ def test_metriche_del_magazzino_su_casi_scritti_a_mano() -> None:
     assert righe["1"].accuratezza == 1.0
     assert righe["0"].non_stimabili == 1 and righe["0"].accuratezza is None
     assert righe["tutti"].gruppi == 4
+    # Rifiniture 13: baseline «mai finito» (dice sempre «in casa») sugli stessi gruppi
+    # stimabili: giusta sui 2 davvero in casa su 3; fine stimata entro ±3 giorni: 1 su 1.
+    assert righe["tutti"].accuratezza_mai_finito == 2 / 3
+    assert righe["2"].accuratezza_mai_finito == 0.5
+    assert righe["2"].fine_entro_3_giorni == 1.0
+    assert righe["1"].fine_entro_3_giorni is None
+
+
+def test_fine_entro_3_giorni_conta_il_margine_incluso() -> None:
+    m = MetricheMagazzino("tutti", errori_giorni=[0, 3, 4, 10])
+    assert m.fine_entro_3_giorni == 0.5
 
 
 def test_metriche_del_verdetto_su_casi_scritti_a_mano() -> None:
@@ -163,3 +177,38 @@ def test_carrello_costa_ai_prezzi_veri() -> None:
     assert c.costo_abituale == (2 * v.prezzo_vero(g.group_id, v.abituale)).quantize(Decimal("0.01"))
     assert c.costo_proposta == (2 * v.prezzo_vero(g.group_id, altra)).quantize(Decimal("0.01"))
     assert c.negozi == 2 and c.abituale_giusta
+
+
+def _predizione_con_un_finito(seme: int, *, detto_finito: bool) -> PredizioneSimulatore:
+    f = famiglie(seme, 1, OGGI)[0]
+    finito = next(v for v in f.verita.gruppi.values() if v.finito)
+    voce = VoceLetta(
+        group_id=finito.group_id,
+        livello=2,
+        stato="probabilmente_finito" if detto_finito else "in_casa",
+        fine_stimata=finito.fine + timedelta(days=1 if detto_finito else 9),
+    )
+    return PredizioneSimulatore(
+        seme=seme,
+        famiglie=1,
+        oggi=OGGI,
+        esiti=[EsitoFamiglia(indice=0, magazzino=[voce], verdetti=[], proposte=[])],
+    )
+
+
+def test_sezione_dei_semi_con_media_e_deviazione() -> None:
+    semi = [
+        _predizione_con_un_finito(1, detto_finito=True),
+        _predizione_con_un_finito(3, detto_finito=False),
+    ]
+
+    testo = "\n".join(sezione_semi(semi))
+
+    assert "2 semi (1, 3)" in testo
+    assert "| Magazzino: accuratezza «finito sì/no» (%) | 50,0 ± 70,7 (0,0–100,0, 2 semi) |" in (
+        testo
+    )
+    assert "| Magazzino: baseline «mai finito» (%) | 0,0 ± 0,0 (0,0–0,0, 2 semi) |" in testo
+    assert "| Magazzino: fine stimata entro ±3 giorni (%) | 50,0 ± 70,7" in testo
+    # Nessun verdetto né proposta nelle predizioni finte: celle senza valori.
+    assert "| Verdetto: precision «conviene» (%) | n/d |" in testo

@@ -81,9 +81,7 @@ def _riga_approvata(r: dict[str, Any]) -> None:
     sola_scorta = bool(r.get("sola_scorta"))
     with ui.column().classes("sc-scontrino-riga gap-1").mark(f"approvata-riga-{chiave}"):
         with ui.row().classes("w-full items-center no-wrap gap-2"):
-            ui.label(
-                f"{testi.numero(Decimal(str(r.get('quantita', '0'))))} {r.get('unita_base', '')}"
-            ).classes("sc-mono sc-quantita")
+            ui.label(testi.testo_quantita_riga(r)).classes("sc-mono sc-quantita")
             ui.label(str(r.get("nome", ""))).classes("font-medium grow min-w-0")
             ui.label(testi.testo_costo(r) or "—").classes("sc-mono sc-costo")
         _segni_riga(r, sola_scorta=sola_scorta, marca=False)
@@ -196,9 +194,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 with ui.row().classes("w-full items-center no-wrap gap-2"):
                     if sola_scorta:
                         # La scorta extra non si modifica: si tiene o si toglie.
-                        ui.label(
-                            f"{testi.numero(Decimal(r['quantita']))} {r['unita_base']}"
-                        ).classes("sc-mono sc-quantita")
+                        ui.label(testi.testo_quantita_riga(r)).classes("sc-mono sc-quantita")
                         togli: dict[str, Any] = {"azione": "modifica", "senza_scorta": [gid]}
                     else:
                         with ui.row().classes("items-center no-wrap gap-1 sc-quantita"):
@@ -208,7 +204,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                                 .classes("sc-campo-quantita")
                                 .mark(f"quantita-{chiave}")
                             )
-                            ui.label(r["unita_base"]).classes("sc-mono sc-secondario")
+                            ui.label(testi.testo_unita_riga(r)).classes("sc-mono sc-secondario")
                         togli = {"azione": "modifica", "tolte": [gid]}
                     ui.label(r["nome"]).classes("font-medium grow min-w-0")
                     costo = testi.testo_costo(r)

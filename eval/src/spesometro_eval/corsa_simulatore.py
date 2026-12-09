@@ -169,5 +169,19 @@ def scrivi_predizione(cartella: Path, predizione: PredizioneSimulatore) -> Path:
     return destinazione
 
 
+CARTELLA_SEMI = "semi"
+
+
+def scrivi_seme(cartella: Path, predizione: PredizioneSimulatore) -> Path:
+    """Un seme di una corsa a più semi: `<cartella>/semi/seme-<k>/simulatore.json`."""
+    return scrivi_predizione(cartella / CARTELLA_SEMI / f"seme-{predizione.seme}", predizione)
+
+
+def semi_scritti(cartella: Path) -> list[Path]:
+    """I file dei semi di `cartella`, in ordine di seme."""
+    file = (cartella / CARTELLA_SEMI).glob(f"seme-*/{NOME_PREDIZIONE}")
+    return sorted(file, key=lambda f: int(f.parent.name.removeprefix("seme-")))
+
+
 def leggi_predizione(file: Path) -> PredizioneSimulatore:
     return PredizioneSimulatore.model_validate_json(file.read_text())

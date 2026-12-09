@@ -15,7 +15,7 @@ from datetime import date
 
 from spesometro_core.scontrino import oggi_in_italia
 
-from spesometro_db.demo.seed import Riepilogo, ripristina_demo
+from spesometro_db.demo.seed import NonSembraLaDemo, Riepilogo, ripristina_demo
 from spesometro_db.engine import create_engine, create_session_factory
 
 VARIABILE_DEMO = "DEMO_USER_ID"
@@ -59,7 +59,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         oggi = oggi_in_italia() if args.oggi is None else date.fromisoformat(args.oggi)
     except ValueError:
         return _errore(f"'{args.oggi}' non è una data AAAA-MM-GG.")
-    r = asyncio.run(_ripristina(user_id, oggi))
+    try:
+        r = asyncio.run(_ripristina(user_id, oggi))
+    except NonSembraLaDemo as e:
+        return _errore(
+            f"l'utente {user_id} ha {e.estranei} gruppi che non vengono dallo scenario demo: "
+            f"non sembra l'account demo. Controlla {VARIABILE_DEMO} (usa `railway run`). "
+            "Nessuna modifica."
+        )
     print(
         f"Demo ripristinata al {oggi.isoformat()}: {r.gruppi} gruppi, {r.scontrini} scontrini, "
         f"{r.righe} righe, {r.offerte} offerte, {r.da_comprare} gruppi da comprare."

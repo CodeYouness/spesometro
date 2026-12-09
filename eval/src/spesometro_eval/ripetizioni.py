@@ -55,16 +55,19 @@ def leggi_giri(cartelle: Sequence[Path]) -> dict[str, list[GiroModello]]:
 class Serie:
     valori: list[float]
 
-    def cella(self, formato: Callable[[float], str]) -> str:
+    def cella(
+        self, formato: Callable[[float], str], nomi: tuple[str, str] = ("giro", "giri")
+    ) -> str:
+        """«media ± ds (min–max, n giri)»; `nomi` è la parola al singolare e al plurale."""
         if not self.valori:
             return "n/d"
         media = statistics.fmean(self.valori)
         if len(self.valori) == 1:
-            return f"{formato(media)} (1 giro)"
+            return f"{formato(media)} (1 {nomi[0]})"
         ds = statistics.stdev(self.valori)
         return (
-            f"{formato(media)} ± {formato(ds)} "
-            f"({formato(min(self.valori))}–{formato(max(self.valori))}, {len(self.valori)} giri)"
+            f"{formato(media)} ± {formato(ds)} ({formato(min(self.valori))}–"
+            f"{formato(max(self.valori))}, {len(self.valori)} {nomi[1]})"
         )
 
 

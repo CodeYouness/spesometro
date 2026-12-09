@@ -153,6 +153,12 @@ def _compatto(testo: str) -> str:
     return "".join(testo.split()).casefold()
 
 
+# Un formato scritto nel nome: un numero seguito da un'unità («350 g», «6x1,5 L», «6 pz»).
+_FORMATO_NEL_NOME = re.compile(
+    r"\d(?:[.,]\d+)?\s*(?:g|gr|kg|ml|cl|l|lt|pz|pezz[oi])\b", re.IGNORECASE
+)
+
+
 def testo_promemoria(ultimo: UltimoAcquisto) -> str:
     """Il prodotto comprato l'ultima volta, come promemoria in lista (user story 6): nome, marca
     tra parentesi, formato (unità in una forma sola) e pezzi, «l'ultima volta: Latte PS 1 L × 2».
@@ -166,8 +172,10 @@ def testo_promemoria(ultimo: UltimoAcquisto) -> str:
     quantita, unita = ultimo.dimensione_originale_quantita, ultimo.dimensione_originale_unita
     if quantita is not None and unita is not None:
         formato = f"{_numero(quantita)} {_unita_del_formato(quantita, unita)}"
-        # «Pesto 350 g»: il formato già nel nome non si ripete (rifiniture 09).
-        if _compatto(formato) not in _compatto(ultimo.nome_prodotto):
+        # «Pesto 350 g»: il formato già nel nome non si ripete (rifiniture 09), nemmeno scritto
+        # in un altro modo: «Acqua naturale 6x1,5 L», non «… 6x1,5 L 9 L» (rifiniture 12).
+        nome = ultimo.nome_prodotto
+        if _compatto(formato) not in _compatto(nome) and not _FORMATO_NEL_NOME.search(nome):
             prodotto += f" {formato}"
     return f"l'ultima volta: {prodotto} × {_numero(ultimo.quantita)}"
 

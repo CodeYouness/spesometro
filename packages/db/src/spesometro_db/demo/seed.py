@@ -41,6 +41,20 @@ _RIVISTO = StatoProvenienza.RIVISTO.value
 _CERTO = Decimal(1)
 
 
+# Gruppi fuori dallo scenario tollerati prima di rifiutare: qualche scontrino caricato dal vivo
+# sulla demo ne crea pochi; un account vero ne ha decine (incidente del 9/12: `.env` con l'UUID
+# sbagliato al posto di quello della demo).
+MASSIMO_GRUPPI_ESTRANEI = 10
+
+
+class NonSembraLaDemo(Exception):
+    """L'utente ha troppi gruppi che non vengono dallo scenario: non lo si cancella."""
+
+    def __init__(self, estranei: int) -> None:
+        super().__init__(estranei)
+        self.estranei = estranei
+
+
 @dataclass(frozen=True, slots=True)
 class Riepilogo:
     """Conteggi da stampare: nessun dato sensibile."""
@@ -252,9 +266,21 @@ async def ripristina_demo(
 ) -> Riepilogo:
     """Cancella i dati di `user_id` e riscrive lo scenario di `oggi`, in una transazione, poi
     ricalcola il magazzino nella stessa transazione. Chi chiama ha già controllato che
-    `user_id` sia l'account demo (`DEMO_USER_ID`)."""
+    `user_id` sia l'account demo (`DEMO_USER_ID`). Se l'utente ha più di
+    `MASSIMO_GRUPPI_ESTRANEI` gruppi fuori dallo scenario solleva `NonSembraLaDemo` senza
+    scrivere nulla: protegge un account vero da un `DEMO_USER_ID` sbagliato."""
     s = scenario(oggi)
     async with session_factory() as session, session.begin():
+        estranei = await session.scalar(
+            select(func.count())
+            .select_from(ProductGroup)
+            .where(
+                ProductGroup.user_id == user_id,
+                ProductGroup.id.not_in([g.id for g in s.gruppi]),
+            )
+        )
+        if (estranei or 0) > MASSIMO_GRUPPI_ESTRANEI:
+            raise NonSembraLaDemo(estranei or 0)
         await _cancella(session, user_id)
         await scrivi_scenario(session, user_id, s)
         await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)

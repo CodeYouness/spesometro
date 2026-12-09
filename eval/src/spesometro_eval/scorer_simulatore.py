@@ -4,7 +4,8 @@ Funzioni pure: le famiglie (con la verità) si rigenerano da seme e `oggi`, gli 
 dalla corsa sul database.
 
 - **Magazzino**: «probabilmente finito» contro «scorta vera ≤ 0» il giorno `oggi`, sui gruppi
-  stimabili, per livello; errore in giorni tra la fine stimata e quella vera ai livelli ≥ 1.
+  stimabili, per livello, accanto alla baseline «mai finito»; errore in giorni tra la fine
+  stimata e quella vera ai livelli ≥ 1, e quota delle fini stimate entro ±3 giorni.
 - **Verdetto**: sulle offerte dei gruppi comprati, quota con prezzo di riferimento; precision e
   recall di «conviene» contro uno scarto vero ≤ −10% sul prezzo che la famiglia paga di solito.
 - **Carrello**: costo vero della proposta (prezzi veri di oggi nella catena scelta, offerte
@@ -28,6 +29,10 @@ from spesometro_eval.simulatore import Famiglia
 CONFRONTATE = frozenset(
     {Etichetta.CONVIENE, Etichetta.NELLA_NORMA, Etichetta.NON_CONVIENE, Etichetta.ANOMALO}
 )
+
+
+GIORNI_DI_MARGINE = 3
+"""Margine di «fine stimata giusta»: entro ±3 giorni dalla fine vera."""
 
 
 def _quota(parte: int, totale: int) -> float | None:
@@ -67,6 +72,19 @@ class MetricheMagazzino:
     @property
     def errore_medio_giorni(self) -> float | None:
         return statistics.fmean(self.errori_giorni) if self.errori_giorni else None
+
+    @property
+    def accuratezza_mai_finito(self) -> float | None:
+        """Baseline (rifiniture 13): un magazzino che dice sempre «in casa», sugli stessi gruppi
+        stimabili; giusto quando il gruppo non è davvero finito."""
+        return _quota(self.veri_negativi + self.falsi_positivi, self.stimabili)
+
+    @property
+    def fine_entro_3_giorni(self) -> float | None:
+        """Quota delle fini stimate (livelli ≥ 1) a non più di 3 giorni dalla fine vera."""
+        return _quota(
+            sum(e <= GIORNI_DI_MARGINE for e in self.errori_giorni), len(self.errori_giorni)
+        )
 
 
 def metriche_magazzino(
