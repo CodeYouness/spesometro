@@ -186,8 +186,8 @@ _Avoid_: soglie di matching (quelle decidono auto-accetta/revisione, non le prev
 ### Dati personali
 
 **Minimizzazione**:
-Insieme delle riduzioni applicate a uno scontrino perché all'esterno e in archivio arrivi solo ciò che serve: immagine rimpicciolita e senza metadati, ritaglio facoltativo fatto dall'utente, nessun dato di pagamento richiesto, redazione di ciò che è stato estratto.
-_Avoid_: anonimizzazione (lo scontrino resta dell'utente), taglio automatico (non esiste)
+Insieme delle riduzioni applicate a uno scontrino perché all'esterno e in archivio arrivi solo ciò che serve: immagine rimpicciolita e senza metadati, nessun dato di pagamento richiesto, redazione di ciò che è stato estratto. L'immagine va intera al provider: il ritaglio manuale previsto all'inizio non è stato realizzato (ADR 0007, precisazione 9/12).
+_Avoid_: anonimizzazione (lo scontrino resta dell'utente), taglio automatico e ritaglio (non esistono)
 
 **Redazione**:
 Sostituzione, nel testo estratto da uno scontrino, dei dati personali riconoscibili (numero di carta mascherato, codice fiscale, codice fidelity) con un segnaposto che ne dice solo il tipo; avviene prima che il dato venga salvato o tracciato.
@@ -201,7 +201,7 @@ _Avoid_: modello (il provider ne offre più d'uno), client
 
 **Fetta**:
 Porzione verticale di uno scontrino troppo lungo per stare in una sola immagine; le fette si sovrappongono e vanno al `Provider` insieme, in ordine, come un unico scontrino.
-_Avoid_: pagina (è del volantino), ritaglio (è quello facoltativo dell'utente)
+_Avoid_: pagina (è del volantino), ritaglio (previsto per l'utente, non realizzato)
 
 **Discrepanza**:
 Differenza tra la somma delle righe di uno scontrino, tolti gli sconti, e il totale stampato; zero se lo scontrino torna al centesimo. Una discrepanza fa ripetere l'estrazione una sola volta; se resta, lo scontrino arriva alla conferma dell'utente con la discrepanza dichiarata.

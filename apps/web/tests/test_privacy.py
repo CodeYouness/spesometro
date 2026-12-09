@@ -77,3 +77,15 @@ async def test_le_pagine_autenticate_hanno_il_link_nel_pie_di_pagina(
     await user.open(percorso)
 
     await user.should_see(marker="link-privacy")
+
+
+def test_la_minimizzazione_non_promette_il_ritaglio() -> None:
+    from spesometro_web.privacy.testi import SEZIONI
+
+    minimizzazione = next(s for s in SEZIONI if s.titolo == "Minimizzazione")
+    testo = " ".join(minimizzazione.paragrafi)
+
+    assert "ritagl" not in testo.lower()
+    assert "immagine intera" in testo
+    assert "ridott" in testo
+    assert "fornitore del modello" in testo
