@@ -116,8 +116,7 @@ SUB_PROCESSOR = (
     ),
     SubProcessor(
         "Mistral AI",
-        "Ricerca nei volantini (embedding); modelli alternativi per estrazione, "
-        "abbinamento e chat",
+        "Ricerca nei volantini (embedding); modelli alternativi per estrazione, abbinamento e chat",
         "UE (Svezia)",
         "https://legal.mistral.ai/terms/data-processing-addendum",
     ),
