@@ -29,7 +29,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import UN_JOB, verifica_ammissione
+from spesometro_web.guardrail import SENZA_QUOTA, verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import titolo as titolo_pagina
@@ -148,7 +148,7 @@ def registra(
             await aggiorna(forza=True)
 
         async def riabbina() -> None:
-            if not await ammessa(UN_JOB):
+            if not await ammessa(SENZA_QUOTA):
                 return
             accodato = await accoda_matching_se_finito(
                 session_factory, user_id=user_id, flyer_id=id_volantino

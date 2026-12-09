@@ -103,7 +103,8 @@ p { text-wrap: pretty; }
 
 /* Fascia della demo: la striscia «copia non fiscale». */
 .sc-fascia-demo { width: 100%; background: var(--sc-demo-fondo); color: var(--sc-demo-testo);
-  border-bottom: 1px dashed var(--sc-demo-testo); text-align: center; padding: 6px 16px; }
+  border-bottom: 1px dashed var(--sc-demo-testo); text-align: center; padding: 6px 16px;
+  display: flex; flex-wrap: wrap; justify-content: center; column-gap: 8px; }
 
 /* Barra in alto e barra in basso. */
 .sc-testata.q-header { background: var(--sc-carta); color: var(--sc-inchiostro);

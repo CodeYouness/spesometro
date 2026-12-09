@@ -30,7 +30,7 @@ from spesometro_db.revisione import conta_elementi_in_revisione
 from sqlalchemy import ColumnElement, Text, and_, cast, exists, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from spesometro_web.guardrail import UN_JOB, verifica_in_sessione
+from spesometro_web.guardrail import SENZA_QUOTA, verifica_in_sessione
 from spesometro_web.matching.esecuzione import CHIAVE_RECEIPT_ID, TIPO_MATCHING, payload_matching
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -251,7 +251,7 @@ async def riprova_matching(
         )
         if esito is EsitoRiprova.ACCODATO:
             rifiutato = await verifica_in_sessione(
-                session, user_id=user_id, richiesta=UN_JOB, adesso=adesso or orologio_utc()
+                session, user_id=user_id, richiesta=SENZA_QUOTA, adesso=adesso or orologio_utc()
             )
             if rifiutato is not None:
                 return rifiutato

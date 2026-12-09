@@ -18,7 +18,8 @@ from spesometro_web import (
     salvataggio,
     volantini,
 )
-from spesometro_web.demo import imposta_account_demo
+from spesometro_web.demo import LetturaLavori, imposta_account_demo
+from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
     LetturaMatchingHome,
@@ -54,6 +55,7 @@ def mount_ui(
     volantini_home: LetturaVolantiniHome | None = None,
     servizio_lista: ServizioLista | None = None,
     demo_user_id: uuid.UUID | None = None,
+    lavori_demo: LetturaLavori | None = None,
     provider_chat: ProviderChat | None = None,
     incorporatore: Incorporatore | None = None,
     privacy_titolare: str | None = None,
@@ -69,14 +71,17 @@ def mount_ui(
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
     i contatori del matching nella home, e per `volantini_home`, i volantini aperti e «le offerte
     che ti riguardano». `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
-    la fascia «storico sintetico». `servizio_lista` è il grafo della lista: il checkpointer
+    la fascia «storico sintetico» con i lavori di oggi (`lavori_demo`: di default la lettura
+    vera dal database). `servizio_lista` è il grafo della lista: il checkpointer
     glielo imposta il `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice
     «non disponibile». `provider_chat` e `incorporatore` sono quelli della chat (Mistral, ADR
     0031): senza provider `/chat` dice «Chat non configurata»; senza incorporatore la chat non
     cerca nei volantini. `privacy_titolare` e `privacy_contatto` vanno nella pagina
     pubblica `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`).
     """
-    imposta_account_demo(demo_user_id)
+    imposta_account_demo(
+        demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
+    )
     applica_tema()
     registra_pagine(
         accedi=accedi,

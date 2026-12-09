@@ -11,9 +11,11 @@ limite di un'unità (accettato, 1 worker e pochi utenti).
 """
 
 import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from spesometro_core.guardrail import (
+    FUORI_QUOTA,
     Richiesta,
     Rifiutato,
     ammissione,
@@ -25,7 +27,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from spesometro_web.demo import e_account_demo
 
 CARICAMENTO = Richiesta(job_llm=1, caricamento=True)
-UN_JOB = Richiesta(job_llm=1)
+# «Riprova» e «Riabbina»: tetti di spesa sì, quota demo no (rifiniture 02).
+SENZA_QUOTA = FUORI_QUOTA
 
 
 async def verifica_in_sessione(
@@ -39,6 +42,18 @@ async def verifica_in_sessione(
         segnala_rifiuto(esito, user_id=user_id, adesso=adesso)
         return esito
     return None
+
+
+def lettura_lavori_di_oggi(
+    session_factory: FabbricaSessioni, orologio: Callable[[], datetime]
+) -> Callable[[uuid.UUID], Awaitable[int]]:
+    """I lavori della quota demo (`TIPI_JOB_QUOTA`) dell'utente oggi: per la fascia demo."""
+
+    async def leggi(user_id: uuid.UUID) -> int:
+        async with session_factory() as session:
+            return (await consumo(session, user_id=user_id, adesso=orologio())).job_quota_oggi
+
+    return leggi
 
 
 async def verifica_ammissione(

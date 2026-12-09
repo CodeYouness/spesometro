@@ -69,3 +69,19 @@ async def test_senza_account_demo_nessuna_fascia(user: User) -> None:
     await _entra(user)
 
     await user.should_not_see(marker="fascia-demo")
+
+
+@pytest.mark.usefixtures("account_demo")
+async def test_col_database_giu_la_fascia_resta_senza_conteggio(user: User) -> None:
+    await _entra(user)
+
+    await user.open("/lista")
+
+    await user.should_see(TESTO_FASCIA)
+    await user.should_not_see("lavori oggi")
+
+
+def test_il_conteggio_dice_i_lavori_sulla_quota() -> None:
+    from spesometro_web.demo import testo_lavori
+
+    assert testo_lavori(7) == "7/30 lavori oggi"
