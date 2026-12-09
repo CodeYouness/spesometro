@@ -104,3 +104,18 @@ def test_la_riga_di_sola_scorta_ha_una_chiave_propria() -> None:
     assert riga_a_json(scorta)["chiave"] == f"{gid}:scorta"
     assert riga_a_json(scorta)["sola_scorta"] is True
     assert riga_a_json(insieme)["chiave"] == str(gid)
+
+
+def test_le_catene_della_lista_approvata_vengono_dall_ordine_delle_righe() -> None:
+    righe = [
+        {"catena": "lidl", "group_id": "a"},
+        {"catena": "coop", "group_id": "b"},
+        {"catena": "lidl", "group_id": "c"},
+    ]
+
+    sezioni = testi.righe_per_catena({"righe": righe})
+
+    assert [(c, [r["group_id"] for r in rr]) for c, rr in sezioni] == [
+        ("lidl", ["a", "c"]),
+        ("coop", ["b"]),
+    ]

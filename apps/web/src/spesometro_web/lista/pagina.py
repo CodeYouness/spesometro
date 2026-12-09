@@ -49,6 +49,71 @@ log = logging.getLogger(__name__)
 PERCORSO_LISTA = "/lista"
 
 
+def _segni_riga(r: dict[str, Any], *, sola_scorta: bool, marca: bool) -> None:
+    """Prezzo e fonte, promemoria e badge di una riga: uguali in proposta e in lista approvata.
+    `marca`: i selettori dei test, solo nella proposta (l'approvata ha i suoi)."""
+
+    def m(elemento: ui.element, marker: str) -> None:
+        if marca:
+            elemento.mark(marker)
+
+    with ui.column().classes("gap-0 sc-motivi"):
+        if r.get("prezzo") is None:
+            m(macchina(testi.TESTO_PREZZO_SCONOSCIUTO), "prezzo-sconosciuto")
+        else:
+            ui.label(testi.testo_prezzo(r)).classes("sc-mono sc-secondario")
+        if r.get("promemoria") and not sola_scorta:
+            m(ui.label(r["promemoria"]).classes("sc-mono sc-secondario"), "promemoria")
+        with ui.row().classes("items-center gap-2"):
+            if Decimal(r.get("scorta_extra") or "0") > 0:
+                m(etichetta(testi.TESTO_SCORTA_EXTRA), "scorta-extra")
+            if "da_verificare" in r.get("scarti", []):
+                m(macchina(testi.TESTO_DA_VERIFICARE).classes("sc-avviso"), "da-verificare")
+            if r.get("stima_provvisoria"):
+                m(macchina("stima provvisoria"), "stima-provvisoria")
+            if r.get("non_rivisto"):
+                badge_non_rivisto()
+
+
+def _riga_approvata(r: dict[str, Any]) -> None:
+    """Una riga della lista approvata: quantità, nome, costo e segni, senza azioni."""
+    chiave = r.get("chiave", r.get("group_id"))
+    sola_scorta = bool(r.get("sola_scorta"))
+    with ui.column().classes("sc-scontrino-riga gap-1").mark(f"approvata-riga-{chiave}"):
+        with ui.row().classes("w-full items-center no-wrap gap-2"):
+            ui.label(
+                f"{testi.numero(Decimal(str(r.get('quantita', '0'))))} {r.get('unita_base', '')}"
+            ).classes("sc-mono sc-quantita")
+            ui.label(str(r.get("nome", ""))).classes("font-medium grow min-w-0")
+            ui.label(testi.testo_costo(r) or "—").classes("sc-mono sc-costo")
+        _segni_riga(r, sola_scorta=sola_scorta, marca=False)
+
+
+def mostra_righe_approvate(righe: list[dict[str, Any]], spiegazione: list[str]) -> None:
+    """La lista approvata con la resa della proposta, in sola lettura (rifiniture 08): righe per
+    catena con prezzi, fonti e badge, totale per catena, «Perché così». L'etichetta «abituale /
+    +1 viaggio» non si ricostruisce dalle righe salvate e si omette."""
+    with ui.element("div").classes("sc-scontrini"):
+        for catena, gruppo in testi.righe_per_catena({"righe": righe}):
+            with (
+                ui.column()
+                .classes("sc-scontrino sc-scontrino-approvato gap-0")
+                .mark(f"approvata-catena-{catena}")
+            ):
+                with ui.element("div").classes("sc-intestazione-scontrino"):
+                    ui.label(testi.nome_catena(catena).upper()).classes("sc-catena")
+                for r in gruppo:
+                    _riga_approvata(dict(r))
+                with ui.element("div").classes("sc-scontrino-totale"):
+                    ui.label("Totale")
+                    ui.label(testi.totale_catena(gruppo))
+    if spiegazione:
+        with ui.column().classes("sc-cassa gap-1").mark("approvata-spiegazione"):
+            etichetta("Perché così")
+            for frase in spiegazione:
+                ui.label(frase).classes("sc-mono")
+
+
 def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
     @ui.page(PERCORSO_LISTA)
     async def pagina_lista() -> RedirectResponse | None:
@@ -75,7 +140,11 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 return
             if lista is None:
                 return
-            classi = "sc-scontrino sc-scontrino-approvato gap-2"
+            # Con le righe salvate, uno scontrino per catena dentro una colonna semplice
+            # (niente scontrino dentro scontrino); senza (liste vecchie), il solo testo.
+            classi = (
+                "w-full gap-3" if lista.righe else "sc-scontrino sc-scontrino-approvato gap-2"
+            )
             # L'animazione solo nel momento dell'approvazione, non a ogni visita.
             if appena_approvata:
                 classi += " sc-esce"
@@ -84,7 +153,12 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 ui.label(testi.testo_approvata_da_te(lista.approvata_il)).classes(
                     "sc-approvata"
                 ).mark("approvata-da-te")
-                ui.label(lista.testo).classes("sc-mono sc-testo-lista")
+                if lista.righe:
+                    mostra_righe_approvate(
+                        [dict(r) for r in lista.righe], list(lista.spiegazione)
+                    )
+                else:
+                    ui.label(lista.testo).classes("sc-mono sc-testo-lista")
                 if lista.totale is not None:
                     ui.label(
                         testi.testo_totale({"totale": lista.totale, "risparmio": lista.risparmio})
@@ -143,26 +217,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                     ui.label(r["nome"]).classes("font-medium grow min-w-0")
                     costo = testi.testo_costo(r)
                     ui.label(costo or "—").classes("sc-mono sc-costo")
-                with ui.column().classes("gap-0 sc-motivi"):
-                    if r.get("prezzo") is None:
-                        macchina(testi.TESTO_PREZZO_SCONOSCIUTO).mark("prezzo-sconosciuto")
-                    else:
-                        ui.label(testi.testo_prezzo(r)).classes("sc-mono sc-secondario")
-                    if r.get("promemoria") and not sola_scorta:
-                        ui.label(r["promemoria"]).classes("sc-mono sc-secondario").mark(
-                            "promemoria"
-                        )
-                    with ui.row().classes("items-center gap-2"):
-                        if Decimal(r.get("scorta_extra") or "0") > 0:
-                            etichetta(testi.TESTO_SCORTA_EXTRA).mark("scorta-extra")
-                        if "da_verificare" in r.get("scarti", []):
-                            macchina(testi.TESTO_DA_VERIFICARE).classes("sc-avviso").mark(
-                                "da-verificare"
-                            )
-                        if r.get("stima_provvisoria"):
-                            macchina("stima provvisoria").mark("stima-provvisoria")
-                        if r.get("non_rivisto"):
-                            badge_non_rivisto()
+                _segni_riga(r, sola_scorta=sola_scorta, marca=True)
                 with ui.row().classes("gap-3"):
                     link_azione("togli", lambda t=togli: rispondi(lista_id, t)).mark(
                         f"togli-{chiave}"

@@ -81,9 +81,13 @@ def testo_costo(riga: Mapping[str, Any]) -> str | None:
 
 def righe_per_catena(proposta: Mapping[str, Any]) -> list[tuple[str, list[Mapping[str, Any]]]]:
     """Le righe divise per catena, nell'ordine delle catene della proposta; solo catene con
-    righe."""
+    righe. Senza `catene` (la lista approvata salva solo le righe) l'ordine è quello in cui le
+    catene compaiono nelle righe."""
     sezioni = []
-    for catena in proposta.get("catene", []):
+    catene = proposta.get("catene") or list(
+        dict.fromkeys(r["catena"] for r in proposta.get("righe", []))
+    )
+    for catena in catene:
         righe = [r for r in proposta.get("righe", []) if r["catena"] == catena]
         if righe:
             sezioni.append((catena, righe))

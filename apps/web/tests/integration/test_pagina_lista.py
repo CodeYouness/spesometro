@@ -84,6 +84,18 @@ async def test_prepara_mostra_la_proposta_per_catena_e_approva(
     await user.should_see(marker="copia")
     await user.should_see(marker="prepara")
     assert await _stati(fabbrica) == ["approvata"]
+    # La lista approvata ha la stessa resa della proposta, in sola lettura (rifiniture 08).
+    await user.should_see(marker="approvata-catena-coop")
+    await user.should_see(marker=f"approvata-riga-{gid}")
+    await user.should_see(marker="approvata-spiegazione")
+    await user.should_see("l'ultima volta: Latte UHT 1 L")
+    await user.should_not_see(marker=f"togli-{gid}")
+    await user.should_not_see("+1 viaggio")
+
+    await user.open(PERCORSO)  # anche a pagina riaperta, dallo `shopping_list`
+
+    await user.should_see(marker=f"approvata-riga-{gid}")
+    await user.should_see(marker="approvata-spiegazione")
 
 
 async def test_togli_e_quantita_ricalcolano_poi_scarta(user: User, fabbrica: Fabbrica) -> None:
