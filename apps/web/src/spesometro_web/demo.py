@@ -14,7 +14,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 
-from nicegui import ui
+from nicegui import background_tasks, ui
 from spesometro_core.guardrail import QUOTA_DEMO_JOB
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -70,4 +70,6 @@ def fascia_demo(user_id: uuid.UUID) -> None:
         lavori.set_text(f"· {testo_lavori(usati)}")
         lavori.set_visibility(True)
 
-    ui.timer(0, conta, once=True)
+    # Un task, non un `ui.timer`: il timer partiva mentre la pagina aspettava il database e
+    # gli elementi disegnati dopo finivano fuori pagina (visto su /chat, 9/12).
+    background_tasks.create(conta(), name="lavori-demo")

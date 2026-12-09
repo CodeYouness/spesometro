@@ -28,6 +28,7 @@ from spesometro_db.volantini import (
 from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
+from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import SENZA_QUOTA, verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
@@ -89,6 +90,9 @@ def mostra_volantino(
         scartate = testo_scartate(volantino.scartate)
         if scartate:
             ui.label(scartate).mark("volantino-scartate")
+        if volantino.consumo is not None:
+            c = volantino.consumo
+            riga_consumo(c.modello, c.durata_s, c.costo_usd, marker="consumo-volantino")
     if volantino.pagine.fallite and volantino.pagine.in_corso == 0:
         ui.button("Riprova le pagine fallite", on_click=riprova).mark("riprova-pagine")
     if volantino.incluso and stato is not StatoVolantino.IN_LAVORAZIONE:

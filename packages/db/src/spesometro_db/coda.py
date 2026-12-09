@@ -4,9 +4,17 @@ L'istante corrente arriva sempre da chi chiama (`adesso`), così che i test spos
 `lease_scade_il` vale per un `Job` `running` come scadenza del lease, per uno `pending` rimesso
 in coda come «non prima di»: la liberazione dei lease guarda solo i `running`.
 Le funzioni usano la `session_factory` ricevuta: nessun engine proprio (ADR 0001).
+
+Durata (rifiniture 05, 9/12): il worker esegue ogni `Job` dentro `misura_esecuzione`; `completa`
+e `fallisci` aggiungono allora `durata_s` (secondi, un decimale) al `risultato`. Nessuna colonna
+nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti.
 """
 
+import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -28,6 +36,26 @@ RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=90)
 ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
+
+CHIAVE_DURATA = "durata_s"
+_inizio_esecuzione: ContextVar[float | None] = ContextVar("inizio_esecuzione", default=None)
+
+
+@contextmanager
+def misura_esecuzione() -> Iterator[None]:
+    """Il `Job` eseguito qui dentro chiude il suo `risultato` con `durata_s`."""
+    token = _inizio_esecuzione.set(time.perf_counter())
+    try:
+        yield
+    finally:
+        _inizio_esecuzione.reset(token)
+
+
+def _con_durata(risultato: dict[str, Any]) -> dict[str, Any]:
+    inizio = _inizio_esecuzione.get()
+    if inizio is None:
+        return risultato
+    return risultato | {CHIAVE_DURATA: round(time.perf_counter() - inizio, 1)}
 
 
 @dataclass(frozen=True, slots=True)
@@ -163,7 +191,7 @@ async def completa(
         session_factory,
         job_id,
         stato=StatoJob.DONE.value,
-        risultato=risultato,
+        risultato=_con_durata(risultato),
         lease_scade_il=None,
     )
 
@@ -177,7 +205,7 @@ async def completa_in_sessione(
         session,
         job_id,
         stato=StatoJob.DONE.value,
-        risultato=risultato,
+        risultato=_con_durata(risultato),
         lease_scade_il=None,
     )
 
@@ -194,7 +222,7 @@ async def fallisci(
     `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo).
     Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
-    valori: dict[str, Any] = {"risultato": risultato} if risultato is not None else {}
+    valori: dict[str, Any] = {"risultato": _con_durata(risultato)} if risultato is not None else {}
     return await _aggiorna_se_running(
         session_factory,
         job_id,

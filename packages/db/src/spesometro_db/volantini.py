@@ -17,7 +17,7 @@ import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
@@ -384,11 +384,33 @@ class VolantinoLetto:
     abbinate: int
     scartate: dict[str, int]
     """Offerte scartate dall'estrazione per motivo, dai `risultato` delle pagine fatte."""
+    consumo: "ConsumoPagine | None" = None
+    """Modello, durata e costo delle pagine (rifiniture 05); `None` se nessuna pagina li ha."""
+
+
+@dataclass(frozen=True, slots=True)
+class ConsumoPagine:
+    """Somma dei `risultato` delle pagine: modello (l'ultimo letto), secondi (`durata_s`, o
+    `tempo_s` per le pagine di prima del 9/12), costo in dollari."""
+
+    modello: str | None
+    durata_s: float | None
+    costo_usd: Decimal | None
+
+
+def _numero(valore: Any) -> Decimal | None:
+    if valore is None or isinstance(valore, bool):
+        return None
+    try:
+        numero = Decimal(str(valore))
+    except InvalidOperation:
+        return None
+    return numero if numero.is_finite() else None
 
 
 async def _conteggi_pagine(
     session: AsyncSession, *, user_id: uuid.UUID, flyer_ids: Sequence[uuid.UUID]
-) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int]]]:
+) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int], "ConsumoPagine | None"]]:
     righe = (
         await session.execute(
             select(Job.payload[CHIAVE_FLYER_ID].astext, Job.stato, Job.risultato).where(
@@ -399,11 +421,13 @@ async def _conteggi_pagine(
         )
     ).all()
     grezzi: dict[uuid.UUID, dict[str, Any]] = {
-        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}} for f in flyer_ids
+        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}, "consumo": [None, None, None]}
+        for f in flyer_ids
     }
     for flyer, stato, risultato in righe:
         conto = grezzi[uuid.UUID(flyer)]
         conto["totale"] += 1
+        _somma_consumo(conto["consumo"], risultato or {})
         if stato == StatoJob.DONE.value:
             conto["fatte"] += 1
             for motivo, n in ((risultato or {}).get("scartate_per_motivo") or {}).items():
@@ -411,9 +435,31 @@ async def _conteggi_pagine(
         elif stato == StatoJob.FAILED.value:
             conto["fallite"] += 1
     return {
-        f: (ConteggiPagine(c["totale"], c["fatte"], c["fallite"]), c["scartate"])
+        f: (
+            ConteggiPagine(c["totale"], c["fatte"], c["fallite"]),
+            c["scartate"],
+            ConsumoPagine(
+                c["consumo"][0],
+                None if c["consumo"][1] is None else float(c["consumo"][1]),
+                c["consumo"][2],
+            )
+            if c["consumo"][0]
+            else None,
+        )
         for f, c in grezzi.items()
     }
+
+
+def _somma_consumo(somma: list[Any], risultato: dict[str, Any]) -> None:
+    modello = risultato.get("modello")
+    if isinstance(modello, str) and modello:
+        somma[0] = modello
+    durata = _numero(risultato.get("durata_s", risultato.get("tempo_s")))
+    if durata is not None:
+        somma[1] = (somma[1] or Decimal(0)) + durata
+    costo = _numero(risultato.get("costo_usd"))
+    if costo is not None:
+        somma[2] = (somma[2] or Decimal(0)) + costo
 
 
 async def volantini_dell_utente(
@@ -467,6 +513,7 @@ async def volantini_dell_utente(
             offerte=n_offerte,
             abbinate=n_abbinate,
             scartate=conteggi[f.id][1],
+            consumo=conteggi[f.id][2],
         )
         for f, n_offerte, n_abbinate in righe
     ]

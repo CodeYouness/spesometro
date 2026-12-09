@@ -236,6 +236,8 @@ async def rispondi(
             da_salvare.fonti,
             errore,
             da_salvare.creata_il,
+            modello=da_salvare.modello,
+            costo_usd=da_salvare.costo_usd,
         ),
         costo_usd=conti.costo_usd,
         tool_chiamati=tuple(chiamati),

@@ -131,3 +131,29 @@ async def test_il_worker_prende_prima_lo_scontrino_del_volantino_in_coda(
     assert await worker.passo()
 
     assert ordine == ["estrazione_scontrino", "estrazione_pagina_volantino"]
+
+
+async def test_il_job_eseguito_dal_worker_ha_la_durata_nel_risultato(
+    _dipendenze_di_test: None, fabbrica: Fabbrica
+) -> None:
+    from spesometro_db.coda import completa
+
+    async def esegui(job) -> None:
+        await asyncio.sleep(0.15)
+        await completa(fabbrica, job.id, {"modello": "finto"})
+
+    job_id = await accoda(fabbrica, user_id=UID, tipo="estrazione_scontrino", payload=None)
+    worker = Worker(
+        session_factory=fabbrica,
+        esecutori={"estrazione_scontrino": esegui},
+        orologio=lambda: ADESSO,
+    )
+
+    assert await worker.passo()
+
+    async with fabbrica() as session:
+        risultato = await session.scalar(
+            text("SELECT risultato FROM job WHERE id = :id"), {"id": job_id}
+        )
+    assert risultato["modello"] == "finto"
+    assert 0.1 <= risultato["durata_s"] < 5

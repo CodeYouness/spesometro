@@ -96,6 +96,7 @@ async def test_domanda_e_risposta_con_le_fonti_restano_dopo_il_ricaricamento(
     await user.should_see("Sì: tonno all'olio da Lidl.", retries=ATTESA)
     await user.should_see(marker="messaggio-utente")
     await user.should_see("Fonti: offerte Lidl, volantino valido fino al 29/11, pagina 3")
+    await user.should_see("mistral-small-2603 · ", retries=ATTESA)  # modello · costo
     await user.should_not_see(marker="sto-cercando")
     assert user.find(marker="domanda").elements.pop().value == ""
     assert await _messaggi(fabbrica) == 2
@@ -103,6 +104,7 @@ async def test_domanda_e_risposta_con_le_fonti_restano_dopo_il_ricaricamento(
     await user.open(PERCORSO)
     await user.should_see("C'è il tonno in offerta?")
     await user.should_see("Sì: tonno all'olio da Lidl.")
+    await user.should_see(marker="consumo-risposta")
     await user.should_not_see(marker="esempio-0")
 
 

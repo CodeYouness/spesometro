@@ -327,3 +327,7 @@ p { text-wrap: pretty; }
   .sc-accesso-spiegazione { font-size: 15px; }
   .sc-accesso { padding: 20px 16px; }
 }
+
+/* Riga «modello · tempo · costo» (rifiniture 05): dato della macchina, mono grigio. */
+.sc-consumo { font-family: var(--sc-mono); font-stretch: 75%; font-size: 11px; line-height: 1.4;
+  color: var(--sc-grigio); letter-spacing: .02em; font-variant-numeric: tabular-nums; }

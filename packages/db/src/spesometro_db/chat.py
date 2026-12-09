@@ -336,6 +336,9 @@ class MessaggioSalvato:
     fonti: list[dict[str, Any]] | None
     errore: bool
     creato_il: datetime
+    # Della risposta (rifiniture 05): la riga «modello · costo» sotto la risposta.
+    modello: str | None = None
+    costo_usd: Decimal | None = None
 
 
 async def conversazione_aperta(session: AsyncSession, *, user_id: uuid.UUID) -> uuid.UUID | None:
@@ -393,6 +396,8 @@ async def messaggi_aperti(session: AsyncSession, *, user_id: uuid.UUID) -> list[
             ChatMessage.fonti,
             ChatMessage.errore,
             ChatMessage.creato_il,
+            ChatMessage.modello,
+            ChatMessage.costo_usd,
         )
         .join(
             ChatConversation,
@@ -403,7 +408,16 @@ async def messaggi_aperti(session: AsyncSession, *, user_id: uuid.UUID) -> list[
         .order_by(*_in_ordine())
     )
     return [
-        MessaggioSalvato(r.id, RuoloChat(r.ruolo), r.testo, r.fonti, r.errore, r.creato_il)
+        MessaggioSalvato(
+            r.id,
+            RuoloChat(r.ruolo),
+            r.testo,
+            r.fonti,
+            r.errore,
+            r.creato_il,
+            modello=r.modello,
+            costo_usd=r.costo_usd,
+        )
         for r in righe
     ]
 

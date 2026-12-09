@@ -34,7 +34,12 @@ from typing import NoReturn, Protocol
 from spesometro_core import StatoJob
 from spesometro_core.scontrino import FUSO_DEGLI_SCONTRINI
 from spesometro_db import JobInterrotto, JobPreso, interrompi_lease_scaduti, prendi_prossimo
-from spesometro_db.coda import FabbricaSessioni, riaccoda_all_avvio, riaccoda_interrotto
+from spesometro_db.coda import (
+    FabbricaSessioni,
+    misura_esecuzione,
+    riaccoda_all_avvio,
+    riaccoda_interrotto,
+)
 
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.pulizie import tocca_alla_pulizia
@@ -167,7 +172,8 @@ class Worker:
         if job is None:
             return False
         try:
-            await self._esecutori[job.tipo](job)
+            with misura_esecuzione():  # `durata_s` nel `risultato` (rifiniture 05)
+                await self._esecutori[job.tipo](job)
         except asyncio.CancelledError:
             await self._riaccoda_interrotto(job)
             raise

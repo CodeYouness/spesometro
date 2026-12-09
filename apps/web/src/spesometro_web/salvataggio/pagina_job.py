@@ -18,6 +18,7 @@ from spesometro_db.coda import FabbricaSessioni
 from starlette.exceptions import HTTPException
 from starlette.responses import RedirectResponse
 
+from spesometro_web.consumo_modello import consumo_da_risultato, riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
@@ -117,6 +118,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
                     mostra_bozza(job.risultato or {}, contesto)
                 else:
                     ui.label(messaggio).mark("stato-job")
+                riga_consumo(*consumo_da_risultato(job.risultato), marker="consumo-job")
 
         async def aggiorna() -> None:
             # Nessun `except`: un errore lo gestisce NiceGUI e il timer riprova;
