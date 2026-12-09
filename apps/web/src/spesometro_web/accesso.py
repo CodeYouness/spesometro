@@ -41,7 +41,7 @@ async def accedi(
     orologio: Orologio,
     limite: LimiteTentativi,
 ) -> Esito:
-    if limite.bloccato(indirizzo, orologio()):
+    if limite.bloccato(indirizzo, email, orologio()):
         return TroppiTentativi()
     # `''`, non `None`: gli input di NiceGUI 4.0 svuotati valgono stringa vuota.
     if not email or not password:
@@ -54,9 +54,9 @@ async def accedi(
             log.warning("Verifica di ammissione non riuscita: %s", type(errore).__name__)
             return ServizioNonDisponibile()
         if presente:
-            limite.azzera(indirizzo)
+            limite.azzera(indirizzo, email)
             return Riuscito(user_id=risposta.user_id, email=risposta.email)
         risposta = CredenzialiErrate()  # account senza `User`: stesso esito, stesso conteggio
     if isinstance(risposta, CredenzialiErrate):
-        limite.registra_fallito(indirizzo, orologio())
+        limite.registra_fallito(indirizzo, email, orologio())
     return risposta
