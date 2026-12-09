@@ -173,9 +173,9 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 | Voce | Stima della SPEC (§6) | Reale |
 |---|---|---|
-| Anthropic, al mese | 1–2 $ | da riportare dalla console prima della consegna |
-| Mistral, al mese | 1–2 $ | da riportare dalla console prima della consegna |
-| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | da riportare dalla console prima della consegna |
+| Anthropic, al mese | 1–2 $ | 14,15 $ dal 10/11 al 9/12 per tutta l'organizzazione, sviluppo ed eval compresi; tolti gli 8,43 $ dei confronti del 5/12 restano circa 5,70 $ (console, 9/12) |
+| Mistral, al mese | 1–2 $ | 0,25 € dall'1/12 al 9/12, 640 richieste (console, 9/12) |
+| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | consumo 0,80 $, fattura 1,10 $ dall'8/11 all'8/12 (console, 9/12) |
 | Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
 | Un giro di `make eval` | < 1 $ | 0,13 $ l'8/12, 0,17 $ il 9/12 (report finali) |
 | Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), 2,40 $ spesi davvero su OpenRouter il 6/12 (lo script ne stimava 1,30: alcuni fornitori non contano le immagini) |
