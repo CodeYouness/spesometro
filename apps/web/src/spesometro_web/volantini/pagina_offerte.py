@@ -20,10 +20,11 @@ from nicegui import ui
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.verdetti import OffertaConVerdetto, offerte_con_verdetto
-from spesometro_db.volantini import OffertaLetta, stacca_offerta
+from spesometro_db.volantini import OffertaLetta, ripristina_offerta, stacca_offerta
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.annulla import offri_annulla
 from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
@@ -45,6 +46,8 @@ from spesometro_web.volantini.testi import (
     testo_validita,
     testo_verdetto,
 )
+
+TESTO_STACCATA = "Offerta staccata dal gruppo."
 
 log = logging.getLogger(__name__)
 
@@ -136,6 +139,8 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         titolo("Offerte")
         stato = {"tutte": False}
         interruttore = ui.switch("Tutte, anche quelle non abbinate").mark("offerte-tutte")
+        # La riga «Annulla» dopo «Non è questo», in cima all'elenco (rifiniture 09b).
+        area_annulla = ui.element("div").classes("w-full")
         area = ui.column().classes("w-full gap-6")
 
         async def disegna() -> None:
@@ -178,9 +183,16 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
 
         def _stacca(offer_id: uuid.UUID) -> Callable[[], Awaitable[None]]:
             async def stacca() -> None:
-                if await stacca_offerta(session_factory, user_id=user_id, offer_id=offer_id):
-                    ui.notify("Offerta staccata dal gruppo")
+                staccata = await stacca_offerta(session_factory, user_id=user_id, offer_id=offer_id)
                 await disegna()
+                if staccata is None:
+                    return
+
+                async def annulla() -> None:
+                    await ripristina_offerta(session_factory, user_id=user_id, staccata=staccata)
+                    await disegna()
+
+                offri_annulla(area_annulla, TESTO_STACCATA, annulla, marker="annulla-staccata")
 
             return stacca
 

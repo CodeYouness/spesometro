@@ -43,13 +43,15 @@ from spesometro_db.magazzino import (
     EsitoScadenza,
     VoceMagazzino,
     accoda_ricalcolo,
+    annulla_feedback,
     imposta_scadenza,
-    segna_feedback,
+    registra_feedback,
     voci_magazzino,
 )
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.annulla import offri_annulla
 from spesometro_web.badge import badge_non_rivisto
 from spesometro_web.cornice import cornice
 from spesometro_web.magazzino import testi
@@ -140,6 +142,9 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                 link_azione(testi.TESTO_RICALCOLA_ORA, lambda: ricalcola_ora()).mark(
                     "ricalcola-ora"
                 )
+
+        # La riga «Annulla» dopo «È finito», sopra il registro (rifiniture 09b).
+        area_annulla = ui.element("div").classes("w-full")
 
         @ui.refreshable
         async def contenuto() -> None:
@@ -232,7 +237,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                     ).mark(f"livello-{gruppo}")
                 with ui.row().classes("items-center gap-2 sc-azioni-magazzino"):
                     if con_e_finito(adesso, voce.stima.data_ultimo_acquisto, oggi=oggi):
-                        link_azione(testi.TESTO_E_FINITO, lambda g=gruppo: e_finito(g)).mark(
+                        link_azione(testi.TESTO_E_FINITO, lambda v=voce: e_finito(v)).mark(
                             f"e-finito-{gruppo}"
                         )
                     if voce.tipo_durata is TipoDurata.SCADENZA_REALE:
@@ -256,25 +261,43 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             await ricalcola_magazzino_dopo(session_factory, user_id, oggi_in_italia(orologio()))
             await contenuto.refresh()
 
-        async def e_finito(group_id: uuid.UUID) -> None:
+        async def e_finito(voce: VoceMagazzino) -> None:
             """«È finito» (ADR 0029, punto 1): il feedback in una transazione propria, poi il
-            ricalcolo, che dà il gruppo per «probabilmente finito» da oggi."""
+            ricalcolo, che dà il gruppo per «probabilmente finito» da oggi. Per 10 secondi
+            «Annulla» (rifiniture 09b) lo cancella e ricalcola."""
             try:
                 async with session_factory() as session, session.begin():
-                    scritto = await segna_feedback(
+                    feedback_id = await registra_feedback(
                         session,
                         user_id=user_id,
-                        group_id=group_id,
+                        group_id=voce.group_id,
                         tipo=TipoFeedback.FINITO,
                         oggi=oggi_in_italia(orologio()),
                     )
             except _ERRORI_DEL_DATABASE as errore:
                 log.warning("«È finito» non salvato: %s", type(errore).__name__)
-                scritto = False
-            if not scritto:
+                feedback_id = None
+            if feedback_id is None:
                 avvisa(testi.TESTO_NON_SALVATO, "negative")
                 return
             await ricalcola_e_ridisegna()
+
+            async def annulla() -> None:
+                try:
+                    async with session_factory() as session, session.begin():
+                        await annulla_feedback(session, user_id=user_id, feedback_id=feedback_id)
+                except _ERRORI_DEL_DATABASE as errore:
+                    log.warning("«È finito» non annullato: %s", type(errore).__name__)
+                    avvisa(testi.TESTO_NON_SALVATO, "negative")
+                    return
+                await ricalcola_e_ridisegna()
+
+            offri_annulla(
+                area_annulla,
+                testi.testo_segnato_finito(voce.nome_gruppo),
+                annulla,
+                marker="annulla-finito",
+            )
 
         async def salva_scadenza(voce: VoceMagazzino, testo: str) -> None:
             """La scadenza dell'ultimo acquisto (ADR 0029, punto 4); vuota la toglie."""

@@ -340,3 +340,6 @@ p { text-wrap: pretty; }
 
 /* Select delle preferenze: larghe quanto la voce più lunga (rifiniture 09). */
 .sc-campo-largo { min-width: 220px; }
+
+/* Riga «… · Annulla» dopo «È finito» e «Non è questo» (rifiniture 09b): resta 10 secondi. */
+.sc-annulla { padding: 6px 0; border-bottom: 1px dashed var(--sc-riga); }

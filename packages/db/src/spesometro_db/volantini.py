@@ -768,22 +768,78 @@ async def offerte_per_id(
         return [OffertaLetta(**r._mapping) for r in righe]
 
 
+@dataclass(frozen=True, slots=True)
+class OffertaStaccata:
+    """Come era un'offerta prima di «Non è questo»: ciò che serve a `ripristina_offerta`."""
+
+    id: uuid.UUID
+    group_id: uuid.UUID
+    product_id: uuid.UUID | None
+    confidenza: Decimal | None
+    stato: str
+    gruppo_rifiutato_id: uuid.UUID | None
+
+
 async def stacca_offerta(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, offer_id: uuid.UUID
-) -> bool:
+) -> OffertaStaccata | None:
     """«Non è questo»: l'offerta dell'utente perde gruppo e prodotto, ricorda il gruppo tolto
-    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `False` se non è sua o
-    non ha un gruppo. Le offerte non toccano il magazzino: nessun ricalcolo."""
+    (`gruppo_rifiutato_id`, mai più candidato) e passa a `rifiutato`. `None` se non è sua o
+    non ha un gruppo; altrimenti com'era prima, per «Annulla». Le offerte non toccano il
+    magazzino: nessun ricalcolo."""
     async with session_factory() as session, session.begin():
-        riga = await session.execute(
+        prima = (
+            await session.execute(
+                select(
+                    Offer.id,
+                    Offer.group_id,
+                    Offer.product_id,
+                    Offer.confidenza,
+                    Offer.stato,
+                    Offer.gruppo_rifiutato_id,
+                )
+                .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+                .with_for_update()
+            )
+        ).one_or_none()
+        if prima is None:
+            return None
+        await session.execute(
             update(Offer)
-            .where(Offer.id == offer_id, Offer.user_id == user_id, Offer.group_id.is_not(None))
+            .where(Offer.id == offer_id, Offer.user_id == user_id)
             .values(
                 gruppo_rifiutato_id=Offer.group_id,
                 group_id=None,
                 product_id=None,
                 confidenza=None,
                 stato=StatoProvenienza.RIFIUTATO.value,
+            )
+        )
+    return OffertaStaccata(*prima)
+
+
+async def ripristina_offerta(
+    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, staccata: OffertaStaccata
+) -> bool:
+    """«Annulla» dopo «Non è questo» (rifiniture 09b, ADR 0029 precisazione 9/12): gruppo,
+    prodotto, confidenza, stato e gruppo rifiutato tornano com'erano. Solo se l'offerta è ancora
+    staccata da quel gruppo (nessun abbinamento nel frattempo); `True` se ha scritto."""
+    async with session_factory() as session, session.begin():
+        riga = await session.execute(
+            update(Offer)
+            .where(
+                Offer.id == staccata.id,
+                Offer.user_id == user_id,
+                Offer.group_id.is_(None),
+                Offer.stato == StatoProvenienza.RIFIUTATO.value,
+                Offer.gruppo_rifiutato_id == staccata.group_id,
+            )
+            .values(
+                group_id=staccata.group_id,
+                product_id=staccata.product_id,
+                confidenza=staccata.confidenza,
+                stato=staccata.stato,
+                gruppo_rifiutato_id=staccata.gruppo_rifiutato_id,
             )
             .returning(Offer.id)
         )

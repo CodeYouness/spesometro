@@ -18,8 +18,10 @@ from spesometro_db.lista import leggi_dati_per_la_lista
 from spesometro_db.magazzino import (
     EsitoScadenza,
     VoceMagazzino,
+    annulla_feedback,
     imposta_scadenza,
     non_lo_compro_piu,
+    registra_feedback,
     ricalcola_magazzino,
     segna_feedback,
     voci_magazzino,
@@ -364,3 +366,23 @@ async def test_la_lista_salta_il_gruppo_dopo_ne_ho_ancora_per_una_settimana(
 
     assert latte not in await _in_lista(fabbrica, io, date(2026, 11, 26))
     assert (await _in_lista(fabbrica, io, date(2026, 11, 27)))[latte] > 0
+
+
+async def test_annulla_feedback_cancella_solo_il_feedback_dell_utente(fabbrica: Fabbrica) -> None:
+    """Rifiniture 09b: «Annulla» dopo «È finito» cancella per id, solo se il feedback è suo."""
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    mio = await gruppo(fabbrica, io)
+    async with fabbrica() as session, session.begin():
+        feedback_id = await registra_feedback(
+            session, user_id=io, group_id=mio, tipo=FINITO, oggi=date(2026, 11, 12)
+        )
+    assert feedback_id is not None
+
+    async with fabbrica() as session, session.begin():
+        assert await annulla_feedback(session, user_id=altro, feedback_id=feedback_id) is False
+    async with fabbrica() as session, session.begin():
+        assert await annulla_feedback(session, user_id=io, feedback_id=feedback_id) is True
+    async with fabbrica() as session:
+        assert (await session.execute(select(InventoryFeedback))).all() == []
+    async with fabbrica() as session, session.begin():
+        assert await annulla_feedback(session, user_id=io, feedback_id=feedback_id) is False

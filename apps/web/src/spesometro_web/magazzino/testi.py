@@ -250,3 +250,7 @@ def testo_mostra_altre(nascoste: int) -> str:
     """«Mostra le altre 4 voci» in fondo a «In casa» (rifiniture 09: prima «Mostra tutti (14)»,
     che contava anche le righe già visibili)."""
     return "Mostra l'altra voce" if nascoste == 1 else f"Mostra le altre {nascoste} voci"
+
+
+def testo_segnato_finito(nome_gruppo: str) -> str:
+    return f"«{nome_gruppo}» segnato come finito."
