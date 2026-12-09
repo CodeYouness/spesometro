@@ -131,3 +131,17 @@ def test_quantita_valida() -> None:
     assert testi.testo_quantita_non_valida("due", "latte") == (
         "Quantità non valida per latte: «due». Scrivi un numero, per esempio 2 o 1,5."
     )
+
+
+def test_quantita_in_pezzi_al_plurale() -> None:
+    # Rifiniture 12: «3 pezzi», «1 pezzo», come nel testo da copiare.
+    assert testi.testo_quantita_riga({"quantita": "3", "unita_base": "pezzo"}) == "3 pezzi"
+    assert testi.testo_quantita_riga({"quantita": "1", "unita_base": "pezzo"}) == "1 pezzo"
+    assert testi.testo_quantita_riga({"quantita": "1.5", "unita_base": "L"}) == "1,5 L"
+    assert testi.testo_quantita_riga({"quantita": "2.0", "unita_base": "kg"}) == "2 kg"
+
+
+def test_unita_accanto_al_campo_segue_la_quantita() -> None:
+    assert testi.testo_unita_riga({"quantita": "3", "unita_base": "pezzo"}) == "pezzi"
+    assert testi.testo_unita_riga({"quantita": "1", "unita_base": "pezzo"}) == "pezzo"
+    assert testi.testo_unita_riga({"quantita": "1", "unita_base": "L"}) == "L"
