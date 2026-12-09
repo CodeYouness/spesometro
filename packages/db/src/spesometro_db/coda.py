@@ -12,10 +12,9 @@ nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti.
 
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
-from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any

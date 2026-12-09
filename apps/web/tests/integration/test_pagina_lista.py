@@ -299,3 +299,19 @@ async def test_le_righe_di_sola_scorta_non_hanno_ne_ho_ancora(
     assert _c_e(user, f"togli-{pasta}:scorta")
     assert not _c_e(user, f"ne-ho-ancora-{pasta}:scorta")
     assert _c_e(user, f"ne-ho-ancora-{latte}")
+
+
+async def test_una_quantita_non_valida_dice_perche_e_non_ricalcola(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    latte = await _latte_finito(fabbrica)
+    await _entra(user)
+    await user.open(PERCORSO)
+    user.find(marker="prepara").click()
+    await user.should_see(marker=f"riga-{latte}")
+
+    user.find(marker=f"quantita-{latte}").clear().type("due")
+    user.find(marker="ricalcola").click()
+
+    await user.should_see("Quantità non valida per")
+    assert await _stati(fabbrica) == ["proposta"]

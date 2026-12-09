@@ -175,3 +175,30 @@ def test_titolo_senza_niente_che_finisce_e_al_singolare() -> None:
     assert testi.sezioni(riso, oggi=OGGI)[0][0] == "In casa"
     acqua = testi.voci_in_ordine([_voce("acqua", comprato=date(2026, 11, 10))], oggi=OGGI)
     assert testi.titolo_magazzino(acqua, oggi=OGGI) == "1 probabilmente finito"
+
+
+@pytest.mark.parametrize(
+    ("nome", "atteso"),
+    [
+        ("Pesto 350 g", "l'ultima volta: Pesto 350 g × 2"),
+        ("Pesto 350g", "l'ultima volta: Pesto 350g × 2"),
+        ("Pesto", "l'ultima volta: Pesto 350 g × 2"),
+    ],
+)
+def test_il_promemoria_non_ripete_il_formato_gia_nel_nome(nome: str, atteso: str) -> None:
+    ultimo = UltimoAcquisto(
+        catena=Catena.LIDL,
+        nome_prodotto=nome,
+        marca=None,
+        dimensione_originale_quantita=Decimal("350"),
+        dimensione_originale_unita="g",
+        unita_di_vendita=UnitaDiVendita.PEZZO,
+        quantita=Decimal("2"),
+    )
+
+    assert testi.testo_promemoria(ultimo) == atteso
+
+
+def test_mostra_le_altre_conta_solo_le_righe_nascoste() -> None:
+    assert testi.testo_mostra_altre(1) == "Mostra l'altra voce"
+    assert testi.testo_mostra_altre(4) == "Mostra le altre 4 voci"

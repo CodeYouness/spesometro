@@ -71,7 +71,9 @@ MESSAGGIO_SERVIZIO_NON_DISPONIBILE = "Servizio di accesso non disponibile. Ripro
 MESSAGGIO_TROPPI_TENTATIVI = "Troppi tentativi di accesso. Riprova più tardi."
 # Home (rifiniture 07): rilettura del matching finché un abbinamento è in corso.
 INTERVALLO_MATCHING_S = 3.0
-TESTO_RIPROVA_NON_RIUSCITA = "Non sono riuscito a rimettere in coda l'abbinamento: riprova tra poco."
+TESTO_RIPROVA_NON_RIUSCITA = (
+    "Non sono riuscito a rimettere in coda l'abbinamento: riprova tra poco."
+)
 TESTO_IN_ESTRAZIONE = "In estrazione"
 
 

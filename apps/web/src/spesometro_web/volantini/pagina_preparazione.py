@@ -8,12 +8,12 @@ numero di pagine e costo stimato; «Conferma» passa da `leggi_conferma`, dai gu
 inesistente risponde come una pagina che non esiste.
 """
 
+import logging
 import uuid
 from dataclasses import dataclass
 from typing import Any
 
 from nicegui import ui
-from nicegui.error import error_content
 from spesometro_core import Catena, StatoJob, TipoVolantino
 from spesometro_core.guardrail import Richiesta, messaggio_rifiuto
 from spesometro_core.testata_volantino import (
@@ -33,11 +33,12 @@ from spesometro_db.volantini import (
     conferma_testata,
     preparazione_letta,
 )
-from starlette.exceptions import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import verifica_ammissione
+from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
@@ -52,6 +53,8 @@ from spesometro_web.volantini.testi import (
     testo_costo,
     testo_validita,
 )
+
+log = logging.getLogger(__name__)
 
 PREFISSO_VOLANTINO = "/volantini/"
 INTERVALLO_AGGIORNAMENTO_S = 1.0
@@ -130,11 +133,6 @@ class ModuloTestata:
         )
 
 
-def _pagina_inesistente() -> None:
-    ui.context.client.status_code = 404
-    error_content(404, HTTPException(404))
-
-
 def registra(
     *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio = orologio_utc
 ) -> None:
@@ -147,11 +145,16 @@ def registra(
         try:
             id_job = uuid.UUID(job_id)
         except ValueError:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
-        letta = await preparazione_letta(session_factory, user_id=user_id, job_id=id_job)
+        try:
+            letta = await preparazione_letta(session_factory, user_id=user_id, job_id=id_job)
+        except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
+            log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
+            pagina_non_disponibile()
+            return None
         if letta is None:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
 
         area = ui.column().mark("contenuto-preparazione")

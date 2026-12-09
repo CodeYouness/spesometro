@@ -9,11 +9,11 @@ import pytest
 from spesometro_core import StatoJob
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.coda import (
+    RITARDO_RIPRESA_ALL_AVVIO,
     accoda,
     completa,
     fallisci,
     libera_lease_scaduti,
-    RITARDO_RIPRESA_ALL_AVVIO,
     prendi_prossimo,
     riaccoda_all_avvio,
     riaccoda_interrotto,

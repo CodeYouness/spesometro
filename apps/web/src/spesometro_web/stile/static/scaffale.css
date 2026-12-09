@@ -337,3 +337,6 @@ p { text-wrap: pretty; }
 .sc-grafo { padding: 16px; overflow-x: auto; }
 .sc-grafo svg { max-width: 100%; height: auto; }
 @media (max-width: 767px) { .sc-passo { grid-template-columns: minmax(0, 1fr) !important; } }
+
+/* Select delle preferenze: larghe quanto la voce più lunga (rifiniture 09). */
+.sc-campo-largo { min-width: 220px; }

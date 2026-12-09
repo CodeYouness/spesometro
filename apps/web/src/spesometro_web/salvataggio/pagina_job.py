@@ -9,17 +9,18 @@ Un `Job` di un altro utente, uno inesistente e un id non valido rispondono come 
 non esiste (404, la stessa pagina di NiceGUI per un percorso sconosciuto).
 """
 
+import logging
 import uuid
 
 from nicegui import ui
-from nicegui.error import error_content
 from spesometro_core import StatoJob
 from spesometro_db.coda import FabbricaSessioni
-from starlette.exceptions import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.consumo_modello import consumo_da_risultato, riga_consumo
 from spesometro_web.cornice import cornice
+from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
 from spesometro_web.salvataggio.letture import (
@@ -31,6 +32,8 @@ from spesometro_web.salvataggio.letture import (
 from spesometro_web.salvataggio.vista_bozza import ContestoBozza, euro, mostra_bozza
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import Storage
+
+log = logging.getLogger(__name__)
 
 PREFISSO_JOB = "/scontrini/job/"
 INTERVALLO_AGGIORNAMENTO_S = 1.0
@@ -70,11 +73,6 @@ def messaggio_job(
     return MESSAGGI_ESITO.get(esito or "", "Estrazione completata.")
 
 
-def _pagina_inesistente() -> None:
-    ui.context.client.status_code = 404
-    error_content(404, HTTPException(404))
-
-
 async def _salvato_del_doppione(
     session_factory: FabbricaSessioni, user_id: uuid.UUID, job: JobDiEstrazione
 ) -> ScontrinoSalvato | None:
@@ -98,11 +96,16 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
         try:
             id_job = uuid.UUID(job_id)
         except ValueError:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
-        job = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
+        try:
+            job = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
+        except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
+            log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
+            pagina_non_disponibile()
+            return None
         if job is None:
-            _pagina_inesistente()
+            pagina_inesistente()
             return None
 
         area = ui.column().mark("contenuto-job")

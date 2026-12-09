@@ -119,3 +119,15 @@ def test_le_catene_della_lista_approvata_vengono_dall_ordine_delle_righe() -> No
         ("lidl", ["a", "c"]),
         ("coop", ["b"]),
     ]
+
+
+def test_quantita_valida() -> None:
+    from decimal import Decimal
+
+    assert testi.quantita_valida("1,5") == Decimal("1.5")
+    assert testi.quantita_valida("0") == Decimal("0")
+    for sbagliata in ("", "due", "-1", "NaN", "inf"):
+        assert testi.quantita_valida(sbagliata) is None
+    assert testi.testo_quantita_non_valida("due", "latte") == (
+        "Quantità non valida per latte: «due». Scrivi un numero, per esempio 2 o 1,5."
+    )

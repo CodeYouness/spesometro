@@ -30,6 +30,7 @@ from spesometro_web.cornice import cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.preferenze import testi
 from spesometro_web.sessione import utente_corrente_id
+from spesometro_web.stile.componenti import link_azione
 from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
@@ -157,20 +158,32 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                 for e in elenco:
                     with ui.row().classes("items-center").mark(f"esclusione-{e.attributo.value}"):
                         ui.label(testi.testo_esclusione(e.attributo, e.tipo))
-                        ui.button("Togli", on_click=lambda a=e.attributo: togli(a)).props(
-                            "flat dense"
-                        ).mark(f"togli-{e.attributo.value}")
+                        # Un'azione della persona: link blu (DESIGN.md, «Bottoni»).
+                        link_azione("Togli", lambda a=e.attributo: togli(a)).mark(
+                            f"togli-{e.attributo.value}"
+                        )
             escluse = {e.attributo for e in elenco}
             libere = {a.value: n for a, n in testi.NOMI_ATTRIBUTO.items() if a not in escluse}
             if not libere:
                 return
             with ui.row().classes("items-center"):
-                attributo = ui.select(libere, label="Attributo").mark("nuovo-attributo")
-                tipo = ui.select(
-                    {t.value: n for t, n in testi.NOMI_TIPO.items()},
-                    label="Tipo",
-                    value=TipoEsclusione.ALLERGIA.value,
-                ).mark("nuovo-tipo")
+                # Larghi quanto la voce più lunga, con l'etichetta sopra (rifiniture 09).
+                attributo = (
+                    ui.select(libere, label="Attributo")
+                    .props("outlined dense")
+                    .classes("sc-campo-largo")
+                    .mark("nuovo-attributo")
+                )
+                tipo = (
+                    ui.select(
+                        {t.value: n for t, n in testi.NOMI_TIPO.items()},
+                        label="Tipo",
+                        value=TipoEsclusione.ALLERGIA.value,
+                    )
+                    .props("outlined dense")
+                    .classes("sc-campo-largo")
+                    .mark("nuovo-tipo")
+                )
                 ui.button("Aggiungi", on_click=lambda: aggiungi(attributo.value, tipo.value)).mark(
                     "aggiungi-esclusione"
                 )

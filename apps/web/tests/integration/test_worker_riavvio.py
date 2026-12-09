@@ -35,7 +35,7 @@ async def _stato(fabbrica: Fabbrica, job_id: uuid.UUID):
 
 async def _fino_a(condizione, *, entro_s: float = 5.0) -> None:
     async with asyncio.timeout(entro_s):
-        while not await condizione():
+        while not await condizione():  # noqa: ASYNC110 (si interroga il database)
             await asyncio.sleep(0.02)
 
 

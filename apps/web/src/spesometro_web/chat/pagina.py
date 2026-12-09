@@ -42,8 +42,8 @@ from spesometro_db.coda import FabbricaSessioni
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
-from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.chat import testi
+from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.orologio import Orologio

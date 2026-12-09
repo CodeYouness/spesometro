@@ -170,7 +170,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                                 riga.classes("sc-nascosta")
                                 nascoste.append(riga)
                         if nascoste:
-                            mostra_tutti(nascoste, len(della_sezione))
+                            mostra_tutti(nascoste, len(nascoste))
             else:
                 ui.label(testi.TESTO_MAGAZZINO_VUOTO).mark("magazzino-vuoto")
 
@@ -183,7 +183,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                 fondo.delete()
 
             with ui.element("div").classes("sc-mostra-tutti") as fondo:
-                link_azione(f"Mostra tutti ({quante})", scopri).mark("mostra-tutti")
+                link_azione(testi.testo_mostra_altre(quante), scopri).mark("mostra-tutti")
 
         def legenda_confidenza() -> None:
             with ui.row().classes("items-center gap-4 sc-legenda-magazzino"):

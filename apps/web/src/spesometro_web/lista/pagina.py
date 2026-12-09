@@ -20,7 +20,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from datetime import date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import Any
 
 from nicegui import ui
@@ -142,9 +142,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 return
             # Con le righe salvate, uno scontrino per catena dentro una colonna semplice
             # (niente scontrino dentro scontrino); senza (liste vecchie), il solo testo.
-            classi = (
-                "w-full gap-3" if lista.righe else "sc-scontrino sc-scontrino-approvato gap-2"
-            )
+            classi = "w-full gap-3" if lista.righe else "sc-scontrino sc-scontrino-approvato gap-2"
             # L'animazione solo nel momento dell'approvazione, non a ogni visita.
             if appena_approvata:
                 classi += " sc-esce"
@@ -154,9 +152,7 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                     "sc-approvata"
                 ).mark("approvata-da-te")
                 if lista.righe:
-                    mostra_righe_approvate(
-                        [dict(r) for r in lista.righe], list(lista.spiegazione)
-                    )
+                    mostra_righe_approvate([dict(r) for r in lista.righe], list(lista.spiegazione))
                 else:
                     ui.label(lista.testo).classes("sc-mono sc-testo-lista")
                 if lista.totale is not None:
@@ -260,16 +256,18 @@ def registra(*, servizio: ServizioLista, orologio: Orologio) -> None:
                 for r in dati.get("righe", [])
                 if not r.get("sola_scorta")
             }
+            nomi = {r["group_id"]: str(r.get("nome", "")) for r in dati.get("righe", [])}
 
             async def ricalcola() -> None:
                 # Solo le quantità cambiate: le altre restano calcolate (scorta extra compresa).
                 quantita = {}
                 for gid, campo in campi.items():
                     testo = str(campo.value or "").strip()
-                    try:
-                        valore = Decimal(testo.replace(",", "."))
-                    except InvalidOperation:
-                        continue
+                    valore = testi.quantita_valida(testo)
+                    if valore is None:
+                        # Un messaggio, non un ricalcolo che ignora il campo (rifiniture 09).
+                        avvisa(testi.testo_quantita_non_valida(testo, nomi[gid]), "warning")
+                        return
                     if valore != iniziali[gid]:
                         quantita[gid] = testo
                 await rispondi(lista_id, {"azione": "modifica", "quantita": quantita})

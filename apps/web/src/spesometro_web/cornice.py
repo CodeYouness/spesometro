@@ -5,8 +5,8 @@ di pagina sono elementi di layout). Dentro:
 - la fascia «storico sintetico» per l'account demo (ADR 0028);
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
   menu (Volantini, Revisione, Preferenze, Come funziona, Privacy, Esci);
-- il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa con Offerte, Lista,
-  «Foto», Casa (magazzino) e Chat.
+- il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
+  con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
 La voce attiva si ricava dal percorso della richiesta. Il login ha il suo link alla privacy,
 senza cornice. I percorsi sono scritti qui per non importare le pagine (che importano la cornice);
 un test controlla che coincidano con le costanti delle pagine.

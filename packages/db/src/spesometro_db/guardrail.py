@@ -3,10 +3,10 @@ guardrail S4, ADR 0030 e 0031).
 
 Nessuna tabella e nessuna migrazione: spesa del giorno italiano dai `costo_usd` nel `risultato`
 dei `Job` creati nel giorno più i `costo_usd` dei `chat_message` creati nel giorno (dell'utente e
-di tutti), `Job` della quota (`TIPI_JOB_QUOTA`) dell'utente nel giorno, caricamenti negli ultimi 60 minuti, domande in chat
-dell'utente nel giorno. Le regole stanno in `spesometro_core.guardrail`; qui la lettura e il
-`log.warning` al primo rifiuto del giorno per tetto di spesa. Il worker non la usa mai: ciò che
-è in coda finisce.
+di tutti), `Job` della quota (`TIPI_JOB_QUOTA`) dell'utente nel giorno, caricamenti negli
+ultimi 60 minuti, domande in chat dell'utente nel giorno. Le regole stanno in
+`spesometro_core.guardrail`; qui la lettura e il `log.warning` al primo rifiuto del giorno per
+tetto di spesa. Il worker non la usa mai: ciò che è in coda finisce.
 """
 
 import logging

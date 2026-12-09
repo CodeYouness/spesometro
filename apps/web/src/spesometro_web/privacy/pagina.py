@@ -20,6 +20,7 @@ from spesometro_web.privacy.testi import (
     testo_contatto,
     testo_titolare,
 )
+from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
@@ -31,6 +32,13 @@ def registra(*, titolare: str | None, contatto: str | None) -> None:
 
     @ui.page(PERCORSO_PRIVACY)
     def privacy() -> None:
+        # Pubblica; da loggati con la cornice e il menu (rifiniture 09).
+        user_id = utente_corrente_id()
+        if user_id is not None:
+            # Import qui: la cornice importa i testi di questo pacchetto.
+            from spesometro_web.cornice import cornice
+
+            cornice(user_id)
         titolo_pagina(TITOLO)
         # Righe di lettura sotto gli 80 caratteri.
         with ui.column().classes("sc-prosa gap-3"):
@@ -50,4 +58,5 @@ def registra(*, titolare: str | None, contatto: str | None) -> None:
                             f"dpa-{fornitore.nome.split()[0].lower()}"
                         )
             ui.label(NOTA_TRASFERIMENTI)
-        ui.link("Accedi", "/login").mark("link-login")
+        if user_id is None:
+            ui.link("Accedi", "/login").mark("link-login")

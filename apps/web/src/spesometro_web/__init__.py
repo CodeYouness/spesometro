@@ -21,6 +21,7 @@ from spesometro_web import (
 )
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import lettura_lavori_di_oggi
+from spesometro_web.inesistente import registra_404
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
@@ -125,6 +126,7 @@ def mount_ui(
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)
+    registra_404(nicegui_app)
     ui.run_with(
         app,
         mount_path="/",

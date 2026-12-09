@@ -132,3 +132,12 @@ def test_sconto_dichiarato() -> None:
     assert testi.testo_sconto_dichiarato(Decimal("35.00")) == "sconto dichiarato −35%"
     assert testi.testo_sconto_dichiarato(Decimal("12.5")) == "sconto dichiarato −12,5%"
     assert testi.testo_sconto_dichiarato(None) is None
+
+
+def test_il_titolo_del_volantino_non_ripete_la_catena() -> None:
+    from spesometro_web.volantini import testi as t
+
+    assert t.titolo_volantino("coop", "Coop") == "Coop"
+    assert t.titolo_volantino("coop", " COOP ") == "Coop"
+    assert t.titolo_volantino("coop", "Coop Alleanza 3.0") == "Coop — Coop Alleanza 3.0"
+    assert t.titolo_volantino("lidl", None) == "Lidl"
