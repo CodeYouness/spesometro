@@ -41,11 +41,12 @@ Dettagli in `docs/adr/`.
 - **Login lato server con Supabase Auth, niente JWKS.** → `0008-login-lato-server.md`
 - **Ricalcolo notturno nel processo dell'app; nessuna libreria di forecasting in produzione** (statsforecast, Chronos-2, Timestral solo nel gruppo `notebook`). → `0009-ricalcolo-notturno-in-process.md`
 - **Matching: alias → trigrammi `pg_trgm` → LLM**; embedding solo se l'eval lo richiede; nessun indice HNSW. → `0010-matching-trigrammi.md`
-- **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 18/12 (ultimo deploy di funzionalità il 17/12, il 18/12 solo hotfix; presentazione il 19/12); credenziali demo fuori dal README; nessun dato reale nel repo pubblico, nemmeno nelle cassette. → `0011-operativita-ridotta.md`
+- **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 18/12 (ultimo deploy di funzionalità il 17/12, il 18/12 solo hotfix; presentazione il 19/12); credenziali demo fuori dal README; nessuna immagine o contenuto grezzo reale nel repo pubblico (foto, PDF, cassette); le annotazioni del golden set di `eval/golden/` invece ci stanno, e per gli scontrini veri contengono catena, data, ora, totale e acquisti (precisazione del 25/11). → `0011-operativita-ridotta.md`
 - **`Provider` proprio**, niente `init_chat_model` né LiteLLM. → `0012-provider-proprio.md`
 - **Config Railway in `.railway/railway.ts`** (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
 - **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`
 - **Matching con Claude Haiku 5.5 a effort `xhigh`** (`TEXT_PROVIDER=anthropic` di default; Mistral selezionabile). → `0027-matching-con-haiku.md`
+- **Chat con tool in sola lettura e RAG su `mistral-embed`**; in produzione Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic` su Railway; default del codice `mistral`). → `0031-chat-mistral-tool-sola-lettura.md`
 - **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
 - **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
 - **App su `spesometro.younesslijassi.com`** (dominio personalizzato Railway, dichiarato in `.railway/railway.ts`; il dominio `*.up.railway.app` resta attivo; nessun proxy Cloudflare). → `0034-sottodominio-spesometro.md`
