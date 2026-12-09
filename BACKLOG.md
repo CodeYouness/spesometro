@@ -21,7 +21,7 @@ Totale stimato: 20,5 h (17,5 h di agente + 3 h umane; prerequisiti umani esclusi
 
 ## S2
 
-Primi quattro ticket; gli altri si generano dalla SPEC v1.4 §9. Gate: fetta verticale online entro il 7/12 (calendario ridatato il 1/12, SPEC appendice D).
+Quattro ticket; il resto della SPEC v1.4 §9 è diventato le feature di S3 e S4. Gate della fetta verticale online entro il 7/12 (SPEC appendice D): superato il 3/12, con 10, 11 e 12 verificati sul deploy.
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
@@ -56,7 +56,7 @@ Chat minimale sui dati (spec `.scratch/chat-minimale/spec.md`, ticket in `.scrat
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-2 | Chat minimale: `/chat` con Mistral Small 4 e quattro tool in sola lettura, «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set di 20 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata); in produzione con Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic`, ADR 0031) | S4-1 |
+| S4-2 | Chat minimale: `/chat` con cinque tool in sola lettura (il quinto, `confronta_prezzi`, dall'8/12), «Fonti», ricerca nei volantini con `mistral-embed` su pgvector, golden set v3 di 23 domande | 10 h | fatto (8/12): ticket 01–08, PR #24 unita, 0008 in produzione; 09 verificato sul deploy sulla demo (magazzino, ricerca nei volantini, offerta non abbinata trovata); in produzione con Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic`, ADR 0031) | S4-1 |
 
 Interfaccia «Scaffale» (spec `.scratch/design-ui/spec.md`, ticket in `.scratch/design-ui/issues/`, ADR 0032, `DESIGN.md`).
 

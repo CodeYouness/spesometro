@@ -4,7 +4,7 @@
 
 Spesometro è un assistente per la spesa alimentare di una famiglia. Da **foto di scontrini** e da **volantini** (Lidl, Eurospin, Coop) costruisce lo storico di prezzi e acquisti, stima cosa sta per finire in casa e propone una **lista della spesa divisa per catena**, che l'utente approva prima dell'uso. Risponde a tre domande: questa offerta conviene davvero rispetto a quanto la pago io? Cosa mi manca? In quale negozio conviene andare questa settimana?
 
-> **L'LLM serve per il linguaggio (estrarre, matchare, spiegare); il codice deterministico prende le decisioni.** Ogni numero mostrato all'utente porta una confidenza e una fonte.
+> **L'LLM serve per il linguaggio (estrarre, matchare, spiegare); il codice deterministico prende le decisioni.** Dove i dati non bastano l'app lo dice («storico insufficiente», «stima provvisoria», «≈»), e lista e chat mostrano da dove vengono i prezzi.
 
 Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il progetto non ha nulla a che fare: qui "spesometro" misura la spesa di casa.
 
@@ -14,7 +14,7 @@ Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il prog
 
 L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo sono nel documento di consegna e non in questo README (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota della demo prima dei docenti.
 
-L'account demo contiene uno **storico sintetico**, generato da script: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana, con offerte scelte per mostrare ogni caso (verdetti diversi, carta fedeltà, multi-acquisto, prezzo anomalo). Nessun dato reale. Una fascia «Account demo: storico sintetico generato da script» lo dichiara su ogni pagina, insieme al conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando, con date relative al giorno del seed ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), procedura in [docs/demo.md](docs/demo.md)).
+L'account demo contiene uno **storico sintetico** generato da script, senza dati reali: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Una fascia su ogni pagina lo dichiara, con il conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
 
 ### Percorso di 5 minuti
 
@@ -26,8 +26,6 @@ L'account demo contiene uno **storico sintetico**, generato da script: una coppi
 6. **Lista con approvazione.** In `/lista`, «Proponi» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
 7. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
 8. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
-
-Il ritaglio manuale della foto previsto all'inizio non è stato realizzato: l'immagine intera, ridotta, va al provider (sezione 6 e sezione 8).
 
 ## 3. Architettura
 
@@ -69,6 +67,12 @@ docs            ADR, procedura della demo, ripristino del backup, workflow con l
 
 Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.0, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
 
+### Scelte tecniche fuori dal programma del corso
+
+- **NiceGUI 4.0:** l'interfaccia è in Python, renderizzata dal server e montata su FastAPI nello stesso processo (`ui.run_with`), quindi il login resta lato server e il browser non porta token ([ADR 0008](docs/adr/0008-login-lato-server.md)). Adottata pochi giorni dopo il rilascio, con rischio accettato: versione pinnata, regole della 4.0 in `CLAUDE.md`, ritorno alla 3.19 solo per un bug bloccante documentato ([ADR 0003](docs/adr/0003-nicegui-4.md)). Il prezzo è un solo worker uvicorn.
+- **Supabase:** un unico servizio gratuito in UE (Francoforte) con Postgres, `pg_trgm`, pgvector, Auth e Storage; dati, coda dei lavori, checkpoint di LangGraph e vettori stanno nello stesso database (SPEC §7).
+- **pgvector a scansione esatta invece di Chroma o di un indice HNSW:** gli embedding stanno accanto alle offerte nello stesso Postgres, senza un servizio in più da tenere allineato; con poche migliaia di offerte la ricerca esatta basta ([ADR 0010](docs/adr/0010-matching-trigrammi.md), [ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)).
+
 ## 4. Scelte AI
 
 ### Provider proprio
@@ -79,10 +83,12 @@ Le chiamate ai modelli passano da un'interfaccia `Provider` scritta nel progetto
 
 | Compito | Modello | Perché |
 |---|---|---|
-| Estrazione di scontrini e pagine di volantino | Claude Haiku 5.5, effort `medium`, structured output | Nell'eval legge le cifre meglio di Mistral Small 4, che sulle foto vere inventava numeri; costa circa 0,002 $ a scontrino ([SPEC §3.2](SPEC.md), appendice A) |
+| Estrazione di scontrini e pagine di volantino | Claude Haiku 5.5, effort `medium`, structured output | Scelta della SPEC (§3.2, appendici A e B), confermata dall'eval senza un confronto equo con Mistral (vedi sotto); 0,0018 $ a scontrino nel [report del 9/12](eval/reports/report-finale-2026-12-09.md) |
 | Matching delle righe ai prodotti e ai gruppi | Claude Haiku 5.5, effort `xhigh` | Su 6 giri ripetuti: F1 86% ± 3,5 contro 52% ± 5 di Mistral Small 4 e 72% ± 14 di Haiku a effort `medium`, restando sotto i 5 centesimi a rigioco del golden set ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) |
 | Chat sui dati | Claude Haiku 5.5, effort `low` | Più domande corrette di Mistral Small 4 sullo stesso golden set, a costo simile; in produzione dall'8/12 ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)) |
 | Ricerca nei volantini (RAG) | `mistral-embed` su pgvector, ricerca esatta senza indice | Nessun fornitore in più; con poche migliaia di offerte un indice HNSW non serve ([ADR 0010](docs/adr/0010-matching-trigrammi.md)) |
+
+**Perché Haiku per la vision.** La scelta viene dalla SPEC: le verifiche del 7/11 davano a Mistral Small 4 benchmark OCR deboli e cifre inventate su foto reali (appendice A), e il default vision è Haiku con trasferimento negli USA dichiarato (appendice B). L'eval non ha un confronto equo per ribaltarla né per confermarla: il report del 9/12 giudica **non equo** Haiku contro Mistral Small 4 sugli scontrini, perché 2 giri Mistral su 3 erano parziali (429 e output non valido) e gli scontrini mancanti contano come estrazione vuota. Si può dire solo che Mistral lascia spesso la data vuota (al più 1 data giusta su 10 in ogni giro). Il confronto equo con Opus 5.5 (stesso prompt, 3 giri) dà a Opus meno cifre errate (3,2% contro 16,8%) a circa 32 volte il costo; via OpenRouter nessun modello ha fatto meglio di Haiku (6/12). La SPEC stimava ~0,0004 $ a foto; il report misura 0,0018 $.
 
 Le versioni dei modelli sono fissate, mai `-latest`, e un modello uscito da meno di 30 giorni entra solo nell'eval, non in produzione ([ADR 0002](docs/adr/0002-no-new-models-in-prod.md)). Il prezzo per token non è il criterio di scelta: contano accuratezza, affidabilità del fornitore e residenza dei dati.
 
@@ -110,9 +116,9 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 
 | Modulo | Su cosa | Risultato | Incertezza |
 |---|---|---|---|
-| Estrazione scontrini (Haiku 5.5) | 10 scontrini, 78 righe | cifre errate sulle righe allineate **0,0%**; righe non allineate 17,9%; tasso complessivo 29,4% | IC 95% bootstrap per scontrino: 0,0–0,0%; 1,5–47,2%; 2,8–62,3% |
-| Estrazione volantini (Haiku 5.5) | 7 pagine, 50 offerte | precision 100%, recall 100% (gate: prezzo al centesimo e nome simile); severa, tutti i campi uguali: 28% | Wilson 95%: 92,9–100% |
-| Matching (Haiku 5.5 `xhigh`) | 78 righe, 50 coppie | F1 prodotto 84,8% (recall 100%), F1 gruppo 76,1%; senza modello 14,1% | un giro; su 6 giri 86% ± 3,5 (ADR 0027) |
+| Estrazione scontrini (Haiku 5.5) | 10 scontrini, 78 righe, **un giro** | cifre errate sulle righe allineate **0,0%**; righe non allineate 17,9%; tasso complessivo 29,4% | IC 95% bootstrap per scontrino: 0,0–0,0%; 1,5–47,2%; 2,8–62,3%. Tra giri il tasso varia: 16,8 ± 17,0 su 3 giri (5/12), 21,9% l'8/12, 29,4% il 9/12 |
+| Estrazione volantini (Haiku 5.5) | 7 pagine, 50 offerte, **un giro** | precision 100%, recall 100% (gate: prezzo al centesimo e nome simile); severa, tutti i campi uguali: 28% | Wilson 95%: 92,9–100%; su 3 giri (5/12) gate 100 ± 0, severa 34 ± 7,2 |
+| Matching (Haiku 5.5 `xhigh`) | 78 righe, 50 coppie | F1 prodotto 84,8% (recall 100%), F1 gruppo 76,1% | un giro; su 6 giri 86% ± 3,5 (ADR 0027) |
 | Magazzino «finito sì/no» | simulatore, 20 semi × 20 famiglie | recall «finito» 81,9%, precision 32,8%, accuratezza 82,9% contro 90,8% della baseline «mai finito» | ± 6,6; ± 4,5; ± 2,5 contro ± 1,4 (dev. std. tra semi) |
 | Verdetto sulle offerte | simulatore, 20 semi | «conviene» precision 97,9%, recall 82,6%; 84,0% delle offerte con un prezzo di riferimento | ± 1,0; ± 2,0; ± 1,6 |
 | Carrello | simulatore, 20 semi | risparmio vero 4,7% (22,19 €) alla soglia di viaggio di 5 €; 12,2% (62,71 €) senza soglia | ± 2,0 (2,5–10,7%); ± 1,8 |
@@ -120,9 +126,13 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 
 **Cifre errate.** Il 29,4% non vuol dire che il modello sbaglia un numero su tre. Sulle righe che si allineano con l'annotazione le cifre sbagliate sono **0,0%**; il resto viene da righe che non si allineano, quasi sempre per un testo della riga scritto in modo diverso dall'annotazione, che lo scorer confronta carattere per carattere: una riga così conta come mancante più inventata anche con il prezzo giusto.
 
+**Un giro solo.** I numeri di estrazione della tabella vengono da un giro di `make eval`. Tra un giro e l'altro il tasso di cifre errate di Haiku cambia molto: 16,8% ± 17,0 su 3 giri il 5/12 (da 4,8% a 36,2%), 21,9% l'8/12, 29,4% il 9/12. Il bootstrap ricampiona gli scontrini di un giro e non copre questa varianza tra giri: l'incertezza vera è più larga dell'intervallo in tabella.
+
+**Matching senza modello.** Il 14,1% del report non è un F1: è la quota di righe risolte senza chiamare il modello (regole «non prodotto» 9,0%, alias 5,1%, trigrammi 0,0%). Il golden set parte da un catalogo quasi vuoto, quindi i trigrammi non trovano candidati buoni e il 76,9% delle righe finisce al modello come «prodotto nuovo»; la quota senza modello dovrebbe crescere con gli alias, ma su 10 scontrini resta bassa.
+
 **Magazzino e baseline.** Una baseline che dice sempre «in casa» ha un'accuratezza più alta dell'app (90,8% contro 82,9%), perché il giorno della misura è finito circa un gruppo su dieci. Per questo l'accuratezza non è la metrica giusta: a chi fa la spesa serve sapere cosa manca, e la baseline non trova nessun prodotto finito (recall 0%), mentre l'app ne trova 8 su 10. Il prezzo è nei falsi allarmi: due «probabilmente finito» su tre sono ancora in casa, molti al livello 0, dove la stima viene da una durata tipica e non dai consumi della famiglia.
 
-Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consumi e prezzi veri nascosti ([ADR 0033](docs/adr/0033-simulatore-di-famiglie.md)): dicono quanto le regole dell'app recuperano quelle del simulatore, senza errori di estrazione né di matching, non quanto valgono su famiglie vere. La chat è misurata con scorer deterministici a tolleranza numerica, senza RAGAS e senza un modello giudice: una risposta giusta con una frase inventata accanto passa ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)). Il golden set è piccolo, di una sola famiglia e precompilato da un modello, poi verificato a mano; il report elenca queste minacce alla validità e indica quali confronti tra modelli sono equi e quali no.
+Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consumi e prezzi veri nascosti ([ADR 0033](docs/adr/0033-simulatore-di-famiglie.md)): dicono quanto le regole dell'app recuperano quelle del simulatore, senza errori di estrazione né di matching, non quanto valgono su famiglie vere. Il riepilogo in testa al report e le sezioni per livello usano il solo seme 1 (per esempio accuratezza 83,0%, risparmio 15,26 €); questo README usa le medie su 20 semi della sezione «Simulatore su più semi» dello stesso report. La chat è misurata con scorer deterministici a tolleranza numerica, senza RAGAS e senza un modello giudice: una risposta giusta con una frase inventata accanto passa ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)). Il golden set è piccolo, di una sola famiglia e precompilato da un modello, poi verificato a mano; il report elenca queste minacce alla validità e indica quali confronti tra modelli sono equi e quali no.
 
 ## 6. Guardrail e privacy
 
@@ -132,15 +142,15 @@ Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consum
 - **Costi:** tetti applicativi giornalieri, 0,50 $ per utente e 2 $ per tutti, contati dai costi registrati sui lavori e sui messaggi della chat; oltre il tetto l'app rifiuta nuovi lavori ([ADR 0030](docs/adr/0030-guardrail-contati-dai-job.md)). In più i tetti mensili nelle console dei fornitori e due interruttori (`CARICAMENTO_SCONTRINI`, `CARICAMENTO_VOLANTINI`) per spegnere i caricamenti senza deploy.
 - **Demo:** 30 lavori al giorno, contati sui soli caricamenti (uno scontrino o una pagina di volantino vale 1), e 40 domande in chat.
 - **Abuso:** registrazione chiusa; 10 caricamenti all'ora per utente; 5 MB per foto e 25 MB per PDF; accesso bloccato dopo 5 errori in 15 minuti per indirizzo ed email, e dopo 30 per solo indirizzo.
-- **Decisioni:** prezzi di riferimento, verdetti, quantità e lista sono codice deterministico, testato. Le allergie sono un filtro *fail-closed*: un prodotto con attributi non verificati è escluso e segnato «da verificare».
+- **Allergie:** filtro *fail-closed*: un prodotto con attributi non verificati è escluso e segnato «da verificare».
 
 ### Privacy
 
 - **Minimizzazione** ([ADR 0007](docs/adr/0007-minimizzazione.md)): l'immagine viene ridotta e ricodificata senza metadati (niente posizione né dispositivo); lo schema di estrazione non chiede dati di pagamento; una redazione a regex toglie dal JSON PAN mascherati, codici fiscali e codici fedeltà prima di salvarlo e prima delle tracce.
-- **Limite dichiarato:** il ritaglio manuale non è stato realizzato, quindi se la foto comprende la zona del pagamento questa arriva al provider vision (Anthropic, USA, con clausole contrattuali standard). Chi vuole tenere tutto in UE può usare `VISION_PROVIDER=mistral`, con un'accuratezza inferiore misurata nell'eval.
+- **Cosa va negli USA:** con la configurazione di produzione ad Anthropic (USA, clausole contrattuali standard) vanno le immagini di scontrini e volantini, le righe da abbinare nel matching ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) e le domande della chat con i risultati dei tool ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)). Il ritaglio manuale non è stato realizzato: se la foto comprende la zona del pagamento, arriva anche quella. Con `VISION_PROVIDER`, `TEXT_PROVIDER` e `CHAT_PROVIDER` a `mistral` tutto resta in UE, con risultati peggiori nei confronti equi dell'eval (matching e chat; per la vision il confronto non è equo).
 - **Conservazione:** l'originale caricato vive al massimo 7 giorni ed è eliminato alla conferma; restano i dati strutturati e l'estrazione grezza redatta. Su richiesta (`/privacy`), la cancellazione dell'account comprende dati e file.
 - **Tracce:** LangSmith nella regione EU, con input e output nascosti.
-- **Pagina `/privacy`** pubblica: titolare, finalità, conservazione, diritti e tabella dei fornitori con i link ai DPA (Supabase, Railway, Anthropic, Mistral, OpenRouter solo per l'eval su dati sintetici, LangSmith, Cloudflare R2).
+- **Pagina `/privacy`** pubblica: titolare, finalità, conservazione, diritti e fornitori con i link ai DPA (Supabase, Railway, Anthropic, Mistral, OpenRouter solo per l'eval, LangSmith, Cloudflare R2).
 - **Repo pubblico:** niente foto di scontrini, immagini di volantini né cassette registrate su dati reali; le cassette dei test usano immagini sintetiche. Stanno invece nel repo, per scelta ([ADR 0011](docs/adr/0011-operativita-ridotta.md), precisazione del 25/11), le **annotazioni** del golden set in `eval/golden/`: per gli scontrini veri contengono catena, data, ora, totale e righe acquistate. Le chiavi sono solo in variabili d'ambiente, con gitleaks e la push protection di GitHub.
 
 ## 7. Costi, deploy, backup
@@ -159,13 +169,16 @@ Dal report del 9/12, in dollari, con i modelli di produzione.
 
 Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il matching delle offerte di un volantino non è misurato a parte. Il simulatore delle famiglie non chiama modelli e costa zero.
 
-### Costi mensili
+### Costi reali
 
-| Voce | Stima della SPEC (§6) | Misurato |
+| Voce | Stima della SPEC (§6) | Reale |
 |---|---|---|
-| Modelli (Anthropic e Mistral) | 2–4 $ | ordine di centesimi per scontrino, pagina e domanda (tabella sopra) |
-| Railway Hobby, 1 servizio sempre acceso | 5–8 € | non riportato nel repo |
+| Anthropic, al mese | 1–2 $ | da riportare dalla console prima della consegna |
+| Mistral, al mese | 1–2 $ | da riportare dalla console prima della consegna |
+| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | da riportare dalla console prima della consegna |
 | Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
+| Un giro di `make eval` | < 1 $ | 0,13 $ l'8/12, 0,17 $ il 9/12 (report finali) |
+| Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), circa 1,30 $ via OpenRouter il 6/12 (da listino) |
 
 ### Deploy
 
@@ -177,18 +190,32 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 
 ## 8. Limiti, lavoro futuro, avvio in locale
 
-### Limiti dichiarati
+### Promesso nella SPEC e fatto
 
-- **Golden set piccolo e di una famiglia:** 10 scontrini (nessuno Eurospin o Coop), 7 pagine di volantino, 78 righe di matching, precompilati da un modello e verificati a mano. Gli intervalli sono larghi.
+| Promesso nella SPEC | Fatto |
+|---|---|
+| Golden set di 30 scontrini, 10 pagine di volantino e 200 righe di matching (§5) | 10 scontrini, 7 pagine, 78 righe e 50 coppie ([ADR 0021](docs/adr/0021-matching-a-catalogo-vuoto.md)) |
+| RAGAS sulle domande della chat sui volantini (§5) | no: scorer deterministici a tolleranza ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)) |
+| Colonna Qwen via OpenRouter nell'eval (§3.2) | sì: `qwen3-vl-8b-instruct` con altri modelli via OpenRouter, il 6/12 |
+| Bot Telegram e alert su Telegram | no: l'unico ingresso è l'upload web; il monitoraggio usa LangSmith, UptimeRobot, i tetti di spesa e il ping del backup |
+| Notebook di forecasting (statsforecast, Chronos-2, Timestral) | no |
+| Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
+
+### Limiti
+
+- **Golden set piccolo e di una famiglia:** 10 scontrini (nessuno Eurospin o Coop), 7 pagine di volantino, 78 righe di matching, precompilati da un modello e verificati a mano; gli intervalli sono larghi e i numeri di estrazione sono di un giro solo.
 - **Simulatore:** magazzino, verdetto e carrello sono misurati su famiglie simulate, senza errori di estrazione né di matching.
 - **Magazzino al livello 0:** con un solo acquisto la stima viene da una durata tipica e produce molti falsi «finito».
-- **Ritaglio manuale non realizzato:** la zona del pagamento, se fotografata, arriva al provider vision.
-- **Alert Telegram e bot Telegram non fatti:** il monitoraggio si basa su LangSmith, UptimeRobot, i tetti di spesa e il ping del backup; l'unico ingresso è l'upload web.
 - **Sessione su file nel container:** ogni deploy fa uscire gli utenti.
-- **Matching:** il golden set del matching è stato annotato durante l'implementazione, non prima; l'apprendimento dagli alias è visibile ma ancora debole sui 10 scontrini.
+- **Matching:** golden set annotato durante l'implementazione, non prima; l'apprendimento dagli alias è visibile ma ancora debole sui 10 scontrini.
 - **Esclusioni alimentari:** gli attributi derivano dal nome del prodotto, non dagli ingredienti, e non sostituiscono la lettura dell'etichetta.
-- **Forecasting:** gli esperimenti con statsforecast, Chronos-2 e Timestral previsti nei notebook non sono stati fatti.
-- Gli altri seguiti aperti (concorrenza con più worker, resi in magazzino, messaggi d'errore mancanti) sono elencati in [BACKLOG.md](BACKLOG.md).
+- Gli altri seguiti aperti (concorrenza con più worker, resi in magazzino, messaggi d'errore mancanti) sono in [BACKLOG.md](BACKLOG.md).
+
+### Cosa rifarei
+
+- Annotare il golden set prima del codice e tenerne una parte da parte: prompt `chat-v3` e `volantino-v2` sono misurati sugli stessi dati usati per scriverli.
+- Ripetere i giri fin dal primo eval: un giro solo di matching (84,8%) è sembrato migliore di quanto fosse (72,1% ± 14,0 su 6 giri a effort `medium`).
+- Mettere subito la sessione su Postgres invece che su file nel container, per non far uscire gli utenti a ogni deploy.
 
 ### Lavoro futuro (SPEC §1)
 
