@@ -224,3 +224,52 @@ def test_pochi_gruppi_estranei_si_riscrive(db, sql: Sql, monkeypatch: pytest.Mon
     asyncio.run(run())
     assert _seed(monkeypatch) == 0
     assert _conteggi(sql, DEMO)["product_group"] == 35
+
+
+def _gruppi_estranei(database_url: str, quanti: int) -> None:
+    async def run() -> None:
+        engine = create_engine(database_url, pool_size=1)
+        try:
+            fabbrica = create_session_factory(engine)
+            for i in range(quanti):
+                await gruppo(fabbrica, DEMO, nome=f"dei docenti {i}")
+        finally:
+            await engine.dispose()
+
+    asyncio.run(run())
+
+
+def test_molti_estranei_confermati_col_numero_esatto_si_riscrive(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Demo usata da più persone prima della presentazione: il rifiuto dice il numero, e
+    ripeterlo è la conferma."""
+    assert _seed(monkeypatch) == 0
+    _gruppi_estranei(db, 12)
+    assert _seed(monkeypatch) == 2
+    assert "--conferma-estranei 12" in capsys.readouterr().err
+    assert _seed(monkeypatch, "--conferma-estranei", "12") == 0
+    assert _conteggi(sql, DEMO)["product_group"] == 35
+
+
+def test_molti_estranei_con_un_numero_diverso_non_si_tocca(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    assert _seed(monkeypatch) == 0
+    _gruppi_estranei(db, 12)
+    prima = _conteggi(sql, DEMO)
+    assert _seed(monkeypatch, "--conferma-estranei", "11") == 2
+    assert "non sembra l'account demo" in capsys.readouterr().err
+    assert _conteggi(sql, DEMO) == prima
+
+
+def test_il_reseed_cancella_i_job_della_demo(db, sql: Sql, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Quota demo e limiti si contano dai `Job` dell'utente: dopo il reseed ripartono da zero."""
+    assert _seed(monkeypatch) == 0
+    sql(
+        "INSERT INTO job (id, user_id, tipo) VALUES ($1, $2, 'estrazione_scontrino')",
+        uuid.uuid4(),
+        DEMO,
+    )
+    assert _seed(monkeypatch) == 0
+    assert sql("SELECT count(*) AS n FROM job WHERE user_id = $1", DEMO)[0]["n"] == 0

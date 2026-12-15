@@ -11,9 +11,9 @@ DA_CONFIGURARE = "da configurare"
 
 TITOLO = "Privacy"
 INTRO = (
-    "Spesometro è un progetto d'esame che aiuta a gestire la spesa di casa: legge scontrini e "
-    "volantini, stima cosa sta finendo e propone una lista. Qui trovi chi tratta i tuoi dati, "
-    "per cosa, per quanto tempo e con quali fornitori."
+    "Spesometro è un progetto personale, non commerciale, che aiuta a gestire la spesa di casa: "
+    "legge scontrini e volantini, stima cosa sta finendo e propone una lista. Qui trovi chi "
+    "tratta i tuoi dati, per cosa, per quanto tempo e con quali fornitori."
 )
 
 
@@ -122,7 +122,8 @@ SUB_PROCESSOR = (
     ),
     SubProcessor(
         "OpenRouter",
-        "Solo valutazione dei modelli su dati sintetici",
+        "Solo valutazione dei modelli (6/12): scontrini del titolare e volantini pubblici, "
+        "nessun dato degli utenti",
         "USA (SCC)",
         "https://openrouter.ai/data-processing-agreement",
     ),

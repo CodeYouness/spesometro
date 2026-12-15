@@ -15,7 +15,7 @@ TESTO_DEMO = (
     "Account demo con storico sintetico, nessun dato reale. Le credenziali sono nel documento "
     "di consegna."
 )
-TESTO_REGISTRAZIONE = "Registrazione chiusa: progetto d'esame."
+TESTO_REGISTRAZIONE = "Registrazione chiusa: si entra solo su invito."
 LEGENDA = (
     "Il confronto è con quello che paghi tu, dagli scontrini.",
     "Giallo = conviene.",
