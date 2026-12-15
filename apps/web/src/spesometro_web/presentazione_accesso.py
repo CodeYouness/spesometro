@@ -12,8 +12,7 @@ TESTO_SPIEGAZIONE = (
     "casa e prepara la lista. Decidi sempre tu."
 )
 TESTO_DEMO = (
-    "Account demo con storico sintetico, nessun dato reale. Le credenziali sono nel documento "
-    "di consegna."
+    "Account demo con storico sintetico, nessun dato reale. Le credenziali si chiedono all'autore."
 )
 TESTO_REGISTRAZIONE = "Registrazione chiusa: si entra solo su invito."
 LEGENDA = (
