@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml)
 
-> **Per chi valuta.** L'app è su [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com); le credenziali dell'account demo sono nel documento di consegna. In dieci minuti:
+> **Guida rapida.** L'app è su [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com) e si entra con un account demo, su richiesta all'autore. Per farsi un'idea in dieci minuti:
 >
 > 1. il [percorso di 5 minuti](#percorso-di-5-minuti) sull'app, che finisce sulla pagina `/come-funziona`;
 > 2. le [scelte AI](#4-scelte-ai) e la [valutazione](#5-valutazione), con il [report finale](eval/reports/report-finale-2026-12-09.md);
@@ -20,11 +20,11 @@ Spesometro è un assistente per la spesa alimentare di una famiglia. Da **foto d
 
 Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il progetto non ha nulla a che fare: qui "spesometro" misura la spesa di casa.
 
-È il progetto d'esame del Master in AI Engineering (Boolean), presentato il 19 dicembre 2026. Il perimetro, le regole e le scelte sono in [SPEC.md](SPEC.md); le decisioni prese strada facendo, una per file, in [docs/adr/](docs/adr/README.md); l'avanzamento ticket per ticket in [BACKLOG.md](BACKLOG.md). A chi serve e come parla l'app: [PRODUCT.md](PRODUCT.md).
+Nasce come progetto finale del Master in AI Engineering di Boolean (dicembre 2026). Il perimetro, le regole e le scelte sono in [SPEC.md](SPEC.md); le decisioni prese strada facendo, una per file, in [docs/adr/](docs/adr/README.md); l'avanzamento ticket per ticket in [BACKLOG.md](BACKLOG.md). A chi serve e come parla l'app: [PRODUCT.md](PRODUCT.md).
 
 ## 2. Demo
 
-L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo sono nel documento di consegna e non in questo README (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota della demo prima dei docenti.
+L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo non stanno in questo README né altrove nel repo (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota giornaliera della demo. Si chiedono all'autore.
 
 L'account demo contiene uno **storico sintetico** generato da script, senza dati reali: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Una fascia su ogni pagina lo dichiara, con il conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
 
@@ -85,7 +85,7 @@ docs            ADR con indice, procedura della demo, ripristino del backup, wor
 
 Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.0, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
 
-### Scelte tecniche fuori dal programma del corso
+### Scelte tecniche meno scontate
 
 - **NiceGUI 4.0:** l'interfaccia è in Python, renderizzata dal server e montata su FastAPI nello stesso processo (`ui.run_with`), quindi il login resta lato server e il browser non porta token ([ADR 0008](docs/adr/0008-login-lato-server.md)). Adottata pochi giorni dopo il rilascio, con rischio accettato: versione pinnata, regole della 4.0 in `CLAUDE.md`, ritorno alla 3.19 solo per un bug bloccante documentato ([ADR 0003](docs/adr/0003-nicegui-4.md)). Il prezzo è un solo worker uvicorn.
 - **Supabase:** un unico servizio gratuito in UE (Francoforte) con Postgres, `pg_trgm`, pgvector, Auth e Storage; dati, coda dei lavori, checkpoint di LangGraph e vettori stanno nello stesso database (SPEC §7).
