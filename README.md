@@ -41,7 +41,7 @@ Le immagini vengono dal server di sviluppo con lo storico sintetico (`scripts/de
 3. **Matching e revisione.** Le righe vengono abbinate ai prodotti del catalogo e ai gruppi (il «bisogno», per esempio «latte UHT»). In `/revisione` restano gli abbinamenti a confidenza media: la persona conferma, corregge o rifiuta, e ogni conferma diventa un alias per la prossima volta.
 4. **Magazzino.** Ogni gruppo ha un livello (0, 1, 2) e una confidenza: «stima provvisoria» con pochi acquisti, quantità con «≈» al livello 1. «È finito» e «Ne ho ancora» correggono il tasso di consumo; «Ricalcola ora» fa subito il calcolo che di solito gira di notte.
 5. **Offerte.** `/offerte` mostra il registro per catena, con «conviene», «nella norma», «non conviene», «serve la carta» e «storico insufficiente» dove i dati non bastano.
-6. **Lista con approvazione.** In `/lista`, «Proponi» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
+6. **Lista con approvazione.** In `/lista`, «Prepara la lista» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
 7. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
 8. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
 
@@ -132,7 +132,7 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 
 ## 5. Valutazione
 
-`make eval` (a mano, mai in CI) fa un giro completo coi modelli di produzione e scrive un report unico; il più recente è [report-finale-2026-12-09.md](eval/reports/report-finale-2026-12-09.md), con le integrazioni in [report-finale-2026-12-09-integrazioni.md](eval/reports/report-finale-2026-12-09-integrazioni.md). Comandi e formato in [eval/README.md](eval/README.md).
+`make eval` (a mano, mai in CI) fa un giro completo coi modelli di produzione e scrive un report unico; il più recente è [report-finale-2026-12-09.md](eval/reports/report-finale-2026-12-09.md). Comandi, formato e quale degli altri report leggere in [eval/README.md](eval/README.md).
 
 | Modulo | Su cosa | Risultato | Incertezza |
 |---|---|---|---|

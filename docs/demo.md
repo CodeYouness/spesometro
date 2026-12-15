@@ -35,7 +35,7 @@ Entra con l'account demo e verifica:
 
 - la fascia «Account demo» con «0/30 lavori oggi» (o i lavori già fatti oggi);
 - `/revisione`: 4 abbinamenti a confidenza media (lenticchie e latte Eurospin, yogurt e prosciutto Coop);
-- `/lista`, «Proponi»: Lidl più Eurospin con risparmio di almeno 5 €, Coop scartata sotto soglia; acqua 18 L da Eurospin (le due confezioni dell'offerta), latte sotto i 4 L;
+- `/lista`, «Prepara la lista»: Lidl più Eurospin con risparmio di almeno 5 €, Coop scartata sotto soglia; acqua 18 L da Eurospin (le due confezioni dell'offerta), latte sotto i 4 L;
 - `/chat`: «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta.
 
 Il copione è coperto da `packages/db/tests/integration/test_demo_copione.py`, compreso il caso del seed del 18/12 letto il 19/12: se un test cambia, si ritocca `spesometro_db.demo.scenario`, non la procedura.

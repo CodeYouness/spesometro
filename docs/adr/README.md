@@ -1,6 +1,6 @@
 # Decisioni di architettura (ADR)
 
-Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
+Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (spesso con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
 
 Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
 
@@ -29,7 +29,7 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 | [0018](0018-validatore-delle-offerte.md) | Validatore delle offerte e offerte scartate |
 | [0019](0019-testo-grezzo-delle-pagine-v2.md) | `testo_grezzo` delle pagine: regola ricavata dalle annotazioni, prompt `volantino-v2` |
 | [0020](0020-bozza-nel-job.md) | La bozza dello scontrino vive nel `Job`; sconti di scontrino sul `Receipt` |
-| [0031](0031-chat-mistral-tool-sola-lettura.md) | Chat: Mistral con tool in sola lettura, `mistral-embed`, spesa contata anche dai messaggi |
+| [0031](0031-chat-mistral-tool-sola-lettura.md) | Chat: Mistral con tool in sola lettura, `mistral-embed`, spesa contata anche dai messaggi (in produzione Claude Haiku 5.5 dall'8/12, vedi la precisazione) |
 
 ## Valutazione
 

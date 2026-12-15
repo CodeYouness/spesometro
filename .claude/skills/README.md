@@ -6,8 +6,9 @@ Copiate da https://github.com/mattpocock/skills (commit `f72828b`, 5/12/2026), l
 Stanno nel repo così ogni sessione di Claude Code su Spesometro, sul Mac o nel cloud, le vede
 e si invocano con lo slash command. Sono 13 cartelle:
 
-- ciclo di una feature: `/grill-with-docs` (con `/grilling` e `/grill-me`, le sue varianti),
-  `/to-spec`, `/to-tickets`, `/implement-spec` (e `/implement` per un ticket solo), `/code-review`;
+- ciclo di una feature: `/grill-with-docs` (cioè `/grilling` più `/domain-modeling`; `/grill-me`
+  è il solo grilling), `/to-spec`, `/to-tickets`, `/implement-spec` (tutta la spec su un branch,
+  con sotto-sessioni; `/implement` fa un pezzo di lavoro nella sessione corrente), `/code-review`;
 - di supporto: `/tdd`, `/domain-modeling` (glossario e ADR), `/diagnosing-bugs`, `/triage`,
   `/handoff`.
 

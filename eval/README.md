@@ -9,16 +9,16 @@ nell'immagine Docker.
 
 ## Quale report leggere
 
-In `reports/` ci sono 16 file. Quelli che contano per la consegna sono due:
+In `reports/` ci sono 16 file. Per la consegna ne conta uno:
 
-- [report-finale-2026-12-09.md](reports/report-finale-2026-12-09.md): il giro completo più recente coi modelli di produzione, un modulo per sezione (estrazione, matching, magazzino, verdetto, carrello, chat), con costo reale, minacce alla validità e quali confronti tra modelli sono equi;
-- [report-finale-2026-12-09-integrazioni.md](reports/report-finale-2026-12-09-integrazioni.md): il simulatore su 20 semi e gli intervalli di Wilson sui volantini, calcolati senza chiamare modelli.
+- [report-finale-2026-12-09.md](reports/report-finale-2026-12-09.md): il giro completo più recente coi modelli di produzione, un modulo per sezione (estrazione, matching, magazzino, verdetto, carrello, chat), con il simulatore su 20 semi, costo reale, minacce alla validità e quali confronti tra modelli sono equi.
 
 Gli altri sono lo storico dei confronti che hanno portato alle scelte, e restano come prova:
 
 - `report-finale-2026-12-08.md`: il giro del giorno prima, con le metriche vecchie;
+- `report-finale-2026-12-09-integrazioni.md`: il passaggio tra i due, cioè le metriche nuove calcolate sui dati dell'8/12 senza chiamare modelli; i suoi numeri sono superati dal report del 9/12;
 - `report-golden-1-*`: prime misure del 1–2/12 su scontrini e volantini, Haiku e Mistral, prompt `volantino-v1` e `v2` (ADR 0019);
-- `report-matching-1-2026-12-05.md`: il matching nel tempo;
+- `report-matching-1-2026-12-05.md`: le metriche del matching, la curva precision–soglia e la scelta delle soglie;
 - `report-ripetizioni-1-*`: giri ripetuti del 5–6/12 per confrontare modelli ed effort (ADR 0027), compresi quelli via OpenRouter.
 
 ## `make eval`: giro completo e report finale
