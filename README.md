@@ -1,5 +1,17 @@
 # Spesometro
 
+[![CI](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml)
+
+> **Per chi valuta.** L'app è su [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com); le credenziali dell'account demo sono nel documento di consegna. In dieci minuti:
+>
+> 1. il [percorso di 5 minuti](#percorso-di-5-minuti) sull'app, che finisce sulla pagina `/come-funziona`;
+> 2. le [scelte AI](#4-scelte-ai) e la [valutazione](#5-valutazione), con il [report finale](eval/reports/report-finale-2026-12-09.md);
+> 3. il codice che decide: le regole pure in [`packages/core`](packages/core/src/spesometro_core/) (per esempio [`lista.py`](packages/core/src/spesometro_core/lista.py)), il [`Provider`](packages/core/src/spesometro_core/provider/) dei modelli, il [grafo con approvazione](apps/web/src/spesometro_web/lista/grafo.py);
+> 4. le decisioni, una per file, dall'[indice degli ADR](docs/adr/README.md);
+> 5. il metodo di lavoro con l'assistente AI: [docs/ai-workflow.md](docs/ai-workflow.md) e [una feature d'esempio](docs/esempio-feature/lista-ottimizzata/) con grill, spec e ticket.
+
+**Indice:** [1. Cos'è](#1-cosè) · [2. Demo](#2-demo) · [3. Architettura](#3-architettura) · [4. Scelte AI](#4-scelte-ai) · [5. Valutazione](#5-valutazione) · [6. Guardrail e privacy](#6-guardrail-e-privacy) · [7. Costi, deploy, backup](#7-costi-deploy-backup) · [8. Limiti, lavoro futuro, avvio in locale](#8-limiti-lavoro-futuro-avvio-in-locale)
+
 ## 1. Cos'è
 
 Spesometro è un assistente per la spesa alimentare di una famiglia. Da **foto di scontrini** e da **volantini** (Lidl, Eurospin, Coop) costruisce lo storico di prezzi e acquisti, stima cosa sta per finire in casa e propone una **lista della spesa divisa per catena**, che l'utente approva prima dell'uso. Risponde a tre domande: questa offerta conviene davvero rispetto a quanto la pago io? Cosa mi manca? In quale negozio conviene andare questa settimana?
@@ -8,13 +20,19 @@ Spesometro è un assistente per la spesa alimentare di una famiglia. Da **foto d
 
 Il nome è lo stesso di un vecchio adempimento fiscale italiano, con cui il progetto non ha nulla a che fare: qui "spesometro" misura la spesa di casa.
 
-È il progetto d'esame del Master in AI Engineering (Boolean), presentato il 19 dicembre 2026. Il perimetro, le regole e le scelte sono in [SPEC.md](SPEC.md); le decisioni prese strada facendo, una per file, in [docs/adr/](docs/adr/); l'avanzamento ticket per ticket in [BACKLOG.md](BACKLOG.md). A chi serve e come parla l'app: [PRODUCT.md](PRODUCT.md).
+È il progetto d'esame del Master in AI Engineering (Boolean), presentato il 19 dicembre 2026. Il perimetro, le regole e le scelte sono in [SPEC.md](SPEC.md); le decisioni prese strada facendo, una per file, in [docs/adr/](docs/adr/README.md); l'avanzamento ticket per ticket in [BACKLOG.md](BACKLOG.md). A chi serve e come parla l'app: [PRODUCT.md](PRODUCT.md).
 
 ## 2. Demo
 
 L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo sono nel documento di consegna e non in questo README (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota della demo prima dei docenti.
 
 L'account demo contiene uno **storico sintetico** generato da script, senza dati reali: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Una fascia su ogni pagina lo dichiara, con il conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
+
+| Home: le offerte che ti riguardano | Lista proposta, da approvare |
+|---|---|
+| ![Home con i cartellini delle offerte e il verdetto rispetto al prezzo pagato di solito](docs/img/home.png) | ![Proposta di lista divisa tra Lidl ed Eurospin, tratteggiata finché non è approvata](docs/img/lista.png) |
+
+Le immagini vengono dal server di sviluppo con lo storico sintetico (`scripts/dev_ui.py`), non da dati reali.
 
 ### Percorso di 5 minuti
 
@@ -23,7 +41,7 @@ L'account demo contiene uno **storico sintetico** generato da script, senza dati
 3. **Matching e revisione.** Le righe vengono abbinate ai prodotti del catalogo e ai gruppi (il «bisogno», per esempio «latte UHT»). In `/revisione` restano gli abbinamenti a confidenza media: la persona conferma, corregge o rifiuta, e ogni conferma diventa un alias per la prossima volta.
 4. **Magazzino.** Ogni gruppo ha un livello (0, 1, 2) e una confidenza: «stima provvisoria» con pochi acquisti, quantità con «≈» al livello 1. «È finito» e «Ne ho ancora» correggono il tasso di consumo; «Ricalcola ora» fa subito il calcolo che di solito gira di notte.
 5. **Offerte.** `/offerte` mostra il registro per catena, con «conviene», «nella norma», «non conviene», «serve la carta» e «storico insufficiente» dove i dati non bastano.
-6. **Lista con approvazione.** In `/lista`, «Proponi» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
+6. **Lista con approvazione.** In `/lista`, «Prepara la lista» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
 7. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
 8. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
 
@@ -61,7 +79,7 @@ packages/db     modelli SQLAlchemy async, migrazioni Alembic, coda, tool della c
 eval            golden set (solo annotazioni), scorer, simulatore di famiglie, report
 docker          Dockerfile multi-stage dell'immagine di produzione
 scripts         backup cifrato su R2, strumenti per lo sviluppo della UI
-docs            ADR, procedura della demo, ripristino del backup, workflow con l'AI
+docs            ADR con indice, procedura della demo, ripristino del backup, workflow con l'AI, una feature d'esempio
 .railway        configurazione di Railway come codice (railway.ts)
 ```
 
@@ -110,9 +128,11 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 
 `/come-funziona` mostra dentro l'app il grafo LangGraph generato dal codice, la pipeline dalla foto alla lista, i modelli configurati e i guardrail. Ogni lavoro mostra accanto al risultato modello, tempo e costo.
 
+![Pagina «Come funziona»: per ogni passo della pipeline chi decide, tra modello, codice e persona](docs/img/come-funziona.png)
+
 ## 5. Valutazione
 
-`make eval` (a mano, mai in CI) fa un giro completo coi modelli di produzione e scrive un report unico; il più recente è [report-finale-2026-12-09.md](eval/reports/report-finale-2026-12-09.md), con le integrazioni in [report-finale-2026-12-09-integrazioni.md](eval/reports/report-finale-2026-12-09-integrazioni.md). Comandi e formato in [eval/README.md](eval/README.md).
+`make eval` (a mano, mai in CI) fa un giro completo coi modelli di produzione e scrive un report unico; il più recente è [report-finale-2026-12-09.md](eval/reports/report-finale-2026-12-09.md). Comandi, formato e quale degli altri report leggere in [eval/README.md](eval/README.md).
 
 | Modulo | Su cosa | Risultato | Incertezza |
 |---|---|---|---|
@@ -173,9 +193,9 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 | Voce | Stima della SPEC (§6) | Reale |
 |---|---|---|
-| Anthropic, al mese | 1–2 $ | da riportare dalla console prima della consegna |
-| Mistral, al mese | 1–2 $ | da riportare dalla console prima della consegna |
-| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | da riportare dalla console prima della consegna |
+| Anthropic, al mese | 1–2 $ | 14,15 $ dal 10/11 al 9/12 per tutta l'organizzazione, sviluppo ed eval compresi; tolti gli 8,43 $ dei confronti del 5/12 restano circa 5,70 $ (console, 9/12) |
+| Mistral, al mese | 1–2 $ | 0,25 € dall'1/12 al 9/12, 640 richieste (console, 9/12) |
+| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | consumo 0,80 $, fattura 1,10 $ dall'8/11 all'8/12 (console, 9/12) |
 | Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
 | Un giro di `make eval` | < 1 $ | 0,13 $ l'8/12, 0,17 $ il 9/12 (report finali) |
 | Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), 2,40 $ spesi davvero su OpenRouter il 6/12 (lo script ne stimava 1,30: alcuni fornitori non contano le immagini) |
@@ -243,4 +263,4 @@ uv run pytest -m integration   # Postgres usa e getta in Docker, fuori dal defau
 
 ### Come è stato scritto
 
-Il codice è scritto con un assistente AI (Claude Code) sotto la guida di [SPEC.md](SPEC.md) e [CLAUDE.md](CLAUDE.md); le commit lo dichiarano con `Co-Authored-By`. Il metodo (grill, spec, ticket, implementazione, code review, revisioni con un secondo modello, deploy raggruppati) è descritto in [docs/ai-workflow.md](docs/ai-workflow.md). I ticket di dettaglio sono note locali fuori da git: per questo le commit citano numeri di ticket che su GitHub non si aprono.
+Il codice è scritto con un assistente AI (Claude Code) sotto la guida di [SPEC.md](SPEC.md) e [CLAUDE.md](CLAUDE.md); le commit lo dichiarano con `Co-Authored-By`. Il metodo (grill, spec, ticket, implementazione, code review, revisioni con un secondo modello, deploy raggruppati) è descritto in [docs/ai-workflow.md](docs/ai-workflow.md). I ticket di dettaglio sono note locali fuori da git: per questo le commit citano numeri di ticket che su GitHub non si aprono. Una feature è pubblicata per intero come esempio, con grill, spec e ticket: [docs/esempio-feature/lista-ottimizzata/](docs/esempio-feature/lista-ottimizzata/).

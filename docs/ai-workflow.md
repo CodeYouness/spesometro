@@ -1,6 +1,6 @@
 # Come è stato scritto il codice con un assistente AI
 
-Il codice di Spesometro è scritto con Claude Code, un solo assistente per il codice (SPEC §10). Le commit lo dichiarano con `Co-Authored-By`. Questa pagina descrive il metodo, non i risultati: quelli stanno in `BACKLOG.md`, negli ADR e nei report dell'eval.
+Il codice di Spesometro è scritto con Claude Code, un solo assistente per il codice (SPEC §10). Le commit lo dichiarano con `Co-Authored-By`. Questa pagina descrive il metodo, non i risultati: quelli stanno in `BACKLOG.md`, negli ADR e nei report dell'eval. Un esempio completo, con i file veri di una feature (grill, spec, ticket), è in [esempio-feature/lista-ottimizzata/](esempio-feature/lista-ottimizzata/).
 
 ## Il ciclo di una feature
 
