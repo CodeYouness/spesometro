@@ -262,13 +262,19 @@ async def scrivi_scenario(session: AsyncSession, user_id: uuid.UUID, s: Scenario
 
 
 async def ripristina_demo(
-    session_factory: async_sessionmaker[AsyncSession], *, user_id: uuid.UUID, oggi: date
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    user_id: uuid.UUID,
+    oggi: date,
+    estranei_confermati: int | None = None,
 ) -> Riepilogo:
     """Cancella i dati di `user_id` e riscrive lo scenario di `oggi`, in una transazione, poi
     ricalcola il magazzino nella stessa transazione. Chi chiama ha già controllato che
     `user_id` sia l'account demo (`DEMO_USER_ID`). Se l'utente ha più di
     `MASSIMO_GRUPPI_ESTRANEI` gruppi fuori dallo scenario solleva `NonSembraLaDemo` senza
-    scrivere nulla: protegge un account vero da un `DEMO_USER_ID` sbagliato."""
+    scrivere nulla: protegge un account vero da un `DEMO_USER_ID` sbagliato. La guardia cede
+    solo se `estranei_confermati` è il numero esatto di gruppi estranei contato qui: chi lancia
+    il comando l'ha letto nel rifiuto precedente e lo ripete (demo usata da più persone)."""
     s = scenario(oggi)
     async with session_factory() as session, session.begin():
         estranei = await session.scalar(
@@ -279,8 +285,9 @@ async def ripristina_demo(
                 ProductGroup.id.not_in([g.id for g in s.gruppi]),
             )
         )
-        if (estranei or 0) > MASSIMO_GRUPPI_ESTRANEI:
-            raise NonSembraLaDemo(estranei or 0)
+        estranei = estranei or 0
+        if estranei > MASSIMO_GRUPPI_ESTRANEI and estranei != estranei_confermati:
+            raise NonSembraLaDemo(estranei)
         await _cancella(session, user_id)
         await scrivi_scenario(session, user_id, s)
         await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
