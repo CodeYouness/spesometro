@@ -122,7 +122,8 @@ SUB_PROCESSOR = (
     ),
     SubProcessor(
         "OpenRouter",
-        "Solo valutazione dei modelli su dati sintetici",
+        "Solo valutazione dei modelli (6/12): scontrini del titolare e volantini pubblici, "
+        "nessun dato degli utenti",
         "USA (SCC)",
         "https://openrouter.ai/data-processing-agreement",
     ),
