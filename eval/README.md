@@ -7,6 +7,20 @@ nell'immagine Docker.
 - Comandi: `uv run spesometro-eval {scheletro,valida,report,estrai,matching,report-matching,chat,report-chat,simulatore,controlla,spesa,report-finale} --help`
 - `esempi/`: annotazioni sintetiche (scontrino, pagina di volantino, etichette e coppie del matching)
 
+## Quale report leggere
+
+In `reports/` ci sono 16 file. Quelli che contano per la consegna sono due:
+
+- [report-finale-2026-12-09.md](reports/report-finale-2026-12-09.md): il giro completo più recente coi modelli di produzione, un modulo per sezione (estrazione, matching, magazzino, verdetto, carrello, chat), con costo reale, minacce alla validità e quali confronti tra modelli sono equi;
+- [report-finale-2026-12-09-integrazioni.md](reports/report-finale-2026-12-09-integrazioni.md): il simulatore su 20 semi e gli intervalli di Wilson sui volantini, calcolati senza chiamare modelli.
+
+Gli altri sono lo storico dei confronti che hanno portato alle scelte, e restano come prova:
+
+- `report-finale-2026-12-08.md`: il giro del giorno prima, con le metriche vecchie;
+- `report-golden-1-*`: prime misure del 1–2/12 su scontrini e volantini, Haiku e Mistral, prompt `volantino-v1` e `v2` (ADR 0019);
+- `report-matching-1-2026-12-05.md`: il matching nel tempo;
+- `report-ripetizioni-1-*`: giri ripetuti del 5–6/12 per confrontare modelli ed effort (ADR 0027), compresi quelli via OpenRouter.
+
 ## `make eval`: giro completo e report finale
 
 `make eval` (dalla radice del repo, **mai in CI**) fa un giro completo coi modelli di
@@ -37,7 +51,7 @@ docker rm -f -v spesometro-eval-pg
 
 `matching` rigioca gli scontrini del golden set (le righe annotate, non un'estrazione) in ordine
 di data, a catalogo vuoto, con la stessa orchestrazione del `Job` di matching e il modello di
-testo scelto (`--provider` o `TEXT_PROVIDER`, default `mistral`; chiave in `MISTRAL_API_KEY` o
+testo scelto (`--provider` o `TEXT_PROVIDER`, default `anthropic`; chiave in `MISTRAL_API_KEY` o
 `ANTHROPIC_API_KEY`). Scrive `data/predizioni/<modello>/matching/rigioco.json`, fuori da git.
 `report-matching` legge i rigiochi dei modelli e scrive `eval/reports/report-matching-*.md`,
 con la sezione «Matching nel tempo»: scontrino dopo scontrino (per data), quante righe sono

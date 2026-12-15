@@ -70,10 +70,11 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S4-6 | Sottodominio `spesometro.younesslijassi.com` dichiarato in `.railway/railway.ts` | 0,5 h | fatto (9/12): PR #31 unita, ADR 0034; «Wait for CI» dichiarato nella PR #33 (aperta, nel prossimo deploy raggruppato) | — |
+| S4-6 | Sottodominio `spesometro.younesslijassi.com` dichiarato in `.railway/railway.ts` | 0,5 h | fatto (9/12): PR #31 unita, ADR 0034; «Wait for CI» dichiarato nella PR #33, unita il 9/12 con la #34 | — |
 | S4-7 | Rifiniture 01–10: `/privacy` senza ritaglio, quota demo sui soli caricamenti, blocco degli accessi per indirizzo ed email, `Job` orfani e priorità in coda, riga «modello · tempo · costo», `/come-funziona` col grafo, home a matching finito, lista approvata con «Perché così», testi e «Annulla», demo con revisione | 22 h | fatto (9/12): PR #32 unita con la #31 in un solo deploy; precisazioni ad ADR 0007, 0029, 0030 | S4-5 |
-| S4-8 | Rifiniture 10–13: reseed con `railway run` e guardia, privacy con la chat Anthropic, ritocchi della lista, eval con metriche oneste (ADR 0035) | 4,5 h | PR #34 (9/12): codice e report nel branch, merge nel prossimo deploy raggruppato | S4-7 |
+| S4-8 | Rifiniture 10–13: reseed con `railway run` e guardia, privacy con la chat Anthropic, ritocchi della lista, eval con metriche oneste (ADR 0035) | 4,5 h | fatto (9/12): PR #34 unita con la #33 in un solo deploy | S4-7 |
 | S4-9 | Documenti coerenti e README finale in 8 sezioni | 3 h | fatto (9/12), nella PR #34 | S4-8 |
+| S4-10 | Repo presentabile per la commissione: indice degli ADR, guida alla lettura e screenshot nel README, quale report leggere, una feature d'esempio pubblicata (`docs/esempio-feature/`), residui dei documenti | 3,5 h | fatto (15/12): sola documentazione, nel deploy raggruppato del 17/12 con i costi reali (PR #35) | S4-9 |
 
 ## Facoltativi
 
