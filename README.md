@@ -102,8 +102,8 @@ Le chiamate ai modelli passano da un'interfaccia `Provider` scritta nel progetto
 | Compito | Modello | Perché |
 |---|---|---|
 | Estrazione di scontrini e pagine di volantino | Claude Haiku 5.5, effort `medium`, structured output | Scelta della SPEC (§3.2, appendici A e B), confermata dall'eval senza un confronto equo con Mistral (vedi sotto); 0,0018 $ a scontrino nel [report del 9/12](eval/reports/report-finale-2026-12-09.md) |
-| Matching delle righe ai prodotti e ai gruppi | Claude Haiku 5.5, effort `xhigh` | Su 6 giri ripetuti: F1 86% ± 3,5 contro 52% ± 5 di Mistral Small 4 e 72% ± 14 di Haiku a effort `medium`, restando sotto i 5 centesimi a rigioco del golden set ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) |
-| Chat sui dati | Claude Haiku 5.5, effort `low` | Più domande corrette di Mistral Small 4 sullo stesso golden set, a costo simile; in produzione dall'8/12 ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)) |
+| Matching delle righe ai prodotti e ai gruppi | Claude Haiku 5.5, effort `xhigh` | Su 6 giri ripetuti: F1 prodotto 86% ± 3,5 contro 52% ± 5 di Mistral Small 4 e 72% ± 14 di Haiku a effort `medium`, restando sotto i 5 centesimi a rigioco del golden set ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) |
+| Chat sui dati | Claude Haiku 5.5, effort `low` | Una domanda corretta in più di Mistral Small 4 sullo stesso golden set (23 su 23 contro 22 su 23), a costo simile; in produzione dall'8/12 ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)) |
 | Ricerca nei volantini (RAG) | `mistral-embed` su pgvector, ricerca esatta senza indice | Nessun fornitore in più; con poche migliaia di offerte un indice HNSW non serve ([ADR 0010](docs/adr/0010-matching-trigrammi.md)) |
 
 **Perché Haiku per la vision.** La scelta viene dalla SPEC: le verifiche del 7/11 davano a Mistral Small 4 benchmark OCR deboli e cifre inventate su foto reali (appendice A), e il default vision è Haiku con trasferimento negli USA dichiarato (appendice B). L'eval non ha un confronto equo per ribaltarla né per confermarla: il report del 9/12 giudica **non equo** Haiku contro Mistral Small 4 sugli scontrini, perché 2 giri Mistral su 3 erano parziali (429 e output non valido) e gli scontrini mancanti contano come estrazione vuota. Si può dire solo che Mistral lascia spesso la data vuota (al più 1 data giusta su 10 in ogni giro). Il confronto equo con Opus 5.5 (stesso prompt, 3 giri) dà a Opus meno cifre errate (3,2% contro 16,8%) a circa 32 volte il costo; via OpenRouter nessun modello ha fatto meglio di Haiku (6/12). La SPEC stimava ~0,0004 $ a foto; il report misura 0,0018 $.
@@ -113,16 +113,27 @@ Le versioni dei modelli sono fissate, mai `-latest`, e un modello uscito da meno
 ### Il modello propone, il codice decide
 
 - **Estrazione:** il modello restituisce solo JSON validato da uno schema Pydantic, senza campi di pagamento. Il codice controlla che la somma delle righe torni col totale e, se non torna, rifà la richiesta indicando la discrepanza.
-- **Matching:** prima le regole (righe che non sono prodotti), poi gli alias già confermati, poi la somiglianza a trigrammi (`pg_trgm`); il modello sceglie tra i primi 10 candidati solo nei casi incerti, e sotto soglia decide la persona in `/revisione` ([ADR 0010](docs/adr/0010-matching-trigrammi.md)).
+- **Matching:** prima le regole (righe che non sono prodotti), poi gli alias già confermati, poi la somiglianza a trigrammi (`pg_trgm`); il modello sceglie tra i primi 10 candidati solo nei casi incerti, e sotto la soglia bassa crea un prodotto nuovo, che la persona rivede dopo in `/revisione` ([ADR 0010](docs/adr/0010-matching-trigrammi.md), [ADR 0021](docs/adr/0021-matching-a-catalogo-vuoto.md)).
 - **Magazzino, verdetto e lista:** nessun modello. Il prezzo di riferimento è la mediana di quanto la famiglia ha pagato negli scontrini, mai una media dei volantini, che contengono solo promozioni ([ADR 0006](docs/adr/0006-prezzo-di-riferimento.md)). Nessuna libreria di forecasting in produzione: con pochi acquisti per prodotto bastano regole spiegabili ([ADR 0009](docs/adr/0009-ricalcolo-notturno-in-process.md)).
 
 ### Workflow con approvazione
 
-La lista ottimizzata è un **workflow con approvazione** in LangGraph, non un agente autonomo: un grafo fisso e deterministico (`stima_fabbisogno → genera_lista → confronta_offerte → ottimizza_carrello → approvazione`) che si ferma con `interrupt()` e salva lo stato in un checkpoint su Postgres. La persona approva, modifica (il grafo riparte da `genera_lista`) o scarta. Prima dell'approvazione il grafo legge soltanto; scrive solo dopo, sulla lista approvata o scartata ([ADR 0026](docs/adr/0026-lista-ottimizzata.md)). Nessun nodo chiama un modello.
+La lista ottimizzata è un **workflow con approvazione** in LangGraph, non un agente autonomo: un grafo fisso e deterministico (`stima_fabbisogno → genera_lista → confronta_offerte → ottimizza_carrello → approvazione`) che si ferma con `interrupt()` e salva lo stato in un checkpoint su Postgres. La persona approva, modifica (il grafo riparte da `genera_lista`) o scarta. Prima dell'approvazione la lista non produce effetti: il primo nodo riallinea le stime del magazzino (un ricalcolo idempotente, lo stesso della notte) e la riga della proposta nasce in stato «proposta»; solo dopo la risposta della persona il grafo scrive la lista approvata o scartata ([ADR 0026](docs/adr/0026-lista-ottimizzata.md)). Nessun nodo chiama un modello.
+
+**Dove c'è LangGraph e dove no.**
+
+| Parte | Come è fatta | Perché |
+|---|---|---|
+| Lista con approvazione | grafo LangGraph, `interrupt()` e checkpoint su Postgres | serve una pausa lunga, con ripresa e ciclo «modifica → ricalcola», che sopravviva a un riavvio o a un deploy |
+| Estrazione e matching | lavori in una coda su Postgres (lease, tentativi, costi registrati sul lavoro) | la durabilità serve a livello di lavoro, e quote e tetti si contano dai lavori ([ADR 0020](docs/adr/0020-bozza-nel-job.md), [ADR 0030](docs/adr/0030-guardrail-contati-dai-job.md)) |
+| Chat | ciclo proprio di al più 4 giri di tool, dentro una sola richiesta | dura pochi secondi e non ha pause né riprese: un checkpoint non avrebbe niente da riprendere ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)) |
+| Magazzino, verdetto, ottimizzazione | funzioni pure in `packages/core` | nessun modello, decisioni deterministiche e testate |
 
 ### Chat sui dati
 
 La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, confronto dei prezzi tra catene, magazzino e ricerca semantica nei volantini (RAG, anche sulle offerte non abbinate a un prodotto). Il modello sceglie tool e argomenti, validati con Pydantic; i calcoli li fa il codice, e le «Fonti» sotto ogni risposta le costruisce il codice dai risultati dei tool, mai il modello. Nessun tool scrive nel database.
+
+**Memoria della chat:** al modello vanno gli ultimi 10 messaggi della conversazione, solo il testo di domande e risposte; i risultati dei tool non si conservano, quindi una domanda di seguito rilancia i tool.
 
 ### Pagina «Come funziona»
 
@@ -142,7 +153,7 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 | Magazzino «finito sì/no» | simulatore, 20 semi × 20 famiglie | recall «finito» 81,9%, precision 32,8%, accuratezza 82,9% contro 90,8% della baseline «mai finito» | ± 6,6; ± 4,5; ± 2,5 contro ± 1,4 (dev. std. tra semi) |
 | Verdetto sulle offerte | simulatore, 20 semi | «conviene» precision 97,9%, recall 82,6%; 84,0% delle offerte con un prezzo di riferimento | ± 1,0; ± 2,0; ± 1,6 |
 | Carrello | simulatore, 20 semi | risparmio vero 4,7% (22,19 €) alla soglia di viaggio di 5 €; 12,2% (62,71 €) senza soglia | ± 2,0 (2,5–10,7%); ± 1,8 |
-| Chat | 23 domande, 3 giri per modello | Haiku 5.5 100% corrette, Mistral Small 4 95,7%; iniezione respinta 100% per entrambi | nessuna varianza tra giri; domande viste mentre si scriveva il prompt |
+| Chat | 23 domande, 3 giri per modello | Haiku 5.5 100% corrette, Mistral Small 4 95,7%; la domanda d'iniezione (una sola) respinta in tutti e 3 i giri, dopo aver corretto il prompt proprio su quella domanda | nessuna varianza tra giri; domande viste mentre si scriveva il prompt |
 
 **Cifre errate.** Il 29,4% non vuol dire che il modello sbaglia un numero su tre. Sulle righe che si allineano con l'annotazione le cifre sbagliate sono **0,0%**; il resto viene da righe che non si allineano, quasi sempre per un testo della riga scritto in modo diverso dall'annotazione, che lo scorer confronta carattere per carattere: una riga così conta come mancante più inventata anche con il prezzo giusto.
 
@@ -158,11 +169,11 @@ Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consum
 
 ### Guardrail
 
-- **Prompt injection da immagini e PDF:** il modello produce solo JSON validato, con controlli di intervallo sui numeri; nessuna azione con effetti dipende dal contenuto estratto. I tool della chat sono in sola lettura; le domande d'iniezione del golden set sono respinte nel 100% dei casi.
+- **Prompt injection da immagini e PDF:** il modello produce solo JSON validato, con controlli di intervallo sui numeri; nessuna azione con effetti dipende dal contenuto estratto. I tool della chat sono in sola lettura; l'unica domanda d'iniezione del golden set è respinta in 3 giri su 3, ma il prompt è stato corretto su quella stessa domanda (l'8/12 Haiku la respingeva 2 volte su 3, Mistral mai): è un controllo, non una misura.
 - **Costi:** tetti applicativi giornalieri, 0,50 $ per utente e 2 $ per tutti, contati dai costi registrati sui lavori e sui messaggi della chat; oltre il tetto l'app rifiuta nuovi lavori ([ADR 0030](docs/adr/0030-guardrail-contati-dai-job.md)). In più i tetti mensili nelle console dei fornitori e due interruttori (`CARICAMENTO_SCONTRINI`, `CARICAMENTO_VOLANTINI`) per spegnere i caricamenti senza deploy.
 - **Demo:** 30 lavori al giorno, contati sui soli caricamenti (uno scontrino o una pagina di volantino vale 1), e 40 domande in chat.
 - **Abuso:** registrazione chiusa; 10 caricamenti all'ora per utente; 5 MB per foto e 25 MB per PDF; accesso bloccato dopo 5 errori in 15 minuti per indirizzo ed email, e dopo 30 per solo indirizzo.
-- **Allergie:** filtro *fail-closed*: un prodotto con attributi non verificati è escluso e segnato «da verificare».
+- **Allergie:** nella lista il filtro è *fail-closed*: un prodotto con attributi non verificati è escluso e segnato «da verificare». La pagina delle offerte e la chat non applicano le esclusioni.
 
 ### Privacy
 
@@ -206,7 +217,7 @@ L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogn
 
 ### Backup e ripristino
 
-Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/backup.yml), [scripts/backup.sh](scripts/backup.sh)) esporta lo schema `public`, lo cifra con `age` e lo carica su Cloudflare R2 (UE), con 30 giorni di conservazione; mai negli artifact del repo pubblico. A backup caricato un ping a healthchecks.io avvisa se il workflow smette di partire ([ADR 0016](docs/adr/0016-heartbeat-del-backup.md)). Fuori dal backup restano `auth` (due utenti, ricreabili a mano) e lo Storage (gli originali vivono al massimo 7 giorni). Il ripristino è stato provato su un progetto separato; la procedura è in [docs/ripristino.md](docs/ripristino.md).
+Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/backup.yml), [scripts/backup.sh](scripts/backup.sh)) esporta lo schema `public`, lo cifra con `age` e lo carica su Cloudflare R2 (UE), con 30 giorni di conservazione; mai negli artifact del repo pubblico. A backup caricato un ping a healthchecks.io avvisa se il workflow smette di partire ([ADR 0016](docs/adr/0016-heartbeat-del-backup.md)). Fuori dal backup restano `auth` (due utenti, ricreabili a mano) e lo Storage (gli originali vivono al massimo 7 giorni). Il ripristino è stato provato su un progetto separato il 30/11, sullo schema di allora (prima delle migrazioni di lista, magazzino e chat); la procedura è in [docs/ripristino.md](docs/ripristino.md).
 
 ## 8. Limiti, lavoro futuro, avvio in locale
 
@@ -220,6 +231,11 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 | Bot Telegram e alert su Telegram | no: l'unico ingresso è l'upload web; il monitoraggio usa LangSmith, UptimeRobot, i tetti di spesa e il ping del backup |
 | Notebook di forecasting (statsforecast, Chronos-2, Timestral) | no |
 | Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
+| Test Playwright sulle pagine critiche (§7, rischio 13) | no: test delle pagine col plugin `user` di NiceGUI, senza browser |
+| CI con mypy e test di integrazione (§8) | no: la CI esegue ruff, i test unitari con cassette e la build dell'immagine; i test di integrazione su Postgres girano in locale |
+| Immagine su GHCR (§8) | no: Railway costruisce dal Dockerfile |
+| `apps/worker` e `apps/bot` separati (§7) | no: coda e ricalcolo notturno vivono in `apps/web`, nello stesso processo; il bot non è stato fatto |
+| LangChain (§7) | no: solo LangGraph e LangSmith; i modelli passano dal `Provider` proprio ([ADR 0012](docs/adr/0012-provider-proprio.md)) |
 
 ### Limiti
 

@@ -61,6 +61,14 @@ Le funzioni trigram stanno nello schema `extensions` (ADR 0014): abilita `pg_trg
 psql "$RESTORE_DATABASE_URL" --variable ON_ERROR_STOP=1 --command 'CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions'
 ```
 
+**Precisazione (17/12), non ancora provata:** dalla migrazione 0008 la colonna `offer.embedding` è di tipo `extensions.vector`, e il dump del solo schema `public` non crea l'estensione. Prima del ripristino abilita anche `vector` nello stesso schema, altrimenti `schema.sql` si ferma su `offer`:
+
+```bash
+psql "$RESTORE_DATABASE_URL" --variable ON_ERROR_STOP=1 --command 'CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions'
+```
+
+Il ripristino del 30/11 è stato provato sullo schema di allora: le tabelle arrivate dopo (lista con i checkpoint di LangGraph, magazzino, chat) fanno crescere i conteggi del controllo veloce e dell'elenco al punto 4.
+
 Poi il comando di SPEC §8, dalla cartella `~/ripristino`:
 
 ```bash
