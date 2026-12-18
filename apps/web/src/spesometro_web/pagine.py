@@ -34,7 +34,6 @@ from spesometro_web.matching.riprova import (
 )
 from spesometro_web.orologio import Orologio
 from spesometro_web.presentazione_accesso import (
-    TESTO_DEMO,
     TESTO_REGISTRAZIONE,
     mostra_presentazione,
 )
@@ -187,7 +186,6 @@ def registra_pagine(
                 ui.button("Accedi", on_click=prova).props(
                     "unelevated no-caps color=primary"
                 ).classes("w-full sc-bottone-accedi").mark("accedi")
-                ui.label(TESTO_DEMO).classes("sc-fascia-demo sc-etichetta sc-nota-demo")
                 with ui.row().classes("w-full justify-between items-center"):
                     ui.label(TESTO_REGISTRAZIONE).classes("text-sm sc-secondario")
                     ui.link("Privacy", PERCORSO_PRIVACY).classes("text-sm").mark("link-privacy")

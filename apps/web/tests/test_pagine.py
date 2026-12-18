@@ -249,5 +249,5 @@ async def test_la_pagina_di_accesso_dice_cosa_fa_l_app(user: User) -> None:
 
     await user.should_see(TESTO_FRASE)
     await user.should_see(marker="esempio")
-    await user.should_see("Account demo con storico sintetico")
+    await user.should_not_see("Account demo")
     await user.should_see(marker="link-privacy")
