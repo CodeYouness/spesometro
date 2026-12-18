@@ -17,6 +17,13 @@ INTRO = (
 )
 
 
+# ADR 0036: il riuso della lettura dei volantini tra account.
+TESTO_RIUSO_VOLANTINI = (
+    "Le offerte lette da un volantino possono essere riusate per un altro account che carica "
+    "lo stesso identico file; nessun altro dato passa tra account."
+)
+
+
 @dataclass(frozen=True, slots=True)
 class Sezione:
     titolo: str
@@ -41,6 +48,7 @@ SEZIONI = (
             "offerte estratte; catalogo, magazzino, liste e preferenze (catene, carte fedeltà, "
             "allergie e diete che scegli di indicare); le domande e le risposte della chat; "
             "l'account (email e identificativo).",
+            TESTO_RIUSO_VOLANTINI,
         ),
     ),
     Sezione(

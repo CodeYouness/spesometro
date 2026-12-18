@@ -68,6 +68,10 @@ Marchio o cooperativa sotto cui esce un `Flyer` (es. Coop Alleanza 3.0, Ipercoop
 Prezzo di un prodotto in un `Flyer`, con il testo grezzo del volantino, marca, confezione, validità propria (`validità_da/a`), prezzo a confezione e unitario, prezzo barrato, sconto dichiarato e `condizione`; si abbina a un `ProductGroup` (ADR 0023) e resta «non mappata» finché non ne ha uno. Un volantino non crea mai prodotti né gruppi.
 _Avoid_: promozione, volantino
 
+**Riuso della lettura**:
+Copia, alla conferma della testata, delle `Offer` di un `Flyer` di un altro account con lo stesso `sha256`, letto per intero, con la stessa catena e le stesse date: si copia solo il contenuto (testo, prezzi, confezione, validità, condizione), mai l'abbinamento né l'embedding, che rifà il `matching_volantino` dell'utente. Nessuna pagina riletta e nessun lavoro della quota (ADR 0036).
+_Avoid_: volantino condiviso, catalogo condiviso (ogni account ha le sue righe), doppione (il doppione è sempre dello stesso utente)
+
 **`condizione`**:
 Vincolo a cui vale il prezzo di una `Offer`: `nessuna`, `carta_fedelta` (anche i prezzi per soci) o `multi_acquisto` (con `quantità_minima`).
 

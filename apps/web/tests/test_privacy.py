@@ -44,6 +44,15 @@ async def test_senza_login_la_pagina_mostra_titolare_e_contatto(user: User) -> N
     await user.should_see("Garante per la protezione dei dati personali")
 
 
+async def test_la_pagina_dice_del_riuso_dei_volantini_tra_account(user: User) -> None:
+    await user.open("/privacy")
+
+    await user.should_see(
+        "Le offerte lette da un volantino possono essere riusate per un altro account che carica "
+        "lo stesso identico file; nessun altro dato passa tra account."
+    )
+
+
 async def test_senza_variabili_la_pagina_dice_da_configurare(user: User) -> None:
     await user.open("/privacy")
 
