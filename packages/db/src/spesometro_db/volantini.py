@@ -581,6 +581,9 @@ class VolantinoLetto:
     """Offerte scartate dall'estrazione per motivo, dai `risultato` delle pagine fatte."""
     consumo: "ConsumoPagine | None" = None
     """Modello, durata e costo delle pagine (rifiniture 05); `None` se nessuna pagina li ha."""
+    riusate: int | None = None
+    """Offerte copiate da una lettura già fatta da un altro account (ADR 0036); `None` se il
+    volantino è stato letto pagina per pagina."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -635,6 +638,29 @@ async def _conteggi_pagine(
     }
 
 
+async def _offerte_riusate(
+    session: AsyncSession, *, user_id: uuid.UUID, flyer_ids: Sequence[uuid.UUID]
+) -> dict[uuid.UUID, int]:
+    """`offerte_riusate` dal `risultato` delle preparazioni confermate dell'utente, per
+    volantino: solo quelli nati da un riuso della lettura (ADR 0036)."""
+    if not flyer_ids:
+        return {}
+    righe = (
+        await session.execute(
+            select(
+                Job.risultato[CHIAVE_FLYER_ID].astext,
+                Job.risultato[CHIAVE_OFFERTE_RIUSATE].astext,
+            ).where(
+                Job.user_id == user_id,
+                Job.tipo == TIPO_PREPARAZIONE,
+                Job.risultato[CHIAVE_FLYER_ID].astext.in_([str(f) for f in flyer_ids]),
+                Job.risultato.has_key(CHIAVE_OFFERTE_RIUSATE),
+            )
+        )
+    ).all()
+    return {uuid.UUID(flyer): int(n) for flyer, n in righe}
+
+
 def _somma_consumo(somma: list[Any], risultato: dict[str, Any]) -> None:
     modello = risultato.get("modello")
     if isinstance(modello, str) and modello:
@@ -683,6 +709,9 @@ async def volantini_dell_utente(
         conteggi = await _conteggi_pagine(
             session, user_id=user_id, flyer_ids=[r[0].id for r in righe]
         )
+        riusate = await _offerte_riusate(
+            session, user_id=user_id, flyer_ids=[r[0].id for r in righe]
+        )
     return [
         VolantinoLetto(
             id=f.id,
@@ -699,6 +728,7 @@ async def volantini_dell_utente(
             abbinate=n_abbinate,
             scartate=conteggi[f.id][1],
             consumo=conteggi[f.id][2],
+            riusate=riusate.get(f.id),
         )
         for f, n_offerte, n_abbinate in righe
     ]

@@ -59,6 +59,11 @@ def testo_avanzamento(pagine: ConteggiPagine) -> str:
     return testo
 
 
+def testo_riusate(offerte: int) -> str:
+    """Al posto dell'avanzamento, per un volantino nato dal riuso della lettura (ADR 0036)."""
+    return f"Offerte riusate da una lettura già fatta: {offerte} (nessuna pagina riletta)"
+
+
 def testo_pagine_fallite(numero: int) -> str:
     return f"{numero} {'pagina fallita' if numero == 1 else 'pagine fallite'}"
 

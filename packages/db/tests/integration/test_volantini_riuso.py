@@ -28,6 +28,7 @@ from spesometro_db.volantini import (
     riuso_previsto,
     salva_offerte_pagina,
     stacca_offerta,
+    volantini_dell_utente,
 )
 from sqlalchemy import RowMapping, insert, text, update
 
@@ -174,6 +175,11 @@ async def test_donatore_completo_copia_le_offerte_senza_job_di_pagina(fabbrica: 
     [flyer] = await _righe(fabbrica, "SELECT * FROM flyer WHERE id = :i", i=esito.flyer_id)
     assert (flyer["user_id"], flyer["numero_pagine"], flyer["sha256"]) == (io, 3, IMPRONTA)
     assert donato != esito.flyer_id
+    # La pagina del volantino lo dice (ticket 04); il volantino del donatore no.
+    [letto] = await volantini_dell_utente(fabbrica, user_id=io)
+    assert (letto.riusate, letto.offerte, letto.pagine.totale) == (3, 3, 0)
+    [suo] = await volantini_dell_utente(fabbrica, user_id=altro)
+    assert suo.riusate is None
 
 
 # 2 -------------------------------------------------------------------------------------------

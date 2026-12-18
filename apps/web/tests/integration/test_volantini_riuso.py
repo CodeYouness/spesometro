@@ -103,6 +103,8 @@ async def test_lo_stesso_pdf_letto_da_un_altro_account_si_riusa(
     user.find(marker="conferma-testata").click()
 
     await user.should_see("Offerte salvate: 2", retries=ATTESA)
+    await user.should_see("Offerte riusate da una lettura già fatta: 2 (nessuna pagina riletta)")
+    await user.should_not_see(marker="volantino-avanzamento")
     assert chiamate == 1  # solo la testata
     assert storage_volantini.oggetti == {}
     assert (
