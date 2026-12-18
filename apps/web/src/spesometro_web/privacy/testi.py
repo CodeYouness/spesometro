@@ -83,8 +83,8 @@ SEZIONI = (
     Sezione(
         "Account demo",
         (
-            "L'account demo contiene solo uno storico sintetico generato da script: "
-            "nessun dato reale.",
+            "L'account demo contiene uno storico sintetico generato da script: nessun dato "
+            "reale di persone. Gli unici contenuti veri sono volantini pubblici delle catene.",
         ),
     ),
 )
