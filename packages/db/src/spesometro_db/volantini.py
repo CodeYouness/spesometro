@@ -1,12 +1,14 @@
 """Volantini nel database: conferma della testata, offerte delle pagine, letture, eliminazione.
 
-Spec del salvataggio dei volantini, ADR 0023. Ogni query filtra per `user_id`. I `Job` della
-feature sono quattro tipi della coda comune (`coda.py`):
+Spec del salvataggio dei volantini, ADR 0023. Ogni query filtra per `user_id`, tranne
+`volantino_da_riusare`: l'unica lettura tra utenti del codice (riuso della lettura, ADR 0036).
+I `Job` della feature sono quattro tipi della coda comune (`coda.py`):
 
 - `preparazione_volantino`: payload `impronta`, `formato` (`pdf` | `immagini`), `pdf` (percorso
   del PDF o `None`) e `pagine` (percorsi delle immagini caricate); `risultato` con `esito`
   (`EsitoPreparazione`), `pagine`, `numero_pagine`, la testata proposta e, confermata,
-  `flyer_id`. Il `Flyer` non esiste prima della conferma.
+  `flyer_id` (più `offerte_riusate` se le offerte sono state copiate da un altro account,
+  ADR 0036). Il `Flyer` non esiste prima della conferma.
 - `estrazione_pagina_volantino`: payload `flyer_id`, `pagina` (da 1), `percorso`.
 - `matching_volantino`: payload `flyer_id`; `matching_offerte_valide`: payload vuoto.
 
@@ -26,7 +28,21 @@ from spesometro_core.numeri import decimale_dal_json
 from spesometro_core.offerte_volantino import offerta_da_salvare
 from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
-from sqlalchemy import ColumnElement, and_, delete, func, insert, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    Text,
+    and_,
+    cast,
+    delete,
+    exists,
+    func,
+    insert,
+    literal,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.coda import accoda_in_sessione
@@ -43,6 +59,43 @@ CHIAVE_ESITO = "esito"
 CHIAVE_FLYER_ID = "flyer_id"
 CHIAVE_PAGINE = "pagine"
 CHIAVE_IMPRONTA = "impronta"
+CHIAVE_OFFERTE_RIUSATE = "offerte_riusate"
+
+# Riuso della lettura (ADR 0036): le colonne di contenuto di un'`Offer` che si copiano dal
+# volantino di un altro account; le altre prendono valori nuovi o restano `NULL`.
+COLONNE_OFFERTA_COPIATE = (
+    "pagina",
+    "testo_grezzo",
+    "marca",
+    "prezzo_confezione",
+    "prezzo_unitario",
+    "unita",
+    "confezione_quantita",
+    "confezione_unita",
+    "prezzo_barrato",
+    "sconto_dichiarato",
+    "validita_da",
+    "validita_a",
+    "condizione",
+    "quantita_minima",
+    "limite_pezzi",
+)
+# Valori nuovi (`id`, `user_id`, `flyer_id`, `fonte`, `fonte_id`, `stato`, `acquisito_il`) o
+# `NULL` (abbinamento ed embedding sono dell'utente: li rifà il suo `matching_volantino`).
+COLONNE_OFFERTA_ESCLUSE = (
+    "id",
+    "user_id",
+    "flyer_id",
+    "fonte",
+    "fonte_id",
+    "stato",
+    "acquisito_il",
+    "group_id",
+    "product_id",
+    "gruppo_rifiutato_id",
+    "confidenza",
+    "embedding",
+)
 
 IN_CORSO = (StatoJob.PENDING.value, StatoJob.RUNNING.value)
 
@@ -120,8 +173,9 @@ class VolantinoSalvato:
 
 @dataclass(frozen=True, slots=True)
 class Confermato:
-    """Il `Flyer` è nato. `pagine_da_eliminare`: con `incluso` falso, tutte le pagine (nessuna
-    estrazione); altrimenti nessuna (le elimina il `Job` di ogni pagina)."""
+    """Il `Flyer` è nato. `pagine_da_eliminare`: con `incluso` falso o con le offerte riusate
+    da un altro account, tutte le pagine (nessuna estrazione); altrimenti nessuna (le elimina
+    il `Job` di ogni pagina)."""
 
     flyer_id: uuid.UUID
     pagine_da_eliminare: tuple[str, ...] = ()
@@ -155,6 +209,127 @@ async def volantino_con_impronta(
     return None if riga is None else VolantinoSalvato(*riga)
 
 
+async def volantino_da_riusare(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    impronta: str,
+    testata: TestataConfermata,
+    blocca: bool = True,
+) -> tuple[uuid.UUID, uuid.UUID] | None:
+    """`(user_id, flyer_id)` di un volantino di un **altro** account da cui copiare le offerte,
+    o `None` (riuso della lettura, ADR 0036).
+
+    È l'unica query tra utenti del codice: guarda i `Flyer` degli altri account e non
+    restituisce nulla del loro contenuto, solo gli identificativi. Un donatore valido ha lo
+    stesso `sha256`, è `incluso`, ha almeno un'`Offer`, nessun `Job` di pagina diverso da
+    `done` (in coda, in corso o fallito) e la stessa catena e le stesse date della testata
+    confermata: le date mancanti delle offerte sono riempite con quelle del `Flyer`, quindi con
+    date diverse la copia sarebbe sbagliata. Un volantino che è a sua volta una copia (zero
+    `Job` di pagina) vale come donatore.
+
+    Con `blocca` il `Flyer` del donatore resta in `FOR SHARE` fino al commit: un'eliminazione
+    concorrente aspetta o è già avvenuta.
+    """
+    pagina_aperta = (
+        select(Job.id)
+        .where(
+            Job.user_id == Flyer.user_id,
+            Job.tipo == TIPO_PAGINA,
+            Job.payload[CHIAVE_FLYER_ID].astext == cast(Flyer.id, Text),
+            Job.stato != StatoJob.DONE.value,
+        )
+        .correlate(Flyer)
+    )
+    con_offerte = (
+        select(Offer.id)
+        .where(Offer.user_id == Flyer.user_id, Offer.flyer_id == Flyer.id)
+        .correlate(Flyer)
+    )
+    query = (
+        select(Flyer.user_id, Flyer.id)
+        .where(
+            Flyer.sha256 == impronta,
+            Flyer.user_id != user_id,
+            Flyer.incluso.is_(True),
+            Flyer.catena == testata.catena.value,
+            Flyer.validita_da == testata.validita_da,
+            Flyer.validita_a == testata.validita_a,
+            exists(con_offerte),
+            ~exists(pagina_aperta),
+        )
+        .order_by(Flyer.id)
+        .limit(1)
+    )
+    if blocca:
+        query = query.with_for_update(read=True, of=Flyer)
+    riga = (await session.execute(query)).one_or_none()
+    return None if riga is None else (riga[0], riga[1])
+
+
+async def riuso_previsto(
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    job_id: uuid.UUID,
+    testata: TestataConfermata,
+) -> bool:
+    """Vero se la conferma di questa preparazione dell'utente, con questa testata, copierà le
+    offerte di un altro account invece di accodare i `Job` di pagina: la conferma allora non
+    consuma la quota (ADR 0036). Senza lock: tra il controllo e la conferma il donatore può
+    sparire, e il volantino parte per la strada normale (limite accettato in ADR 0030)."""
+    if not testata.incluso:
+        return False
+    async with session_factory() as session:
+        payload = await session.scalar(
+            select(Job.payload).where(
+                Job.id == job_id,
+                Job.user_id == user_id,
+                Job.tipo == TIPO_PREPARAZIONE,
+                Job.stato == StatoJob.DONE.value,
+                Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value,
+            )
+        )
+        impronta = (payload or {}).get(CHIAVE_IMPRONTA)
+        if not impronta:
+            return False
+        donatore = await volantino_da_riusare(
+            session, user_id=user_id, impronta=impronta, testata=testata, blocca=False
+        )
+    return donatore is not None
+
+
+async def _copia_offerte(
+    session: AsyncSession,
+    *,
+    donatore: tuple[uuid.UUID, uuid.UUID],
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+) -> int:
+    """`INSERT … SELECT` delle offerte del donatore nel `Flyer` dell'utente: le colonne di
+    contenuto copiate, stato `auto`, fonte `volantino`; gruppo, prodotto, rifiuto, confidenza
+    ed embedding `NULL`. Le righe del donatore sono solo lette. Restituisce quante."""
+    colonne = [getattr(Offer, c) for c in COLONNE_OFFERTA_COPIATE]
+    righe = await session.execute(
+        insert(Offer)
+        .from_select(
+            ["id", "user_id", "flyer_id", "fonte", "fonte_id", "stato", *COLONNE_OFFERTA_COPIATE],
+            select(
+                func.gen_random_uuid(),
+                literal(user_id, UUID(as_uuid=True)),
+                literal(flyer_id, UUID(as_uuid=True)),
+                literal(Fonte.VOLANTINO.value),
+                literal(flyer_id, UUID(as_uuid=True)),
+                literal(StatoProvenienza.AUTO.value),
+                *colonne,
+            ).where(Offer.user_id == donatore[0], Offer.flyer_id == donatore[1]),
+            include_defaults=False,
+        )
+        .returning(Offer.id)
+    )
+    return len(righe.all())
+
+
 async def conferma_testata(
     session_factory: FabbricaSessioni,
     *,
@@ -164,6 +339,11 @@ async def conferma_testata(
 ) -> EsitoConferma:
     """Nella stessa transazione: il `Flyer` (con `numero_pagine`), un `Job` di pagina per ogni
     pagina se `incluso`, e l'esito `confermata` con `flyer_id` nel `risultato` della preparazione.
+
+    Se un altro account ha già letto per intero lo stesso file con la stessa catena e le
+    stesse date (`volantino_da_riusare`, ADR 0036), al posto dei `Job` di pagina si copiano le
+    sue offerte e si accoda subito il `matching_volantino` dell'utente; nel `risultato` va
+    `offerte_riusate` e tutte le pagine sono da eliminare.
 
     Il `Job` di preparazione resta bloccato fino al commit: una seconda conferma o uno scarto
     concorrenti trovano l'esito già cambiato. Un volantino con la stessa impronta già salvato
@@ -206,29 +386,43 @@ async def conferma_testata(
             )
             .returning(Flyer.id)
         )
+        esito: list[Any] = [
+            CHIAVE_ESITO,
+            EsitoPreparazione.CONFERMATA.value,
+            CHIAVE_FLYER_ID,
+            str(flyer_id),
+        ]
+        riusate: int | None = None
         if testata.incluso:
-            for numero, percorso in enumerate(pagine, start=1):
+            donatore = await volantino_da_riusare(
+                session, user_id=user_id, impronta=impronta, testata=testata
+            )
+            if donatore is not None:
+                riusate = await _copia_offerte(
+                    session, donatore=donatore, user_id=user_id, flyer_id=flyer_id
+                )
                 await accoda_in_sessione(
                     session,
                     user_id=user_id,
-                    tipo=TIPO_PAGINA,
-                    payload=payload_pagina(flyer_id, numero, percorso),
+                    tipo=TIPO_MATCHING_VOLANTINO,
+                    payload={CHIAVE_FLYER_ID: str(flyer_id)},
                 )
+                esito += [CHIAVE_OFFERTE_RIUSATE, riusate]
+            else:
+                for numero, percorso in enumerate(pagine, start=1):
+                    await accoda_in_sessione(
+                        session,
+                        user_id=user_id,
+                        tipo=TIPO_PAGINA,
+                        payload=payload_pagina(flyer_id, numero, percorso),
+                    )
         await session.execute(
             update(Job)
             .where(Job.id == job_id)
-            .values(
-                risultato=Job.risultato.op("||")(
-                    func.jsonb_build_object(
-                        CHIAVE_ESITO,
-                        EsitoPreparazione.CONFERMATA.value,
-                        CHIAVE_FLYER_ID,
-                        str(flyer_id),
-                    )
-                )
-            )
+            .values(risultato=Job.risultato.op("||")(func.jsonb_build_object(*esito)))
         )
-    return Confermato(flyer_id, () if testata.incluso else tuple(pagine))
+    estratto = testata.incluso and riusate is None
+    return Confermato(flyer_id, () if estratto else tuple(pagine))
 
 
 def valori_offerta(
