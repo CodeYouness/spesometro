@@ -51,6 +51,7 @@ Dettagli in `docs/adr/`.
 - **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
 - **App su `spesometro.younesslijassi.com`** (dominio personalizzato Railway, dichiarato in `.railway/railway.ts`; il dominio `*.up.railway.app` resta attivo; nessun proxy Cloudflare). → `0034-sottodominio-spesometro.md`
 - **Eval senza RAGAS**: scorer deterministici a tolleranza numerica, cifre errate separate tra righe allineate e non, intervalli (bootstrap, Wilson, 20 semi), baseline «mai finito» per il magazzino. → `0035-eval-senza-ragas-scorer-a-tolleranza.md`
+- **Riuso della lettura dei volantini tra account**: alla conferma, stesso `sha256` letto per intero da un altro account con stessa catena e date → copia delle offerte (contenuto, mai abbinamento né embedding), nessun `Job` di pagina, conferma `SENZA_QUOTA`; `volantino_da_riusare` è l'unica query tra utenti. → `0036-riuso-della-lettura-dei-volantini.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

@@ -167,7 +167,9 @@ async def cerca_doppione(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, impronta: str
 ) -> Doppione | None:
     """Il doppione per impronta tra i dati dell'utente, mai di altri; `None`: procedi. Vince il
-    `Flyer` salvato sulla preparazione aperta."""
+    `Flyer` salvato sulla preparazione aperta. Lo stesso file su un altro account non è un
+    doppione: alla conferma può valere come riuso della lettura (`volantino_da_riusare`, ADR
+    0036), che è un'altra cosa."""
     async with session_factory() as session:
         salvato = await volantino_con_impronta(session, user_id=user_id, impronta=impronta)
         if salvato is not None:

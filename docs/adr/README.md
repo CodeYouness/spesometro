@@ -12,6 +12,7 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 | [0006](0006-prezzo-di-riferimento.md) | Prezzo di riferimento dagli scontrini |
 | [0022](0022-magazzino-e-lista-in-s2.md) | Magazzino ai livelli 0–1 e lista per catena prima delle offerte |
 | [0023](0023-offerte-per-gruppo.md) | Le offerte si abbinano ai gruppi; il volantino non crea catalogo |
+| [0036](0036-riuso-della-lettura-dei-volantini.md) | Riuso della lettura dei volantini: lo stesso file su un altro account copia le offerte, l'abbinamento resta per utente |
 | [0024](0024-verdetto-a-confezione.md) | Verdetto sulle offerte: confronto a confezione per i gruppi al pezzo |
 | [0026](0026-lista-ottimizzata.md) | Lista ottimizzata: prezzo per catena, soglia di viaggio, scorta extra e approvazione nel grafo |
 | [0029](0029-magazzino-completo.md) | Magazzino completo: feedback come consumo osservato, livello 2, ricalcolo notturno come Job |

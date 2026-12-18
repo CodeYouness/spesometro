@@ -47,7 +47,7 @@ def _cartellino_d_esempio() -> None:
     ):
         with ui.row().classes("w-full justify-between no-wrap"):
             etichetta("Eurospin")
-            etichetta("fino al 13/12")
+            etichetta("esempio")
         ui.label("Caffè macinato per moka 250 g").classes("text-base font-semibold leading-tight")
         with ui.row().classes("w-full justify-between items-end no-wrap"):
             ui.label("2,24 €").classes("sc-prezzo")

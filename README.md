@@ -198,7 +198,7 @@ Dal report del 9/12, in dollari, con i modelli di produzione.
 | Una domanda in chat, embedding compreso | 0,0008 $ | 2,6 s | 23 domande a 0,019 $ per giro |
 | Un giro completo di `make eval` | 0,17 $ | — | Anthropic 0,12 $, Mistral 0,05 $ |
 
-Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il matching delle offerte di un volantino non è misurato a parte. Il simulatore delle famiglie non chiama modelli e costa zero.
+Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il matching delle offerte di un volantino non è misurato a parte. Un volantino già letto per intero da un altro account (stesso identico file, stessa catena e date) non si rilegge: le offerte si copiano e si paga solo la testata e l'abbinamento ai propri prodotti ([ADR 0036](docs/adr/0036-riuso-della-lettura-dei-volantini.md)). Il simulatore delle famiglie non chiama modelli e costa zero.
 
 ### Costi reali
 

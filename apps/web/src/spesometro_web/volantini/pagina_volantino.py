@@ -41,6 +41,7 @@ from spesometro_web.volantini.pagina_preparazione import PREFISSO_VOLANTINO
 from spesometro_web.volantini.testi import (
     NOMI_TIPO_TESTO,
     testo_avanzamento,
+    testo_riusate,
     testo_scartate,
     testo_stato,
     testo_validita,
@@ -78,7 +79,10 @@ def mostra_volantino(
     stato = stato_di(volantino)
     ui.label(testo_stato(stato, volantino.pagine.fallite)).mark("volantino-stato")
     if volantino.incluso:
-        ui.label(testo_avanzamento(volantino.pagine)).mark("volantino-avanzamento")
+        if volantino.riusate is not None:
+            ui.label(testo_riusate(volantino.riusate)).mark("volantino-riusate")
+        else:
+            ui.label(testo_avanzamento(volantino.pagine)).mark("volantino-avanzamento")
         ui.label(f"Offerte salvate: {volantino.offerte}").mark("volantino-offerte")
         ui.label(f"Offerte abbinate ai tuoi gruppi: {volantino.abbinate}").mark(
             "volantino-abbinate"
