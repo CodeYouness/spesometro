@@ -2,7 +2,6 @@
 
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
-- la fascia «storico sintetico» per l'account demo (ADR 0028);
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
   menu (Volantini, Revisione, Preferenze, Come funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
@@ -14,7 +13,7 @@ un test controlla che coincidano con le costanti delle pagine.
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
 `link-chat`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`, `link-preferenze`,
 `link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`, `barra-<voce>`,
-`barra-foto`, `fascia-demo`.
+`barra-foto`.
 """
 
 import uuid
@@ -22,7 +21,6 @@ from dataclasses import dataclass
 
 from nicegui import app, ui
 
-from spesometro_web.demo import fascia_demo
 from spesometro_web.privacy.testi import PERCORSO_PRIVACY
 from spesometro_web.sessione import CHIAVE_EMAIL
 
@@ -116,43 +114,44 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
         app.storage.user.clear()
         ui.navigate.to(LOGIN)
 
-    with ui.header(fixed=False).classes("sc-testata column no-wrap q-pa-none"):
-        with ui.element("div").classes("sc-testata-riga"):
-            ui.link("SPESOMETRO", HOME).classes("sc-logotipo").mark("link-home")
-            with ui.element("nav").classes("sc-voci sc-solo-desktop").props('aria-label="Sezioni"'):
-                for voce in VOCI_DESKTOP:
-                    ui.link(voce.testo, voce.percorso).classes(
-                        _classi_voce("sc-voce", voce_attiva(percorso, voce.percorso))
-                    ).mark(voce.marker)
-            ui.space().classes("sc-solo-telefono")
-            ui.link("Carica scontrino", CARICAMENTO).classes(
-                "sc-bottone-nero sc-solo-desktop"
-            ).mark("link-caricamento")
-            with (
-                ui.button(icon="menu")
-                .props('flat round dense aria-label="Altro" color="dark"')
-                .mark("menu"),
-                ui.menu().props('anchor="bottom right" self="top right" square'),
+    with (
+        ui.header(fixed=False).classes("sc-testata column no-wrap q-pa-none"),
+        ui.element("div").classes("sc-testata-riga"),
+    ):
+        ui.link("SPESOMETRO", HOME).classes("sc-logotipo").mark("link-home")
+        with ui.element("nav").classes("sc-voci sc-solo-desktop").props('aria-label="Sezioni"'):
+            for voce in VOCI_DESKTOP:
+                ui.link(voce.testo, voce.percorso).classes(
+                    _classi_voce("sc-voce", voce_attiva(percorso, voce.percorso))
+                ).mark(voce.marker)
+        ui.space().classes("sc-solo-telefono")
+        ui.link("Carica scontrino", CARICAMENTO).classes("sc-bottone-nero sc-solo-desktop").mark(
+            "link-caricamento"
+        )
+        with (
+            ui.button(icon="menu")
+            .props('flat round dense aria-label="Altro" color="dark"')
+            .mark("menu"),
+            ui.menu().props('anchor="bottom right" self="top right" square'),
+        ):
+            ui.label(app.storage.user.get(CHIAVE_EMAIL, "")).classes(
+                "sc-etichetta q-px-md q-pt-sm q-pb-xs"
+            ).mark("email-utente")
+            ui.separator()
+            for testo, destinazione, marker in (
+                ("Volantini", VOLANTINI, "menu-volantini"),
+                ("Revisione", REVISIONE, "link-revisione"),
+                ("Preferenze", PREFERENZE, "link-preferenze"),
+                ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
+                ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
             ):
-                ui.label(app.storage.user.get(CHIAVE_EMAIL, "")).classes(
-                    "sc-etichetta q-px-md q-pt-sm q-pb-xs"
-                ).mark("email-utente")
-                ui.separator()
-                for testo, destinazione, marker in (
-                    ("Volantini", VOLANTINI, "menu-volantini"),
-                    ("Revisione", REVISIONE, "link-revisione"),
-                    ("Preferenze", PREFERENZE, "link-preferenze"),
-                    ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
-                    ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
-                ):
-                    ui.link(testo, destinazione).classes("sc-voce-menu").mark(marker)
-                ui.separator()
-                ui.menu_item("Esci", esci).mark("esci")
-        fascia_demo(user_id)
+                ui.link(testo, destinazione).classes("sc-voce-menu").mark(marker)
+            ui.separator()
+            ui.menu_item("Esci", esci).mark("esci")
 
 
 def cornice(user_id: uuid.UUID) -> None:
-    """Fascia demo, testata e piè di pagina della pagina corrente (voce attiva dal percorso)."""
+    """Testata e piè di pagina della pagina corrente (voce attiva dal percorso)."""
     percorso = _percorso_corrente()
     testata(percorso, user_id)
     piede_di_pagina(percorso)

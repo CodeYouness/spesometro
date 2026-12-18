@@ -1,5 +1,5 @@
 """La parte di presentazione della pagina `/login` (DESIGN.md, «Accesso»): cosa fa l'app, un
-cartellino d'esempio con la legenda dei colori, la nota sull'account demo. Solo testi fissi:
+cartellino d'esempio con la legenda dei colori, la nota sulla registrazione. Solo testi fissi:
 nessun dato, la pagina è pubblica."""
 
 from nicegui import ui
@@ -10,9 +10,6 @@ TESTO_FRASE = "Ti dice se un'offerta conviene a te, non al volantino."
 TESTO_SPIEGAZIONE = (
     "Legge i tuoi scontrini e i volantini di Lidl, Eurospin e Coop, stima cosa sta finendo in "
     "casa e prepara la lista. Decidi sempre tu."
-)
-TESTO_DEMO = (
-    "Account demo con storico sintetico, nessun dato reale. Le credenziali si chiedono all'autore."
 )
 TESTO_REGISTRAZIONE = "Registrazione chiusa: si entra solo su invito."
 LEGENDA = (

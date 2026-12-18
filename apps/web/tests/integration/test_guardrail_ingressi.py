@@ -21,6 +21,7 @@ from nicegui.testing import User
 from spesometro_db import accoda, completa, crea_profilo, prendi_prossimo
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from spesometro_db.volantini import TIPO_PREPARAZIONE
+from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert
 
@@ -437,14 +438,11 @@ async def test_oltre_il_tetto_le_pagine_fallite_restano_fallite(
     assert await _stati_delle_pagine(fabbrica) == ["failed"]
 
 
-async def test_demo_la_fascia_conta_i_soli_lavori_della_quota(
-    account_demo: None, user: User, fabbrica: Fabbrica
-) -> None:
+async def test_demo_i_lavori_di_oggi_contano_solo_la_quota(fabbrica: Fabbrica) -> None:
     await _job(fabbrica, quanti=4)
     await _job(fabbrica, tipo="matching_scontrino", quanti=6)
     await _job(fabbrica, tipo="embedding_offerte")
-    await entra(user)
 
-    await user.open("/lista")
+    leggi = lettura_lavori_di_oggi(fabbrica, lambda: ADESSO)
 
-    await user.should_see("4/30 lavori oggi", retries=ATTESA)
+    assert await leggi(UID) == 4

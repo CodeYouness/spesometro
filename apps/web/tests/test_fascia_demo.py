@@ -36,16 +36,16 @@ async def _entra(user: User) -> None:
 
 
 @pytest.mark.usefixtures("account_demo")
-# Le pagine che leggono il database prima di disegnarsi stanno nei test `integration`: qui
-# bastano home e `/lista`, che col database giù si disegnano lo stesso.
 @pytest.mark.parametrize("percorso", ["/", "/lista"])
-async def test_l_account_demo_vede_la_fascia(user: User, percorso: str) -> None:
+async def test_l_account_demo_non_vede_piu_la_fascia(user: User, percorso: str) -> None:
+    """Tolta il 18/12 su richiesta di Youness (ADR 0028, precisazione): la demo si dichiara a
+    voce e nella pagina /privacy, non con una fascia su ogni pagina."""
     await _entra(user)
 
     await user.open(percorso)
 
-    await user.should_see(marker="fascia-demo")
-    await user.should_see(TESTO_FASCIA)
+    await user.should_not_see(marker="fascia-demo")
+    await user.should_not_see(TESTO_FASCIA)
 
 
 @pytest.mark.usefixtures("account_demo")
@@ -69,16 +69,6 @@ async def test_senza_account_demo_nessuna_fascia(user: User) -> None:
     await _entra(user)
 
     await user.should_not_see(marker="fascia-demo")
-
-
-@pytest.mark.usefixtures("account_demo")
-async def test_col_database_giu_la_fascia_resta_senza_conteggio(user: User) -> None:
-    await _entra(user)
-
-    await user.open("/lista")
-
-    await user.should_see(TESTO_FASCIA)
-    await user.should_not_see("lavori oggi")
 
 
 def test_il_conteggio_dice_i_lavori_sulla_quota() -> None:
