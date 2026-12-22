@@ -83,7 +83,7 @@ docs            ADR con indice, procedura della demo, ripristino del backup, wor
 .railway        configurazione di Railway come codice (railway.ts)
 ```
 
-Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.0, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
+Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.2, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
 
 ### Scelte tecniche meno scontate
 

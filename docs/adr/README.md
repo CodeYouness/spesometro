@@ -62,6 +62,7 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 | ADR | Decisione |
 |---|---|
 | [0003](0003-nicegui-4.md) | NiceGUI 4.0 adottato con accettazione del rischio |
+| [0037](0037-nicegui-4-2-senza-orjson.md) | NiceGUI 4.2.0 e librerie senza `orjson` |
 | [0032](0032-interfaccia-scaffale.md) | Interfaccia «Scaffale», font nel repo, niente testo sotto 11 px |
 
 ## Deploy e operatività
