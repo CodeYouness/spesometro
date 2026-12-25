@@ -83,6 +83,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
 | S5-1 | Etichetta «abbinamento automatico» sulle offerte (ADR 0024, precisazione 25/12); `docs/demo.md`, README e DESIGN allineati alla demo senza fascia | 1 h | fatto (25/12): PR #48, unita con la #47 in un solo deploy | — |
 | S5-2 | NiceGUI 4.2.0 e librerie senza `orjson` (ADR 0037) | — | fatto (22/12): PR #47, unita con la #48 | — |
+| S5-4 | Sentinella: `sentinella.yml` e `spesometro_db.sentinella` avviano Claude sui guasti (ADR 0040) | 2 h | in corso (25/12) | i due secret |
 
 ## Facoltativi
 

@@ -74,4 +74,5 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 | [0009](0009-ricalcolo-notturno-in-process.md) | Ricalcolo notturno nel processo, forecasting solo nei notebook |
 | [0011](0011-operativita-ridotta.md) | Operatività ridotta |
 | [0016](0016-heartbeat-del-backup.md) | Heartbeat del backup su healthchecks.io |
+| [0040](0040-sentinella-che-avvia-claude.md) | Sentinella su GitHub Actions che avvia Claude quando qualcosa si rompe |
 | [0025](0025-nessuna-licenza.md) | Nessuna licenza sul repo |
