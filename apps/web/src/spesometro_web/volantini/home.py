@@ -35,7 +35,7 @@ from spesometro_web.volantini.pagina_caricamento import PREFISSO_PREPARAZIONE
 from spesometro_web.volantini.pagina_preparazione import percorso_volantino
 from spesometro_web.volantini.pagina_volantino import stato_di
 from spesometro_web.volantini.testi import (
-    TESTO_DA_CONFERMARE,
+    TESTO_ABBINAMENTO_AUTOMATICO,
     euro,
     nome_catena,
     testo_avanzamento,
@@ -161,8 +161,8 @@ def _cartellino(con_verdetto: OffertaConVerdetto) -> None:
                     ui.label(riferimento[0].upper() + riferimento[1:]).classes("text-sm")
             if con_verdetto.piu_bassa_tra_le_catene:
                 etichetta("il più basso tra le catene")
-        if verdetto is not None and verdetto.abbinamento_da_confermare:
-            macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-home-{offerta.id}")
+        if verdetto is not None and verdetto.abbinamento_automatico:
+            macchina(TESTO_ABBINAMENTO_AUTOMATICO).mark(f"abbinamento-automatico-home-{offerta.id}")
 
 
 def _riga_senza_storico(con_verdetto: OffertaConVerdetto) -> None:
@@ -180,8 +180,10 @@ def _riga_senza_storico(con_verdetto: OffertaConVerdetto) -> None:
         with ui.row().classes("gap-2 items-center"):
             if verdetto is not None:
                 componente_verdetto(verdetto).props('aria-hidden="true"')
-                if verdetto.abbinamento_da_confermare:
-                    macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-home-{offerta.id}")
+                if verdetto.abbinamento_automatico:
+                    macchina(TESTO_ABBINAMENTO_AUTOMATICO).mark(
+                        f"abbinamento-automatico-home-{offerta.id}"
+                    )
             if con_verdetto.piu_bassa_tra_le_catene:
                 etichetta("il più basso tra le catene")
 

@@ -270,10 +270,10 @@ def test_carta_dichiarata_vale() -> None:
     assert _verdetto(offerta, carte_fedelta=(Catena.LIDL,)).etichetta is Etichetta.CONVIENE
 
 
-def test_abbinamento_auto_da_confermare_ma_con_verdetto() -> None:
+def test_abbinamento_automatico_ma_con_verdetto() -> None:
     v = _verdetto(_offerta(prezzo_unitario="0.82", stato=StatoProvenienza.AUTO))
-    assert (v.etichetta, v.abbinamento_da_confermare) == (Etichetta.CONVIENE, True)
-    assert _verdetto(_offerta()).abbinamento_da_confermare is False
+    assert (v.etichetta, v.abbinamento_automatico) == (Etichetta.CONVIENE, True)
+    assert _verdetto(_offerta()).abbinamento_automatico is False
 
 
 # --- Il più basso tra le catene -------------------------------------------------------------

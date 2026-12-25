@@ -26,7 +26,7 @@ Nasce come progetto finale del Master in AI Engineering di Boolean (dicembre 202
 
 L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo non stanno in questo README né altrove nel repo (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota giornaliera della demo. Si chiedono all'autore.
 
-L'account demo contiene uno **storico sintetico** generato da script, senza dati reali: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Una fascia su ogni pagina lo dichiara, con il conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
+L'account demo contiene uno **storico sintetico** generato da script: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Dal 18/12 può contenere anche volantini veri, che sono pubblici, caricati a mano. Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
 
 | Home: le offerte che ti riguardano | Lista proposta, da approvare |
 |---|---|

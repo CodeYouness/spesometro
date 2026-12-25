@@ -276,7 +276,7 @@ async def _due_acquisti_a_pezzo(fabbrica: Fabbrica, gruppo: uuid.UUID, prezzo: s
             )
 
 
-async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_da_confermare(
+async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_automatico(
     user: User, fabbrica: Fabbrica
 ) -> None:
     gruppo = await crea_gruppo(fabbrica, "Pasta di semola", unita_base="pezzo")
@@ -314,9 +314,10 @@ async def test_verdetto_a_confezione_minimo_tra_catene_e_abbinamento_da_conferma
     await user.should_see("per 500 g")
     await user.should_see("sconto dichiarato −23%")
     await user.should_see(marker=f"piu-bassa-{coop}")
-    await user.should_see(marker=f"da-confermare-{coop}")
+    await user.should_see(marker=f"abbinamento-automatico-{coop}")
+    await user.should_see("Abbinamento automatico")
     await user.should_not_see(marker=f"piu-bassa-{lidl}")
-    await user.should_not_see(marker=f"da-confermare-{lidl}")
+    await user.should_not_see(marker=f"abbinamento-automatico-{lidl}")
     await user.should_see(
         "Conviene: −15% rispetto a quanto lo paghi di solito"
         " (tu paghi di solito 1,29 € a confezione, confronto a confezione)"

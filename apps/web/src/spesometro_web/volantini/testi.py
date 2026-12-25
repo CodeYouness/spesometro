@@ -173,7 +173,7 @@ TESTI_ETICHETTA = {
     Etichetta.SERVE_CARTA: "Serve la carta fedeltà",
 }
 TESTO_PIU_BASSA = "Il più basso tra le catene questa settimana"
-TESTO_DA_CONFERMARE = "Abbinamento da confermare"
+TESTO_ABBINAMENTO_AUTOMATICO = "Abbinamento automatico"
 TESTO_A_CONFEZIONE = "confronto a confezione"
 MISURA_DEL_RIFERIMENTO = {
     Misura.PEZZO: "a pezzo",

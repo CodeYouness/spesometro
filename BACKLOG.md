@@ -77,6 +77,12 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S4-10 | Repo presentabile per la commissione: indice degli ADR, guida alla lettura e screenshot nel README, quale report leggere, una feature d'esempio pubblicata (`docs/esempio-feature/`), residui dei documenti | 3,5 h | fatto (15/12): sola documentazione, PR #37, nel deploy raggruppato del 17/12 insieme ai costi reali (PR #35) | S4-9 |
 | S4-11 | Repo da curriculum: via «progetto d'esame» da README, PRODUCT, glossario, pagina di accesso e `/privacy`; resta una riga sul master; credenziali demo su richiesta all'autore | 0,5 h | fatto (15/12): nel deploy raggruppato del 17/12 | S4-10 |
 
+## Dopo l'esame
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S5-1 | Etichetta «abbinamento automatico» sulle offerte (ADR 0024, precisazione 25/12); `docs/demo.md`, README e DESIGN allineati alla demo senza fascia | 1 h | fatto (25/12), da unire nel prossimo deploy raggruppato | — |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).

@@ -37,7 +37,7 @@ def _offerta(gruppo: str, etichetta: Etichetta, scarto: str | None) -> OffertaCo
         scarto=Decimal(scarto) if scarto else None,
         prezzo_confrontato=None,
         prezzo_di_riferimento=None,
-        abbinamento_da_confermare=False,
+        abbinamento_automatico=False,
     )
     return OffertaConVerdetto(offerta=offerta, verdetto=verdetto, piu_bassa_tra_le_catene=False)
 

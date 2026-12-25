@@ -148,7 +148,7 @@ async def test_gruppo_al_pezzo_con_due_acquisti_ha_il_verdetto_a_confezione(
     assert letta.verdetto.etichetta is Etichetta.CONVIENE
     assert letta.verdetto.prezzo_confrontato is not None
     assert letta.verdetto.prezzo_confrontato.modo is Modo.A_CONFEZIONE
-    assert letta.verdetto.abbinamento_da_confermare is True
+    assert letta.verdetto.abbinamento_automatico is True
 
 
 async def test_un_solo_acquisto_storico_insufficiente(fabbrica: Fabbrica) -> None:

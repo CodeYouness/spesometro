@@ -2,7 +2,7 @@
 
 Prezzo di riferimento dalle osservazioni degli scontrini, prezzo dell'offerta da confrontare
 (unitario o a confezione), etichetta con lo scarto, «il più basso tra le catene» e «abbinamento
-da confermare». Nessuna query e nessun orologio: i dati li legge il pacchetto del database.
+automatico». Nessuna query e nessun orologio: i dati li legge il pacchetto del database.
 """
 
 from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
@@ -93,7 +93,7 @@ class Verdetto:
     scarto: Decimal | None
     prezzo_confrontato: PrezzoConfrontabile | None
     prezzo_di_riferimento: Decimal | None
-    abbinamento_da_confermare: bool
+    abbinamento_automatico: bool
 
 
 def prezzo_di_riferimento(osservazioni: Iterable[Osservazione]) -> Decimal | None:
@@ -189,12 +189,12 @@ def verdetto(
     nessun riferimento nel gruppo: «storico insufficiente»; con riferimenti solo in altre misure:
     «non confrontabile».
     """
-    da_confermare = offerta.stato is StatoProvenienza.AUTO
+    automatico = offerta.stato is StatoProvenienza.AUTO
     prezzi = prezzi_da_confrontare(offerta, unita_base_gruppo)
     primo = prezzi[0] if prezzi else None
 
     def senza_scarto(etichetta: Etichetta) -> Verdetto:
-        return Verdetto(etichetta, None, primo, None, da_confermare)
+        return Verdetto(etichetta, None, primo, None, automatico)
 
     if (
         offerta.condizione is CondizioneOfferta.MULTI_ACQUISTO
@@ -207,9 +207,7 @@ def verdetto(
         riferimento = riferimenti.get(prezzo.misura)
         if riferimento is not None and riferimento > 0:
             scarto = prezzo.prezzo / riferimento - 1
-            return Verdetto(
-                etichetta_per_scarto(scarto), scarto, prezzo, riferimento, da_confermare
-            )
+            return Verdetto(etichetta_per_scarto(scarto), scarto, prezzo, riferimento, automatico)
     if any(r is not None and r > 0 for r in riferimenti.values()):
         return senza_scarto(Etichetta.NON_CONFRONTABILE)
     return senza_scarto(Etichetta.STORICO_INSUFFICIENTE)
