@@ -124,6 +124,8 @@ mount_ui(
     # Valori finti della pagina `/privacy`, salvo i test che li mettono in `app.state`.
     privacy_titolare=getattr(app.state, "privacy_titolare_di_test", None),
     privacy_contatto=getattr(app.state, "privacy_contatto_di_test", None),
+    # Connettore MCP spento, salvo i test che ne mettono uno in `app.state`.
+    connettore_mcp=getattr(app.state, "connettore_di_test", None),
 )
 
 

@@ -27,6 +27,7 @@ from spesometro_db.models import (
     InventoryFeedback,
     InventoryItem,
     Job,
+    McpClient,
     Offer,
     Product,
     ProductAlias,
@@ -39,7 +40,9 @@ from sqlalchemy import CheckConstraint, Index, Table, UniqueConstraint
 
 
 def _tabelle_utente() -> list[Table]:
-    return [t for t in Base.metadata.sorted_tables if t.name != User.__tablename__]
+    # `mcp_client` nasce prima che si sappia chi è l'utente (ADR 0038).
+    senza_utente = {User.__tablename__, McpClient.__tablename__}
+    return [t for t in Base.metadata.sorted_tables if t.name not in senza_utente]
 
 
 def _valori_check(tabella: Table, nome: str) -> set[str]:
@@ -70,7 +73,7 @@ def test_ogni_chiave_esterna_tra_tabelle_utente_include_user_id() -> None:
     viste = 0
     for tabella in _tabelle_utente():
         for fk in tabella.foreign_key_constraints:
-            if fk.referred_table.name == User.__tablename__:
+            if fk.referred_table.name in (User.__tablename__, McpClient.__tablename__):
                 continue
             viste += 1
             assert "user_id" in fk.column_keys, fk.name
@@ -80,7 +83,7 @@ def test_ogni_chiave_esterna_tra_tabelle_utente_include_user_id() -> None:
                 for u in fk.referred_table.constraints
                 if isinstance(u, UniqueConstraint)
             ), fk.name
-    assert viste == 13
+    assert viste == 14
 
 
 def test_set_null_annulla_solo_la_colonna_del_riferimento() -> None:

@@ -20,6 +20,7 @@ from spesometro_core.chat import (
     GIORNI_DI_DEFAULT_ACQUISTI,
     GRUPPI_DEL_CONFRONTO,
     NOTA_CATEGORIA,
+    NOTA_CATEGORIA_SENZA_RICERCA,
     OFFERTE_DALLA_RICERCA,
     RIGHE_MASSIME,
     TOOL_PER_NOME,
@@ -70,6 +71,11 @@ class EsitoTool:
     token: int = 0
 
 
+def _indirizzo_web(url: str | None) -> str | None:
+    """L'indirizzo scritto a mano nella testata, solo se è una pagina web."""
+    return url if url is not None and url.startswith("https://") else None
+
+
 def _offerta_in_json(o: OffertaLetta, verdetto: OffertaConVerdetto | None) -> dict[str, Any]:
     riga: dict[str, Any] = {
         "testo": o.testo_grezzo,
@@ -84,6 +90,7 @@ def _offerta_in_json(o: OffertaLetta, verdetto: OffertaConVerdetto | None) -> di
         "valida_al": o.validita_a,
         "pagina": o.pagina,
         "gruppo": o.nome_gruppo,
+        "volantino_ufficiale": _indirizzo_web(o.url_origine),
     }
     if verdetto is not None and verdetto.verdetto is not None:
         riga["verdetto"] = verdetto.verdetto.etichetta.value
@@ -201,7 +208,8 @@ def _fonti_offerte(offerte: Sequence[OffertaLetta]) -> list[Fonte]:
 
 class StrumentiChat:
     """I cinque tool di un utente in un giorno. `incorporatore` serve alla ricerca nei
-    volantini: senza, quel tool non è offerto."""
+    volantini: senza, quel tool non è offerto. `righe_massime` per risultato: la chat ne tiene
+    poche, il connettore MCP di più (ADR 0038)."""
 
     def __init__(
         self,
@@ -210,11 +218,13 @@ class StrumentiChat:
         user_id: uuid.UUID,
         oggi: date,
         incorporatore: Incorporatore | None,
+        righe_massime: int = RIGHE_MASSIME,
     ) -> None:
         self._session_factory = session_factory
         self._user_id = user_id
         self._oggi = oggi
         self._incorporatore = incorporatore
+        self._righe_massime = righe_massime
 
     def definizioni(self) -> list[DefinizioneTool]:
         return [
@@ -274,7 +284,7 @@ class StrumentiChat:
                 "primo_acquisto": g.primo,
                 "ultimo_acquisto": g.ultimo,
             }
-            for g in esito.gruppi[:RIGHE_MASSIME]
+            for g in esito.gruppi[: self._righe_massime]
         ]
         risultato: dict[str, Any] = {
             "periodo": {"da": da, "a": a},
@@ -286,7 +296,7 @@ class StrumentiChat:
             risultato["nota"] = f"nessun gruppo di prodotti trovato per «{arg.testo}»"
         elif not esito.gruppi:
             risultato["nota"] = "nessun acquisto di questi gruppi nel periodo"
-        if len(esito.gruppi) > RIGHE_MASSIME:
+        if len(esito.gruppi) > self._righe_massime:
             risultato["troncato"] = True
         return EsitoTool(in_json(risultato), [FonteScontrini(esito.scontrini, esito.dal, esito.al)])
 
@@ -319,16 +329,18 @@ class StrumentiChat:
             else:
                 testo_ignorato = True
         scelte.sort(key=lambda o: (o.offerta.catena, o.offerta.testo_grezzo, str(o.offerta.id)))
-        mostrate = scelte[:RIGHE_MASSIME]
+        mostrate = scelte[: self._righe_massime]
         risultato: dict[str, Any] = {
             "giorno": giorno,
             "offerte": [_offerta_in_json(o.offerta, o) for o in mostrate],
         }
-        if len(scelte) > RIGHE_MASSIME:
+        if len(scelte) > self._righe_massime:
             risultato["troncato"] = True
             risultato["offerte_in_tutto"] = len(scelte)
         if arg.categoria is not None:
-            risultato["nota"] = NOTA_CATEGORIA
+            risultato["nota"] = (
+                NOTA_CATEGORIA if self._incorporatore else NOTA_CATEGORIA_SENZA_RICERCA
+            )
         if testo_ignorato:
             risultato["testo_ignorato"] = (
                 f"nessuna offerta della categoria contiene «{arg.testo}»: sono tutte quelle "
@@ -371,7 +383,7 @@ class StrumentiChat:
         altre = sorted(
             (o for o in non_abbinate if o.id in simili),
             key=lambda o: (o.catena, o.testo_grezzo, str(o.id)),
-        )[:RIGHE_MASSIME]
+        )[: self._righe_massime]
         risultato: dict[str, Any] = {
             "oggi": self._oggi,
             "periodo_scontrini": {"da": self._oggi - timedelta(days=GIORNI_DEL_CONFRONTO)},
@@ -433,10 +445,10 @@ class StrumentiChat:
                 }.items()
                 if v is not None
             }
-            for v in voci[:RIGHE_MASSIME]
+            for v in voci[: self._righe_massime]
         ]
         risultato: dict[str, Any] = {"oggi": self._oggi, "gruppi": righe}
-        if len(voci) > RIGHE_MASSIME:
+        if len(voci) > self._righe_massime:
             risultato["troncato"] = True
         return EsitoTool(in_json(risultato), [FonteMagazzino(self._oggi)])
 

@@ -9,13 +9,21 @@ from decimal import Decimal
 
 import pytest
 from spesometro_core import Catena
-from spesometro_core.chat import FonteMagazzino, FonteOfferte, FonteScontrini
+from spesometro_core.chat import (
+    NOTA_CATEGORIA,
+    NOTA_CATEGORIA_SENZA_RICERCA,
+    FonteMagazzino,
+    FonteOfferte,
+    FonteScontrini,
+)
 from spesometro_core.provider.finto import IncorporatoreFinto
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import chat_strumenti, create_engine, create_session_factory
 from spesometro_db.chat_strumenti import StrumentiChat
 from spesometro_db.embedding import incorpora_offerte
 from spesometro_db.magazzino import ricalcola_magazzino
+from spesometro_db.models import Flyer
+from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 
 from packages.db.tests.integration.dati_magazzino import (
@@ -187,6 +195,22 @@ async def test_offerte_al_bordo_della_mezzanotte_italiana(fabbrica: Fabbrica) ->
     ]
 
 
+async def test_offerta_col_volantino_ufficiale_solo_se_e_una_pagina_web(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    for testo, url in (("Con", "https://catena.example/v"), ("Senza", "javascript:alert(1)")):
+        flyer_id = await volantino(fabbrica, uid, da=DA, a=A)
+        await offerta(fabbrica, uid, flyer_id, testo, da=DA, a=A)
+        async with fabbrica() as session, session.begin():
+            await session.execute(update(Flyer).where(Flyer.id == flyer_id).values(url_origine=url))
+
+    dati = json.loads((await _strumenti(fabbrica, uid).esegui("offerte_valide", "{}")).testo)
+
+    assert {o["testo"]: o.get("volantino_ufficiale") for o in dati["offerte"]} == {
+        "Con": "https://catena.example/v",
+        "Senza": None,
+    }
+
+
 async def test_nessuna_offerta_lo_dice_nelle_fonti(fabbrica: Fabbrica) -> None:
     uid = await utente(fabbrica)
 
@@ -306,7 +330,12 @@ async def test_offerte_valide_per_categoria_del_gruppo(fabbrica: Fabbrica) -> No
 
     dati = json.loads(esito.testo)
     assert [o["testo"] for o in dati["offerte"]] == ["Arance da tavola al kg"]
-    assert "cerca_nei_volantini" in dati["nota"]
+    # Senza ricerca per significato la nota non rimanda a un tool che non c'è.
+    assert dati["nota"] == NOTA_CATEGORIA_SENZA_RICERCA
+    con_ricerca = await _strumenti(fabbrica, uid, incorporatore=IncorporatoreFinto()).esegui(
+        "offerte_valide", '{"catena": "coop", "categoria": "frutta"}'
+    )
+    assert json.loads(con_ricerca.testo)["nota"] == NOTA_CATEGORIA
     sbagliata = await _strumenti(fabbrica, uid).esegui("offerte_valide", '{"categoria": "frutti"}')
     assert json.loads(sbagliata.testo) == {"errore": "argomento non valido: categoria"}
 

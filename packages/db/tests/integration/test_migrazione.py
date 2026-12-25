@@ -47,6 +47,9 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
         "inventory_feedback",
         "chat_conversation",
         "chat_message",
+        "mcp_client",
+        "mcp_collegamento",
+        "catalogo_consegna",
         "checkpoint_migrations",
         "checkpoints",
         "checkpoint_blobs",
@@ -71,6 +74,12 @@ def test_vector_attiva_nello_schema_extensions(migrated: Config, sql: Sql) -> No
         " WHERE e.extname = 'vector'"
     )
     assert [r["nspname"] for r in righe] == ["extensions"]
+
+
+def test_downgrade_a_0008_toglie_connettore_e_catalogo(migrated: Config, sql: Sql) -> None:
+    command.downgrade(migrated, "0008")
+    tabelle = {r["tablename"] for r in sql("SELECT tablename FROM pg_tables")}
+    assert not {"mcp_client", "mcp_collegamento", "catalogo_consegna"} & tabelle
 
 
 def test_downgrade_a_0007_toglie_chat_ed_embedding(migrated: Config, sql: Sql) -> None:

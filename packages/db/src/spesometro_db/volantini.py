@@ -1,7 +1,8 @@
 """Volantini nel database: conferma della testata, offerte delle pagine, letture, eliminazione.
 
 Spec del salvataggio dei volantini, ADR 0023. Ogni query filtra per `user_id`, tranne
-`volantino_da_riusare`: l'unica lettura tra utenti del codice (riuso della lettura, ADR 0036).
+`volantino_da_riusare` (riuso della lettura, ADR 0036); l'altra lettura tra utenti è il catalogo
+comune (`catalogo_comune.py`, ADR 0039).
 I `Job` della feature sono quattro tipi della coda comune (`coda.py`):
 
 - `preparazione_volantino`: payload `impronta`, `formato` (`pdf` | `immagini`), `pdf` (percorso
@@ -30,6 +31,7 @@ from spesometro_core.testata_volantino import TestataConfermata
 from spesometro_core.volantino import OffertaVolantino
 from sqlalchemy import (
     ColumnElement,
+    Select,
     Text,
     and_,
     cast,
@@ -209,6 +211,21 @@ async def volantino_con_impronta(
     return None if riga is None else VolantinoSalvato(*riga)
 
 
+def pagina_non_letta() -> Select[tuple[uuid.UUID]]:
+    """I `Job` di pagina di un `Flyer` non `done` (in coda, in corso o falliti), correlati alla
+    query di chi chiama: con `~exists(...)` restano i volantini letti per intero."""
+    return (
+        select(Job.id)
+        .where(
+            Job.user_id == Flyer.user_id,
+            Job.tipo == TIPO_PAGINA,
+            Job.payload[CHIAVE_FLYER_ID].astext == cast(Flyer.id, Text),
+            Job.stato != StatoJob.DONE.value,
+        )
+        .correlate(Flyer)
+    )
+
+
 async def volantino_da_riusare(
     session: AsyncSession,
     *,
@@ -220,27 +237,17 @@ async def volantino_da_riusare(
     """`(user_id, flyer_id)` di un volantino di un **altro** account da cui copiare le offerte,
     o `None` (riuso della lettura, ADR 0036).
 
-    È l'unica query tra utenti del codice: guarda i `Flyer` degli altri account e non
-    restituisce nulla del loro contenuto, solo gli identificativi. Un donatore valido ha lo
-    stesso `sha256`, è `incluso`, ha almeno un'`Offer`, nessun `Job` di pagina diverso da
-    `done` (in coda, in corso o fallito) e la stessa catena e le stesse date della testata
-    confermata: le date mancanti delle offerte sono riempite con quelle del `Flyer`, quindi con
-    date diverse la copia sarebbe sbagliata. Un volantino che è a sua volta una copia (zero
-    `Job` di pagina) vale come donatore.
+    Con il catalogo comune (ADR 0039) è l'unica query tra utenti: guarda i `Flyer` degli altri
+    account e non restituisce nulla del loro contenuto, solo gli identificativi. Un donatore
+    valido ha lo stesso `sha256`, è `incluso`, ha almeno un'`Offer`, nessun `Job` di pagina
+    diverso da `done` (in coda, in corso o fallito) e la stessa catena e le stesse date della
+    testata confermata: le date mancanti delle offerte sono riempite con quelle del `Flyer`,
+    quindi con date diverse la copia sarebbe sbagliata. Un volantino che è a sua volta una copia
+    (zero `Job` di pagina) vale come donatore.
 
     Con `blocca` il `Flyer` del donatore resta in `FOR SHARE` fino al commit: un'eliminazione
     concorrente aspetta o è già avvenuta.
     """
-    pagina_aperta = (
-        select(Job.id)
-        .where(
-            Job.user_id == Flyer.user_id,
-            Job.tipo == TIPO_PAGINA,
-            Job.payload[CHIAVE_FLYER_ID].astext == cast(Flyer.id, Text),
-            Job.stato != StatoJob.DONE.value,
-        )
-        .correlate(Flyer)
-    )
     con_offerte = (
         select(Offer.id)
         .where(Offer.user_id == Flyer.user_id, Offer.flyer_id == Flyer.id)
@@ -256,7 +263,7 @@ async def volantino_da_riusare(
             Flyer.validita_da == testata.validita_da,
             Flyer.validita_a == testata.validita_a,
             exists(con_offerte),
-            ~exists(pagina_aperta),
+            ~exists(pagina_non_letta()),
         )
         .order_by(Flyer.id)
         .limit(1)
@@ -299,7 +306,7 @@ async def riuso_previsto(
     return donatore is not None
 
 
-async def _copia_offerte(
+async def copia_offerte(
     session: AsyncSession,
     *,
     donatore: tuple[uuid.UUID, uuid.UUID],
@@ -398,7 +405,7 @@ async def conferma_testata(
                 session, user_id=user_id, impronta=impronta, testata=testata
             )
             if donatore is not None:
-                riusate = await _copia_offerte(
+                riusate = await copia_offerte(
                     session, donatore=donatore, user_id=user_id, flyer_id=flyer_id
                 )
                 await accoda_in_sessione(
@@ -915,6 +922,8 @@ class OffertaLetta:
     pagina: int | None = None
     # Per il filtro per categoria della chat: la categoria del gruppo abbinato.
     categoria_gruppo: str | None = None
+    # Il volantino ufficiale, che fa fede (ADR 0039): l'indirizzo scritto alla conferma.
+    url_origine: str | None = None
 
 
 def _offerte_lette() -> Any:
@@ -923,6 +932,7 @@ def _offerte_lette() -> Any:
         select(
             Offer.id,
             Flyer.catena,
+            Flyer.url_origine,
             Offer.testo_grezzo,
             Offer.marca,
             Offer.prezzo_confezione,

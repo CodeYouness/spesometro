@@ -14,6 +14,10 @@ _Avoid_: account (è la credenziale, non il profilo), registrazione (non esiste:
 Il `User` con cui chi non ha un account proprio prova l'app, riconosciuto da `DEMO_USER_ID`; il suo storico è sintetico, scritto da `python -m spesometro_db.demo` (scenario deterministico, date relative al giorno del seed) e dichiarato nel README e in `/privacy` (ADR 0028).
 _Avoid_: utente di test, dati di esempio
 
+**`collegamento`**:
+Il permesso dato da un `User` a un assistente (per esempio Claude) di usare gli strumenti del connettore MCP a suo nome; si toglie da «Assistenti collegati».
+_Avoid_: integrazione, sessione
+
 ### Catalogo
 
 **`ProductGroup`**:
@@ -60,6 +64,10 @@ _Avoid_: negozio, supermercato, `insegna` (è il marchio o la cooperativa dentro
 **`Flyer`**:
 Volantino di una catena: `insegna`, validità, `tipo` (settimanale | catalogo), `sha256` del file e flag `incluso`, che decide se entra nell'estrazione.
 _Avoid_: offerta (il volantino è la fonte, non l'offerta)
+
+**catalogo comune**:
+I `Flyer` di un account dedicato, le cui offerte si copiano negli altri account (`consegna`). Spento finché non lo si decide (ADR 0039).
+_Avoid_: catalogo da solo (sono i `Product` e i `ProductGroup`)
 
 **`insegna`**:
 Marchio o cooperativa sotto cui esce un `Flyer` (es. Coop Alleanza 3.0, Ipercoop): "Coop" da sola non identifica i prezzi validi per un negozio.
