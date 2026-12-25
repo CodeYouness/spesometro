@@ -2,7 +2,7 @@
 
 Procedura per riscrivere lo storico sintetico dell'account demo (ADR 0028) e dare alle sue offerte gli embedding della chat (ADR 0031). Si fa quando serve una demo pulita o quando i suoi volantini sono scaduti, non a calendario: il reseed previsto per la mattina del 19/12 non si è fatto (ADR 0028, precisazione del 18/12).
 
-> **Il reseed cancella tutto quello che è stato caricato a mano sulla demo**, compresi i volantini veri e gli scontrini. I volantini ancora validi si ricaricano dopo: se lo stesso file è rimasto su un altro account, la lettura si riusa subito e senza quota (ADR 0036).
+> **Il reseed cancella tutto quello che è stato caricato a mano sulla demo**, compresi i volantini veri e gli scontrini. I volantini ancora validi si ricaricano dopo: se lo stesso file è rimasto su un altro account, le offerte si copiano subito e le pagine non consumano la quota (ADR 0036).
 
 > Le credenziali dell'account demo non stanno qui né nel README (ADR 0011): sono nel password manager.
 
@@ -19,7 +19,7 @@ Procedura per riscrivere lo storico sintetico dell'account demo (ADR 0028) e dar
 railway run sh -c 'uv run python -m spesometro_db.demo "$DEMO_USER_ID"'
 ```
 
-Senza `--oggi` lo scenario finisce ieri (ora italiana) e i volantini valgono la settimana corrente; di venerdì valgono fino alla domenica della settimana dopo, quindi un seed del venerdì vale dieci giorni e uno del lunedì sette. Il comando cancella i dati dell'account demo (comprese le liste e i loro checkpoint) e li riscrive in una transazione, poi ricalcola il magazzino. Non scrive `Job` e non chiama modelli. Con l'utente spariscono anche i suoi `Job` e le conversazioni della chat: la quota torna a «0/30 lavori oggi», e ripartono da zero anche il limite dei caricamenti dell'ora, la spesa del giorno e le 40 domande.
+Senza `--oggi` lo scenario finisce ieri (ora italiana) e i volantini valgono la settimana corrente; di venerdì valgono fino alla domenica della settimana dopo, quindi un seed del venerdì vale dieci giorni e uno del lunedì sette. Il comando cancella i dati dell'account demo (comprese le liste e i loro checkpoint) e li riscrive in una transazione, poi ricalcola il magazzino. Non scrive `Job` e non chiama modelli. Con l'utente spariscono anche i suoi `Job` e le conversazioni della chat: la quota dei 30 lavori al giorno riparte da zero, e così anche il limite dei caricamenti dell'ora, la spesa del giorno e le 40 domande.
 
 L'uscita è un riepilogo di conteggi: 35 gruppi, 26 scontrini, 35 offerte e il numero dei gruppi da comprare. Un errore «DEMO_USER_ID» vuol dire che l'UUID non coincide; «non sembra l'account demo» vuol dire che l'utente ha più di 10 gruppi che non vengono dallo scenario: in entrambi i casi non è stato scritto nulla.
 
@@ -43,7 +43,7 @@ Accoda un `Job` `embedding_offerte` per ogni utente con offerte valide senza vet
 
 Entra con l'account demo e verifica:
 
-- la home: «Offerte che ti riguardano» con almeno un cartellino «Conviene»;
+- la home: il titolo con il numero di offerte su ciò che compri e almeno un cartellino «Conviene»;
 - `/revisione`: 4 abbinamenti a confidenza media (lenticchie e latte Eurospin, yogurt e prosciutto Coop);
 - `/lista`, «Prepara la lista»: Lidl più Eurospin con risparmio di almeno 5 €, Coop scartata sotto soglia; acqua 18 L da Eurospin (le due confezioni dell'offerta), latte sotto i 4 L;
 - `/chat`: «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta.

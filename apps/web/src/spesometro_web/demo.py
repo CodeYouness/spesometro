@@ -1,5 +1,8 @@
 """Fascia dell'account demo: «storico sintetico» su ogni pagina autenticata (SPEC §8, ADR 0028).
 
+Dal 18/12 nessuna pagina chiama più `fascia_demo` (ADR 0028, seconda precisazione): resta in uso
+`e_account_demo`. Il resto di questa nota descrive la fascia com'era.
+
 L'account demo arriva da `DEMO_USER_ID` (`Impostazioni.demo_user_id`) e `mount_ui` lo imposta
 una volta all'avvio. Ogni pagina autenticata chiama `fascia_demo` in cima, tramite `cornice`:
 la fascia compare solo se l'utente della sessione è la demo, mai sul login.
