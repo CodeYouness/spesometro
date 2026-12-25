@@ -28,6 +28,10 @@ permissions:
   contents: read
   actions: read
 
+env:
+  # Non è un segreto: senza il token non avvia nulla.
+  CLAUDE_FIRE_URL: https://api.anthropic.com/v1/claude_code/routines/trig_016zPfPkXALjpTTqt25gXETi/fire
+
 jobs:
   evento:
     # `workflow_run` da una pull request è escluso: un fork può chiamare `main` il suo branch.
@@ -43,7 +47,6 @@ jobs:
       # Solo `curl`: niente checkout né dipendenze, l'avviso parte anche se `main` è rotto.
       - name: Avvisa Claude
         env:
-          CLAUDE_FIRE_URL: ${{ secrets.CLAUDE_FIRE_URL }}
           CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
           TESTO: >-
             ${{ github.event_name == 'workflow_dispatch' && 'PROVA: nessun guasto.' ||
@@ -81,7 +84,6 @@ jobs:
           restore-keys: sentinella-
       - name: Controlla
         env:
-          CLAUDE_FIRE_URL: ${{ secrets.CLAUDE_FIRE_URL }}
           CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HEALTH_URL: https://spesometro.younesslijassi.com/health
