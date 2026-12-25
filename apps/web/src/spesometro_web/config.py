@@ -39,7 +39,8 @@ class Impostazioni:
     # quello degli scontrini: solo la pagina di caricamento lo legge.
     caricamento_volantini_acceso: bool = True
     # L'account demo (`DEMO_USER_ID`, facoltativa): ha la quota giornaliera dei lavori
-    # (ADR 0030; la fascia di ADR 0028 non compare più dal 18/12). Il seed legge la stessa variabile.
+    # (ADR 0030; la fascia di ADR 0028 non compare più dal 18/12). Il seed legge la stessa
+    # variabile.
     demo_user_id: uuid.UUID | None = None
     # Embedding delle offerte (ADR 0031): sempre Mistral, con `MISTRAL_API_KEY`. Il modello della
     # chat da `CHAT_PROVIDER` (default `mistral`; `anthropic` = Haiku 5.5, precisazione dell'ADR
