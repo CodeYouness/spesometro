@@ -13,7 +13,7 @@ import pytest
 from spesometro_core import Catena, RigaScontrino, Scontrino
 from spesometro_core.decisione_matching import SOGLIA_ALTA, SOGLIA_BASSA, Candidato, Passo
 from spesometro_core.matching_modello import MotivoRigaNonValida
-from spesometro_core.provider.finto import ProviderFinto
+from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db.matching import EsitoMatching, EsitoRigaMatching
 from spesometro_eval.caricamento import ErroreGolden
 from spesometro_eval.cli import main
@@ -22,9 +22,12 @@ from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
     VARIABILE_DATABASE,
     ErroreRigioco,
+    ProviderMisurato,
+    ScontrinoDaRigiocare,
     predizione_matching,
     scontrini_in_ordine,
     scrivi_predizione,
+    unisci_scontrini,
     url_del_database,
     valori_da_caricare,
 )
@@ -363,3 +366,57 @@ def test_un_url_non_valido_e_rifiutato_senza_ripeterlo() -> None:
         url_del_database("non un url :segreta@", {})
 
     assert "segreta" not in str(errore.value)
+
+
+def _lungo(nome: str, catena: Catena, giorno: int, righe: int) -> ScontrinoDaRigiocare:
+    return ScontrinoDaRigiocare(
+        nome=nome,
+        data_ora=datetime(2026, 11, giorno),
+        contenuto=Scontrino(
+            catena=catena,
+            data=date(2026, 11, giorno),
+            totale=Decimal(righe),
+            righe=[
+                RigaScontrino(testo_grezzo=f"{nome} {n}", quantita=1, prezzo=1)
+                for n in range(righe)
+            ],
+        ),
+    )
+
+
+def test_unisci_scontrini_stessa_catena_fino_alle_righe_minime_con_le_posizioni_d_origine() -> None:
+    uniti = unisci_scontrini(
+        [
+            _lungo("a", Catena.LIDL, 1, 2),
+            _lungo("b", Catena.LIDL, 2, 2),
+            _lungo("c", Catena.LIDL, 3, 1),
+            _lungo("d", Catena.COOP, 4, 1),
+        ],
+        3,
+    )
+
+    assert [u.posizioni for u in uniti] == [
+        (("a", 1), ("a", 2), ("b", 1), ("b", 2)),
+        (("c", 1),),
+        (("d", 1),),
+    ]
+    valori = valori_da_caricare(uniti[0], user_id=uuid.uuid4(), receipt_id=uuid.uuid4())
+    assert [(r["testo_grezzo"], valori.posizioni[r["id"]]) for r in valori.righe] == [
+        ("a 0", ("a", 1)),
+        ("a 1", ("a", 2)),
+        ("b 0", ("b", 1)),
+        ("b 1", ("b", 2)),
+    ]
+
+
+async def test_il_provider_misurato_registra_le_misure_e_mai_i_testi() -> None:
+    misurato = ProviderMisurato(ProviderFinto([risposta_finta({}), ConnectionError("rete")]))
+
+    await misurato.genera([], '{"testo_grezzo": "SEGRETO"}', {})
+    with pytest.raises(ConnectionError):
+        await misurato.genera([], "", {})
+
+    buona, fallita = misurato.chiamate
+    assert (buona["righe"], buona["token_uscita"]) == (1, 500)
+    assert fallita["errore"] == "ConnectionError"
+    assert "SEGRETO" not in str(misurato.chiamate)

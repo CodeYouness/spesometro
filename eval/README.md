@@ -74,6 +74,7 @@ export EVAL_DATABASE_URL=postgresql://postgres:eval@127.0.0.1:55432/postgres
 # 2. Un rigioco per modello di testo (usa la rete: costo < 1 $ per run)
 uv run spesometro-eval matching --provider mistral     # serve MISTRAL_API_KEY
 uv run spesometro-eval matching --provider anthropic   # serve ANTHROPIC_API_KEY
+uv run spesometro-eval matching --provider anthropic --righe-per-blocco 15 --unisci 26   # scontrini lunghi, altro taglio
 
 # 3. Report con una colonna per modello (senza --predizioni legge tutti i rigiochi in data/)
 uv run spesometro-eval report-matching

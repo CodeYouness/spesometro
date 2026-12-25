@@ -545,20 +545,38 @@ CASI_DI_BLOCCO: dict[str, tuple[RispostaProvider, MotivoRigaNonValida]] = {
 
 
 @pytest.mark.parametrize("caso", CASI_DI_BLOCCO)
-async def test_un_blocco_fallito_invalida_le_sue_righe_e_gli_altri_blocchi_proseguono(
-    caso: str,
-) -> None:
-    primo_blocco, motivo = CASI_DI_BLOCCO[caso]
+async def test_un_blocco_perso_si_richiede_in_due_meta_una_volta_sola(caso: str) -> None:
+    perso, motivo = CASI_DI_BLOCCO[caso]
     righe, ids = _righe_con_un_candidato(RIGHE_PER_BLOCCO + 1)
-    provider = ProviderFinto([primo_blocco, risposta_finta(_scelte(1))])
+    meta = RIGHE_PER_BLOCCO // 2
+    # Primo blocco perso, secondo buono; poi le due metà del primo: persa ancora, buona.
+    provider = ProviderFinto(
+        [perso, risposta_finta(_scelte(1)), perso, risposta_finta(_scelte(meta))]
+    )
 
     esito = await decidi_righe(provider, righe, [])
 
-    del_blocco = esito.decisioni[:RIGHE_PER_BLOCCO]
-    assert all(isinstance(d, RigaNonValida) and d.motivo is motivo for d in del_blocco)
-    assert esito.decisioni[-1] == SceltaCandidato(ids[-1], Decimal("0.9"))
-    # Anche il blocco fallito ha speso: 1000 token in ingresso e 500 in uscita per blocco.
-    assert esito.costo_usd == 2 * (Decimal("0.0001") + Decimal("0.00025"))
+    assert [len(_ingresso(c)["righe"]) for c in provider.chiamate] == [
+        RIGHE_PER_BLOCCO,
+        1,
+        meta,
+        meta,
+    ]
+    assert all(isinstance(d, RigaNonValida) and d.motivo is motivo for d in esito.decisioni[:meta])
+    assert [d.prodotto_id for d in esito.decisioni[meta:] if isinstance(d, SceltaCandidato)] == (
+        ids[meta:]
+    )
+    # Anche le chiamate perse hanno speso: 1000 token in ingresso e 500 in uscita l'una.
+    assert esito.costo_usd == 4 * (Decimal("0.0001") + Decimal("0.00025"))
+
+
+async def test_una_riga_sola_persa_non_si_richiede() -> None:
+    provider = ProviderFinto([risposta_finta("{", motivo_arresto=MotivoArresto.TRONCATA)])
+
+    esito = await decidi_righe(provider, [_riga("LATTE PS")], [])
+
+    assert len(provider.chiamate) == 1
+    assert isinstance(esito.decisioni[0], RigaNonValida)
 
 
 async def test_lo_schema_mandato_chiude_categorie_attributi_e_unita_e_passa_da_adatta_schema() -> (

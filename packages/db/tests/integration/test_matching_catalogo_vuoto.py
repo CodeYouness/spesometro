@@ -473,7 +473,10 @@ async def test_un_blocco_non_valido_lascia_da_abbinare_le_sue_righe_e_gli_altri_
 ) -> None:
     testi = _articoli(RIGHE_PER_BLOCCO + 1)
     receipt_id = await _scontrino(fabbrica, utente, [(t, "1") for t in testi])
-    provider = ProviderFinto([primo_blocco, _risposta(_articolo(1, "altro"))])
+    provider = ProviderFinto(
+        # Il blocco perso si richiede in due metà: perse anche quelle.
+        [primo_blocco, _risposta(_articolo(1, "altro")), primo_blocco, primo_blocco]
+    )
 
     esito = await _abbina(fabbrica, provider, utente, receipt_id)
 

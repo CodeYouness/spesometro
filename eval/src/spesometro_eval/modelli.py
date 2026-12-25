@@ -128,6 +128,8 @@ class RigaRigioco(_Formato):
     """Posizione della riga nello scontrino, contando da 1."""
     passo: Passo | None
     """Passo che l'ha risolta; `None` se è rimasta da abbinare (risposta non valida, errore)."""
+    motivo: str | None = None
+    """Perché è rimasta da abbinare (`MotivoRigaNonValida`); assente nei rigiochi prima di S5-6."""
     prodotto: str | None = Field(default=None, min_length=1)
     gruppo: str | None = Field(default=None, min_length=1)
     candidati: list[CandidatoRigioco] = Field(default_factory=list, max_length=MASSIMO_CANDIDATI)

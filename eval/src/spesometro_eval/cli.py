@@ -31,6 +31,7 @@ from pydantic import BaseModel
 from spesometro_core.errori_estrazione import ErroreEstrazione
 from spesometro_core.estrazione_pagina_volantino import estrai_pagina_volantino
 from spesometro_core.estrazione_scontrino import estrai_scontrino
+from spesometro_core.matching_modello import RIGHE_PER_BLOCCO
 from spesometro_core.provider.base import Provider
 from spesometro_core.riduzione_immagine import ErroreImmagine
 from spesometro_core.scontrino import oggi_in_italia
@@ -84,11 +85,14 @@ from spesometro_eval.rigioco_matching import (
     OPZIONE_DATABASE,
     VARIABILE_DATABASE,
     ErroreRigioco,
+    ProviderMisurato,
     cartelle_con_rigioco,
     leggi_predizione,
     rigioca_su_database_nuovo,
     scontrini_in_ordine,
+    scrivi_chiamate,
     scrivi_predizione,
+    unisci_scontrini,
     url_del_database,
 )
 from spesometro_eval.scorer import SOGLIA_SOMIGLIANZA
@@ -203,6 +207,18 @@ def _parser() -> argparse.ArgumentParser:
     )
     matching.add_argument("--modello", help=AIUTO_MODELLO)
     matching.add_argument("--effort", choices=EFFORT_AMMESSI, help=AIUTO_EFFORT)
+    matching.add_argument(
+        "--righe-per-blocco",
+        type=int,
+        help="righe mandate al modello in una chiamata (se omesso, quelle dell'app)",
+    )
+    matching.add_argument(
+        "--unisci",
+        type=int,
+        metavar="RIGHE",
+        help="unisce gli scontrini consecutivi della stessa catena fino ad almeno RIGHE righe: "
+        "prova gli scontrini lunghi, che nel golden set non ci sono",
+    )
     matching.add_argument(
         OPZIONE_DATABASE,
         dest="database_url",
@@ -575,13 +591,22 @@ def _matching(args: argparse.Namespace, provider: Provider | None) -> int:
     url = url_del_database(args.database_url, os.environ)
     provider = _scegli_provider(args, provider, _crea_provider_testo)
     scontrini = scontrini_in_ordine(carica_golden(args.golden, args.data).scontrini)
+    if args.unisci:
+        scontrini = unisci_scontrini(scontrini, args.unisci)
+    misurato = ProviderMisurato(provider)
     try:
-        predizione = rigioca_su_database_nuovo(url, provider, scontrini)
+        predizione = rigioca_su_database_nuovo(
+            url,
+            misurato,
+            scontrini,
+            righe_per_blocco=args.righe_per_blocco or RIGHE_PER_BLOCCO,
+        )
     except _ERRORI_DEL_SERVIZIO as e:
         raise ErroreRigioco(
             f"rigioco interrotto, nessuna predizione scritta: {type(e).__name__}: {e}"
         ) from e
     destinazione = scrivi_predizione(args.out, predizione)
+    scrivi_chiamate(destinazione, misurato.chiamate)
     print(
         f"OK: {len(predizione.righe)} righe di {len(scontrini)} scontrini, "
         f"costo {predizione.costo_usd} USD, in {destinazione}"

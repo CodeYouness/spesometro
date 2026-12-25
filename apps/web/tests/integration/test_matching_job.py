@@ -224,7 +224,8 @@ async def test_un_blocco_non_valido_lascia_le_righe_da_abbinare_e_il_job_e_done(
     fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
     await _confermato(fabbrica, storage)
-    provider_testo = ProviderFinto([risposta_finta('{"righe": [')])
+    # Il blocco perso si richiede in due metà: perse anche quelle.
+    provider_testo = ProviderFinto([risposta_finta('{"righe": [')] * 3)
 
     await _worker(fabbrica, storage, provider_testo).passo()
 
