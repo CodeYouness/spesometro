@@ -23,6 +23,14 @@ TESTO_RIUSO_VOLANTINI = (
     "lo stesso identico file; nessun altro dato passa tra account."
 )
 
+# ADR 0038: il connettore per gli assistenti dell'utente.
+TESTO_ASSISTENTI = (
+    "Se colleghi un assistente (per esempio Claude), i dati che gli fai leggere arrivano al suo "
+    "fornitore, scelto da te, con le regole del tuo account da lui. Conserviamo nome "
+    "dell'assistente, data del collegamento, ultimo uso e numero di richieste, mai le domande. "
+    "Puoi scollegarlo quando vuoi da «Assistenti collegati»."
+)
+
 
 @dataclass(frozen=True, slots=True)
 class Sezione:
@@ -49,6 +57,7 @@ SEZIONI = (
             "allergie e diete che scegli di indicare); le domande e le risposte della chat; "
             "l'account (email e identificativo).",
             TESTO_RIUSO_VOLANTINI,
+            TESTO_ASSISTENTI,
         ),
     ),
     Sezione(

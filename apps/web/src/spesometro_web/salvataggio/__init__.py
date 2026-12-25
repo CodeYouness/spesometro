@@ -7,14 +7,17 @@ Il worker lo crea il ciclo di vita dell'app con `crea_worker`.
 
 import asyncio
 import logging
+import uuid
 from datetime import date, datetime
 from functools import partial
 
 from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import Incorporatore
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.connettore import pulisci_connettore
 from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
+from spesometro_web.catalogo_comune import consegna_catalogo
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo_notturno import (
@@ -73,6 +76,8 @@ def crea_worker(
     provider_testo: Provider | None = None,
     storage_volantini: Storage | None = None,
     incorporatore: Incorporatore | None = None,
+    catalogo_user_id: uuid.UUID | None = None,
+    demo_user_id: uuid.UUID | None = None,
 ) -> Worker:
     """Il worker con un esecutore per ogni tipo di `Job` che sa eseguire.
 
@@ -92,6 +97,9 @@ def crea_worker(
     `incorporatore` (Mistral, ADR 0031): gli embedding delle offerte, a fine `matching_volantino`
     e nei `Job` `embedding_offerte`, che la pianificazione notturna accoda dopo i ricalcoli.
     Senza (`MISTRAL_API_KEY` mancante) nessun embedding e nessun `Job` accodato.
+
+    `catalogo_user_id` (ADR 0039): l'account del catalogo comune; con lui la passata oraria
+    consegna i suoi volantini agli altri account, demo esclusa. `None`, catalogo spento.
     """
     esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
@@ -138,6 +146,8 @@ def crea_worker(
             session_factory=session_factory,
             storage=storage,
             storage_volantini=storage_volantini,
+            catalogo_user_id=catalogo_user_id,
+            demo_user_id=demo_user_id,
         ),
         pianificazione=partial(
             _pianificazione,
@@ -166,15 +176,35 @@ async def _pulizie(
     storage: Storage,
     storage_volantini: Storage | None,
     adesso: datetime,
+    catalogo_user_id: uuid.UUID | None = None,
+    demo_user_id: uuid.UUID | None = None,
 ) -> None:
-    """La passata oraria: scontrini, poi volantini. Un errore negli scontrini non salta i
-    volantini (`CancelledError` sale)."""
+    """La passata oraria: scontrini, connettore, catalogo comune se è acceso, poi volantini.
+    Un errore in un passo non salta i successivi (`CancelledError` sale)."""
     try:
         await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)
     except asyncio.CancelledError:
         raise
     except Exception as errore:
         log.warning("Pulizie degli scontrini non riuscite: %s", type(errore).__name__)
+    try:
+        await pulisci_connettore(session_factory, adesso=adesso)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Pulizia del connettore non riuscita: %s", type(errore).__name__)
+    if catalogo_user_id is not None:
+        try:
+            await consegna_catalogo(
+                session_factory,
+                catalogo_user_id=catalogo_user_id,
+                demo_user_id=demo_user_id,
+                adesso=adesso,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Consegna del catalogo non riuscita: %s", type(errore).__name__)
     if storage_volantini is not None:
         from spesometro_web.volantini.pulizie import esegui_pulizie_volantini
 

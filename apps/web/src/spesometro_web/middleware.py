@@ -13,6 +13,7 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.types import ASGIApp
 
+from spesometro_web.connettore.indirizzi import PERCORSO_CONSENSO
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import istante_login, sessione_presente
 
@@ -37,7 +38,13 @@ class AuthMiddleware(BaseHTTPMiddleware):
         if not request.url.path.startswith(PREFISSI_PUBBLICI):
             self._scarta_se_scaduta()
         if percorso_pubblico(request.url.path) or sessione_presente(app.storage.user):
-            return await call_next(request)
+            risposta = await call_next(request)
+            if request.url.path == PERCORSO_CONSENSO:
+                # Il consenso non si può nascondere dentro un'altra pagina (ADR 0038).
+                risposta.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+                risposta.headers["X-Frame-Options"] = "DENY"
+                risposta.headers["Referrer-Policy"] = "no-referrer"
+            return risposta
         richiesto = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/login?redirect_to={quote(richiesto, safe='')}")
 

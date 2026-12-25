@@ -19,6 +19,8 @@ from spesometro_core.provider.selezione import (
     crea_provider_testo,
 )
 
+from spesometro_web.connettore.indirizzi import IndirizzoConnettore, indirizzo_connettore
+
 
 @dataclass(frozen=True)
 class Impostazioni:
@@ -52,6 +54,13 @@ class Impostazioni:
     # facoltative): fuori dal repo pubblico; senza, la pagina dice «da configurare».
     privacy_titolare: str | None = None
     privacy_contatto: str | None = None
+    # Connettore MCP (ADR 0038): l'origine pubblica dell'app in `MCP_INDIRIZZO`, facoltativa. È
+    # anche l'interruttore: senza, i percorsi del connettore non esistono.
+    mcp_indirizzo: IndirizzoConnettore | None = None
+    # Catalogo comune dei volantini (ADR 0039): l'account che li raccoglie, solo se
+    # `CATALOGO_CONDIVISO=acceso`. Spento di default: si accende solo col via libera
+    # descritto nell'ADR.
+    catalogo_user_id: uuid.UUID | None = None
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -71,30 +80,34 @@ class Impostazioni:
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
             provider=_provider(crea_provider, ambiente),
             provider_testo=_provider(crea_provider_testo, ambiente),
-            caricamento_acceso=_caricamento_acceso(ambiente),
-            caricamento_volantini_acceso=_caricamento_acceso(
-                ambiente, VARIABILE_CARICAMENTO_VOLANTINI
-            ),
+            caricamento_acceso=_interruttore(ambiente),
+            caricamento_volantini_acceso=_interruttore(ambiente, VARIABILE_CARICAMENTO_VOLANTINI),
             demo_user_id=_demo_user_id(ambiente),
             incorporatore=_incorporatore(ambiente),
             provider_chat=_provider_chat(ambiente),
             privacy_titolare=ambiente.get("PRIVACY_TITOLARE", "").strip() or None,
             privacy_contatto=ambiente.get("PRIVACY_CONTATTO", "").strip() or None,
+            mcp_indirizzo=_mcp_indirizzo(ambiente),
+            catalogo_user_id=_catalogo_user_id(ambiente),
         )
 
 
 VARIABILE_CARICAMENTO = "CARICAMENTO_SCONTRINI"
 VARIABILE_CARICAMENTO_VOLANTINI = "CARICAMENTO_VOLANTINI"
-_VALORI_CARICAMENTO = {"acceso": True, "spento": False}
+_VALORI_INTERRUTTORE = {"acceso": True, "spento": False}
 
 
-def _caricamento_acceso(
-    ambiente: Mapping[str, str], variabile: str = VARIABILE_CARICAMENTO
+def _interruttore(
+    ambiente: Mapping[str, str],
+    variabile: str = VARIABILE_CARICAMENTO,
+    *,
+    predefinito: str = "acceso",
 ) -> bool:
-    """`acceso` | `spento`; mancante o vuota vale `acceso`, ogni altro valore ferma l'avvio."""
-    valore = ambiente.get(variabile, "") or "acceso"
+    """`acceso` | `spento`; mancante o vuota vale `predefinito`, ogni altro valore ferma
+    l'avvio."""
+    valore = ambiente.get(variabile, "") or predefinito
     try:
-        return _VALORI_CARICAMENTO[valore]
+        return _VALORI_INTERRUTTORE[valore]
     except KeyError:
         raise RuntimeError(
             f"Variabile d'ambiente {variabile} non valida: usa acceso oppure spento"
@@ -104,18 +117,47 @@ def _caricamento_acceso(
 VARIABILE_DEMO = "DEMO_USER_ID"
 
 
+VARIABILE_MCP_INDIRIZZO = "MCP_INDIRIZZO"
+VARIABILE_CATALOGO = "CATALOGO_CONDIVISO"
+VARIABILE_CATALOGO_UTENTE = "CATALOGO_USER_ID"
+
+
+def _mcp_indirizzo(ambiente: Mapping[str, str]) -> IndirizzoConnettore | None:
+    valore = ambiente.get(VARIABILE_MCP_INDIRIZZO, "").strip()
+    if not valore:
+        return None
+    try:
+        return indirizzo_connettore(valore)
+    except ValueError as errore:
+        raise RuntimeError(
+            f"Variabile d'ambiente {VARIABILE_MCP_INDIRIZZO} non valida: {errore}"
+        ) from None
+
+
+def _catalogo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
+    """L'account del catalogo comune se è acceso; acceso senza account ferma l'avvio."""
+    if not _interruttore(ambiente, VARIABILE_CATALOGO, predefinito="spento"):
+        return None
+    utente = _uuid_facoltativo(ambiente, VARIABILE_CATALOGO_UTENTE)
+    if utente is None:
+        raise RuntimeError(f"Variabile d'ambiente mancante: {VARIABILE_CATALOGO_UTENTE}")
+    return utente
+
+
 def _demo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
-    """Mancante o vuota: nessun account demo; un valore che non è un UUID ferma l'avvio."""
+    return _uuid_facoltativo(ambiente, VARIABILE_DEMO)
+
+
+def _uuid_facoltativo(ambiente: Mapping[str, str], variabile: str) -> uuid.UUID | None:
+    """Mancante o vuota: `None`; un valore che non è un UUID ferma l'avvio."""
     # Spazi tolti come fa il comando `spesometro_db.demo`: stesso valore, stesso esito.
-    valore = ambiente.get(VARIABILE_DEMO, "").strip()
+    valore = ambiente.get(variabile, "").strip()
     if not valore:
         return None
     try:
         return uuid.UUID(valore)
     except ValueError:
-        raise RuntimeError(
-            f"Variabile d'ambiente {VARIABILE_DEMO} non valida: serve un UUID"
-        ) from None
+        raise RuntimeError(f"Variabile d'ambiente {variabile} non valida: serve un UUID") from None
 
 
 def _provider[T](crea: Callable[[Mapping[str, str]], T], ambiente: Mapping[str, str]) -> T:

@@ -1,0 +1,98 @@
+# Sentinella (ADR 0040): quando qualcosa si rompe, avvia da sola Claude (attività «Allarme di
+# Spesometro»), che cerca la causa e prepara una PR in bozza. Non corregge e non riprova nulla.
+#
+# - `evento`: subito, quando fallisce CI o Backup su `main` o un deploy di Railway.
+# - `controllo`: ogni mezz'ora (GitHub può ritardare): sito, `Job` falliti o fermi, ricalcolo
+#   notturno, chat, spesa, età del backup. Regole in packages/db/src/spesometro_db/sentinella.py.
+# - Prova: «Run workflow» con `prova` attivo.
+# - Il log è pubblico: solo tipi, conteggi e spesa.
+
+name: Sentinella
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      prova:
+        description: Manda un avviso di prova a Claude
+        type: boolean
+        default: false
+  workflow_run:
+    workflows: [CI, Backup]
+    types: [completed]
+    branches: [main]
+  deployment_status:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # Non è un segreto: senza il token non avvia nulla.
+  CLAUDE_FIRE_URL: https://api.anthropic.com/v1/claude_code/routines/trig_016zPfPkXALjpTTqt25gXETi/fire
+
+jobs:
+  evento:
+    # `workflow_run` da una pull request è escluso: un fork può chiamare `main` il suo branch.
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.prova) ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event != 'pull_request' &&
+       contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)) ||
+      (github.event_name == 'deployment_status' &&
+       contains(fromJSON('["failure", "error"]'), github.event.deployment_status.state))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Solo `curl`: niente checkout né dipendenze, l'avviso parte anche se `main` è rotto.
+      - name: Avvisa Claude
+        env:
+          CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
+          TESTO: >-
+            ${{ github.event_name == 'workflow_dispatch' && 'PROVA: nessun guasto.' ||
+            github.event_name == 'workflow_run' && format('Workflow {0} fallito su main: run {1}.', github.event.workflow_run.name, github.event.workflow_run.id) ||
+            format('Deploy su Railway fallito: deployment {0}, commit {1}.', github.event.deployment.id, github.event.deployment.sha) }}
+        run: |
+          set -euo pipefail
+          echo "$TESTO"
+          jq -n --arg text "$TESTO" '{text: $text}' | curl --fail --silent --show-error \
+            --max-time 60 --output /dev/null --data @- \
+            -H "Authorization: Bearer $CLAUDE_FIRE_TOKEN" \
+            -H "anthropic-version: 2023-06-01" -H "Content-Type: application/json" \
+            "$CLAUDE_FIRE_URL"
+
+  controllo:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && !inputs.prova)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: sentinella-controllo
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      # Lo stato tra un giro e l'altro: solo le chiavi dei guasti già avvisati.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: stato.json
+          key: sentinella-${{ github.run_id }}
+          restore-keys: sentinella-
+      - name: Controlla
+        env:
+          CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          HEALTH_URL: https://spesometro.younesslijassi.com/health
+          GITHUB_TOKEN: ${{ github.token }}
+        run: >-
+          uv run --frozen --no-dev --package spesometro-db
+          python -m spesometro_db.sentinella --stato stato.json
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: hashFiles('stato.json') != ''
+        with:
+          path: stato.json
+          key: sentinella-${{ github.run_id }}-${{ github.run_attempt }}

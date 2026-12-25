@@ -208,7 +208,7 @@ async def conferma_bozza(
             return salvare
         chiave = chiave_naturale(scontrino)
         assert chiave is not None  # `da_salvare` blocca senza data o ora
-        if await _receipt_con_chiave(session, user_id=user_id, chiave=chiave):
+        if await receipt_con_chiave(session, user_id=user_id, chiave=chiave):
             return Bloccata(messaggio_doppione(chiave))
         try:
             # Un `Receipt` uguale salvato dopo il controllo: la rete è il vincolo di unicità.
@@ -297,7 +297,7 @@ def messaggio_doppione(chiave: ChiaveNaturale) -> str:
     )
 
 
-async def _receipt_con_chiave(
+async def receipt_con_chiave(
     session: AsyncSession, *, user_id: uuid.UUID, chiave: ChiaveNaturale
 ) -> bool:
     """Se l'utente ha già un `Receipt` con quella chiave naturale; mai gli altri utenti."""

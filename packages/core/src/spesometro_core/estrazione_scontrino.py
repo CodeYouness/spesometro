@@ -55,6 +55,9 @@ codice fiscale, in nessun campo.
 - Copia `testo_grezzo` come stampato; non inventare righe e non correggere i prezzi.
 """
 
+# Le sole regole, per chi legge la foto con un modello suo (connettore MCP, ADR 0038).
+REGOLE_SCONTRINO = PROMPT_SCONTRINO[PROMPT_SCONTRINO.index("Regole:") :]
+
 
 @dataclass(frozen=True)
 class EsitoEstrazione:
@@ -87,7 +90,7 @@ async def estrai_scontrino(provider: Provider, dati: bytes) -> EsitoEstrazione:
     if esito.discrepanza == 0:
         return esito
 
-    messaggio = _messaggio_discrepanza(esito.scontrino, esito.discrepanza)
+    messaggio = messaggio_discrepanza(esito.scontrino, esito.discrepanza)
     risposta = await provider.genera(
         immagini,
         PROMPT_SCONTRINO,
@@ -98,7 +101,7 @@ async def estrai_scontrino(provider: Provider, dati: bytes) -> EsitoEstrazione:
     return _esito(risposta, tentativi=2, costo=costo, inizio=inizio)
 
 
-def _messaggio_discrepanza(scontrino: Scontrino, discrepanza: Decimal) -> str:
+def messaggio_discrepanza(scontrino: Scontrino, discrepanza: Decimal) -> str:
     somma = scontrino.totale + discrepanza
     return f"somma {_euro(somma)}, totale {_euro(scontrino.totale)}: cerca righe sconto"
 

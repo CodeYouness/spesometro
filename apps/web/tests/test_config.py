@@ -195,3 +195,29 @@ def test_le_variabili_della_privacy_sono_lette() -> None:
 
     assert impostazioni.privacy_titolare == "Titolare Finto"
     assert impostazioni.privacy_contatto == "finto@example.org"
+
+
+def test_connettore_e_catalogo_spenti_di_default() -> None:
+    impostazioni = Impostazioni.da_ambiente(COMPLETE)
+    assert impostazioni.mcp_indirizzo is None
+    assert impostazioni.catalogo_user_id is None
+
+
+def test_mcp_indirizzo() -> None:
+    impostazioni = Impostazioni.da_ambiente({**COMPLETE, "MCP_INDIRIZZO": "https://a.example/"})
+    assert impostazioni.mcp_indirizzo is not None
+    assert impostazioni.mcp_indirizzo.risorsa == "https://a.example/mcp"
+    with pytest.raises(RuntimeError, match="MCP_INDIRIZZO"):
+        Impostazioni.da_ambiente({**COMPLETE, "MCP_INDIRIZZO": "https://a.example/mcp"})
+
+
+def test_catalogo_acceso_solo_con_il_suo_account() -> None:
+    utente = "11111111-2222-3333-4444-555555555555"
+    con_id = {**COMPLETE, "CATALOGO_USER_ID": utente}
+    assert Impostazioni.da_ambiente(con_id).catalogo_user_id is None
+    acceso = Impostazioni.da_ambiente({**con_id, "CATALOGO_CONDIVISO": "acceso"})
+    assert str(acceso.catalogo_user_id) == utente
+    with pytest.raises(RuntimeError, match="CATALOGO_USER_ID"):
+        Impostazioni.da_ambiente({**COMPLETE, "CATALOGO_CONDIVISO": "acceso"})
+    with pytest.raises(RuntimeError, match="CATALOGO_CONDIVISO"):
+        Impostazioni.da_ambiente({**con_id, "CATALOGO_CONDIVISO": "si"})
