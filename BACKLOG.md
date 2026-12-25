@@ -81,7 +81,8 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 
 | #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
 |----|-------------------------------------------------------------|-------|-----------------|----------------|
-| S5-1 | Etichetta «abbinamento automatico» sulle offerte (ADR 0024, precisazione 25/12); `docs/demo.md`, README e DESIGN allineati alla demo senza fascia | 1 h | fatto (25/12), da unire nel prossimo deploy raggruppato | — |
+| S5-1 | Etichetta «abbinamento automatico» sulle offerte (ADR 0024, precisazione 25/12); `docs/demo.md`, README e DESIGN allineati alla demo senza fascia | 1 h | fatto (25/12): PR #48, unita con la #47 in un solo deploy | — |
+| S5-2 | NiceGUI 4.2.0 e librerie senza `orjson` (ADR 0037) | — | fatto (22/12): PR #47, unita con la #48 | — |
 
 ## Facoltativi
 
