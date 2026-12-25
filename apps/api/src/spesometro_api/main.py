@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from spesometro_db import create_engine, create_session_factory, utente_ammesso
 from spesometro_db.engine import database_raggiungibile
-from spesometro_web import ModelliInUso, ServizioLista, crea_worker, mount_ui
+from spesometro_web import Connettore, ModelliInUso, ServizioLista, crea_worker, mount_ui
 from spesometro_web.accesso import accedi
 from spesometro_web.config import Impostazioni
 from spesometro_web.limite import LimiteTentativi
@@ -34,6 +34,19 @@ _servizio_lista = ServizioLista(
     session_factory=_session_factory, ricalcolo=ricalcola_magazzino_dopo
 )
 
+# Il connettore MCP (ADR 0038), solo con `MCP_INDIRIZZO`.
+_connettore = (
+    None
+    if impostazioni.mcp_indirizzo is None
+    else Connettore(
+        session_factory=_session_factory,
+        indirizzo=impostazioni.mcp_indirizzo,
+        segreto=impostazioni.storage_secret,
+        orologio=orologio_utc,
+        caricamento_acceso=impostazioni.caricamento_acceso,
+    )
+)
+
 
 @asynccontextmanager
 async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
@@ -46,12 +59,17 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         orologio=orologio_utc,
         storage_volantini=_storage_volantini,
         incorporatore=impostazioni.incorporatore,
+        catalogo_user_id=impostazioni.catalogo_user_id,
+        demo_user_id=impostazioni.demo_user_id,
     )
     app.state.worker = asyncio.create_task(worker.esegui(), name="worker")
     try:
         # Pool psycopg proprio per il checkpointer (2 connessioni, pooler 5432): si apre senza
         # aspettare il database, quindi col database giù l'app parte lo stesso.
-        async with checkpointer_postgres(impostazioni.database_url) as checkpointer:
+        async with (
+            checkpointer_postgres(impostazioni.database_url) as checkpointer,
+            contextlib.nullcontext() if _connettore is None else _connettore.acceso(),
+        ):
             _servizio_lista.imposta_checkpointer(checkpointer)
             try:
                 yield
@@ -108,6 +126,7 @@ mount_ui(
     incorporatore=impostazioni.incorporatore,
     privacy_titolare=impostazioni.privacy_titolare,
     privacy_contatto=impostazioni.privacy_contatto,
+    connettore_mcp=_connettore,
     # I modelli configurati, nominati in `/come-funziona` (mai scritti fissi).
     modelli=ModelliInUso(
         visione=impostazioni.provider.modello,

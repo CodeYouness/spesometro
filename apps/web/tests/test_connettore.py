@@ -1,0 +1,110 @@
+"""Connettore MCP senza database: indirizzi, limiti, strumenti, testi (ADR 0038)."""
+
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from spesometro_web.connettore import testi
+from spesometro_web.connettore.indirizzi import (
+    indirizzo_connettore,
+    ritorno_ammesso,
+    ritorno_registrato,
+)
+from spesometro_web.connettore.limiti import FinestraScorrevole
+from spesometro_web.connettore.oauth import LUNGHEZZA_NOME, NOME_SCONOSCIUTO, nome_pulito
+from spesometro_web.connettore.strumenti import TITOLI, elenco_strumenti
+
+ADESSO = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://claude.ai/api/mcp/auth_callback",
+        "https://claude.com/api/mcp/auth_callback",
+        "https://chatgpt.com/connector_platform_oauth_redirect",
+        "https://chatgpt.com/connector/oauth/abc_DEF-123",
+        "http://localhost:3118/callback",
+        "http://127.0.0.1/callback",
+        "http://[::1]:9/callback",
+    ],
+)
+def test_ritorni_ammessi(uri: str) -> None:
+    assert ritorno_ammesso(uri)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "https://claude.ai/api/mcp/auth_callback?x=1",
+        "https://claude.ai.evil.test/api/mcp/auth_callback",
+        "https://claude.ai:8443/api/mcp/auth_callback",
+        "https://chatgpt.com/connector/oauth/../../evil",
+        "https://chatgpt.com/connector/oauth/a\nb",
+        "https://chatgpt.com/connector/oauth/",
+        "https://evil.test/callback",
+        "http://localhost.evil.test/callback",
+        "http://localhost@evil.test/callback",
+        "http://evil.test\\@localhost/callback",
+        "http://localhost:3118/callback#x",
+        "https://localhost/callback",
+        "javascript:alert(1)",
+        "cursor://callback",
+    ],
+)
+def test_ritorni_rifiutati(uri: str) -> None:
+    assert not ritorno_ammesso(uri)
+
+
+def test_nei_ritorni_locali_la_porta_non_conta_ma_host_e_percorso_si() -> None:
+    registrati = ["http://localhost/callback"]
+    assert ritorno_registrato("http://localhost:4000/callback", registrati)
+    assert not ritorno_registrato("http://127.0.0.1:4000/callback", registrati)
+    assert not ritorno_registrato("http://localhost:4000/altro", registrati)
+    claude = "https://claude.ai/api/mcp/auth_callback"
+    assert not ritorno_registrato(claude.replace(".ai/", ".ai:444/"), [claude])
+
+
+def test_indirizzo_del_connettore() -> None:
+    letto = indirizzo_connettore(" https://Spesometro.example/ ")
+    assert (letto.base, letto.risorsa, letto.host) == (
+        "https://spesometro.example",
+        "https://spesometro.example/mcp",
+        "spesometro.example",
+    )
+    assert indirizzo_connettore("http://localhost:8000").host == "localhost:8000"
+    for sbagliato in ("http://spesometro.example", "https://a.b/mcp", "https://u@a.b", "a.b"):
+        with pytest.raises(ValueError):
+            indirizzo_connettore(sbagliato)
+
+
+def test_finestra_scorrevole() -> None:
+    finestra: FinestraScorrevole[str] = FinestraScorrevole(2, timedelta(minutes=1))
+    assert finestra.ammetti("a", ADESSO)
+    assert finestra.ammetti("a", ADESSO + timedelta(seconds=30))
+    assert not finestra.ammetti("a", ADESSO + timedelta(seconds=59))
+    assert finestra.ammetti("b", ADESSO + timedelta(seconds=59))
+    assert finestra.ammetti("a", ADESSO + timedelta(seconds=60))
+
+
+def test_nome_del_client() -> None:
+    assert nome_pulito("  Claude\n\u202e Code ") == "Claude Code"
+    assert nome_pulito(None) == nome_pulito("\n") == NOME_SCONOSCIUTO
+    assert len(nome_pulito("x" * 500)) == LUNGHEZZA_NOME
+
+
+def test_strumenti_descritti_e_annotati() -> None:
+    strumenti = {s.name: s for s in elenco_strumenti(con_scontrini=True)}
+    assert set(strumenti) == set(TITOLI)
+    for nome, strumento in strumenti.items():
+        assert strumento.annotations is not None
+        assert strumento.annotations.read_only_hint is (nome != "registra_scontrino")
+        assert strumento.input_schema["type"] == "object"
+        assert strumento.input_schema["additionalProperties"] is False
+        assert "user_id" not in str(strumento.input_schema)
+        assert "cerca_nei_volantini" not in strumento.model_dump_json()
+    assert "registra_scontrino" not in {s.name for s in elenco_strumenti(con_scontrini=False)}
+
+
+def test_testo_dell_uso() -> None:
+    assert testi.testo_uso(ADESSO, None, 0) == "dal 26/12/2026 · mai usato"
+    assert testi.testo_uso(ADESSO, ADESSO, 1).endswith("1 richiesta · ultima il 26/12/2026")

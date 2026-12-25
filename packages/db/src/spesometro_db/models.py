@@ -26,6 +26,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    ForeignKey,
     Index,
     Numeric,
     PrimaryKeyConstraint,
@@ -522,5 +523,62 @@ class ChatMessage(Base):
     costo_usd: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
     modello: Mapped[str | None] = mapped_column(Text)
     creato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class McpClient(Base):
+    """Un assistente registrato da solo (RFC 7591, ADR 0038): client pubblico, nessun segreto.
+
+    È l'unica tabella senza `user_id` oltre a `app_user`: alla registrazione l'utente non c'è
+    ancora. `usato_il` è l'ultimo consenso dato: i client mai usati si eliminano."""
+
+    __tablename__ = "mcp_client"
+
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    nome: Mapped[str] = mapped_column(Text, nullable=False)
+    redirect_uris: Mapped[list[str]] = mapped_column(ARRAY(Text), nullable=False)
+    creato_il: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    usato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class McpCollegamento(Base):
+    """Un assistente collegato ai dati di un utente (ADR 0038). Nessun token nel database: il
+    token contiene id, generazione e un MAC calcolato con la chiave del server e `sale`."""
+
+    __tablename__ = "mcp_collegamento"
+    __table_args__ = (Index("ix_mcp_collegamento_user_id", "user_id"),)
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    client_id: Mapped[str] = mapped_column(
+        Text, ForeignKey("mcp_client.id", ondelete="CASCADE"), nullable=False
+    )
+    risorsa: Mapped[str] = mapped_column(Text, nullable=False)
+    sale: Mapped[str] = mapped_column(Text, nullable=False)
+    generazione: Mapped[int] = mapped_column(nullable=False, server_default=text("1"))
+    ruotato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    creato_il: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    ultimo_uso_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    chiamate: Mapped[int] = mapped_column(nullable=False, server_default=text("0"))
+
+
+class CatalogoConsegna(Base):
+    """Un volantino del catalogo comune già consegnato a un utente (ADR 0039). La riga resta
+    anche se l'utente elimina il volantino, che così non rinasce; `flyer_id` è `NULL` anche
+    quando l'utente aveva già lo stesso file per conto suo."""
+
+    __tablename__ = "catalogo_consegna"
+    __table_args__ = (
+        PrimaryKeyConstraint("user_id", "sha256"),
+        fk_stesso_utente("flyer_id", "flyer", set_null=True),
+    )
+
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    sha256: Mapped[str] = mapped_column(Text)
+    flyer_id: Mapped[uuid.UUID | None] = _uuid_ref(nullable=True)
+    consegnato_il: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

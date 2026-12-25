@@ -3,7 +3,8 @@
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, Revisione, Preferenze, Come funziona, Privacy, Esci);
+  menu (Volantini, Revisione, Preferenze, Assistenti collegati, Come
+  funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
   con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
 La voce attiva si ricava dal percorso della richiesta. Il login ha il suo link alla privacy,
@@ -12,8 +13,8 @@ un test controlla che coincidano con le costanti delle pagine.
 
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
 `link-chat`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`, `link-preferenze`,
-`link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`, `barra-<voce>`,
-`barra-foto`.
+`link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`,
+`barra-<voce>`, `barra-foto`.
 """
 
 import uuid
@@ -34,6 +35,7 @@ CARICAMENTO = "/scontrini/carica"
 REVISIONE = "/revisione"
 PREFERENZE = "/preferenze"
 COME_FUNZIONA = "/come-funziona"
+COLLEGAMENTI = "/collegamenti"
 LOGIN = "/login"
 
 
@@ -142,6 +144,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
                 ("Volantini", VOLANTINI, "menu-volantini"),
                 ("Revisione", REVISIONE, "link-revisione"),
                 ("Preferenze", PREFERENZE, "link-preferenze"),
+                ("Assistenti collegati", COLLEGAMENTI, "link-collegamenti"),
                 ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
                 ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
             ):

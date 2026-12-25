@@ -36,6 +36,11 @@ NOTA_CATEGORIA = (
     "solo offerte abbinate ai prodotti che l'utente compra: per le altre della stessa "
     "categoria usa cerca_nei_volantini"
 )
+# La stessa nota per chi non ha la ricerca per significato (connettore MCP, ADR 0038).
+NOTA_CATEGORIA_SENZA_RICERCA = (
+    "solo offerte abbinate ai prodotti che l'utente compra: per le altre cerca il prodotto "
+    "con `testo`, senza categoria"
+)
 # Periodo degli scontrini di `confronta_prezzi` e gruppi confrontati al più.
 GIORNI_DEL_CONFRONTO = 365
 GRUPPI_DEL_CONFRONTO = 3
@@ -201,7 +206,7 @@ class ArgomentoNonValido(ValueError):
     """Argomenti di una tool call non validi: il messaggio, breve, torna al modello."""
 
 
-def valida_argomenti[A: _Argomenti](modello: type[A], grezzi: str) -> A:
+def valida_argomenti[A: BaseModel](modello: type[A], grezzi: str) -> A:
     """Gli argomenti di una tool call (JSON grezzo del modello) validati; altrimenti
     `ArgomentoNonValido` con un messaggio breve («argomento non valido: …»)."""
     try:

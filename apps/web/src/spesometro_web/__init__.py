@@ -11,6 +11,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_web import (
     chat,
     come_funziona,
+    connettore,
     lista,
     magazzino,
     preferenze,
@@ -20,6 +21,7 @@ from spesometro_web import (
     volantini,
 )
 from spesometro_web.come_funziona.testi import ModelliInUso
+from spesometro_web.connettore import Connettore
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
@@ -40,7 +42,7 @@ from spesometro_web.stile import applica_tema
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
-__all__ = ["ModelliInUso", "ServizioLista", "crea_worker", "mount_ui"]
+__all__ = ["Connettore", "ModelliInUso", "ServizioLista", "crea_worker", "mount_ui"]
 
 
 def mount_ui(
@@ -66,6 +68,7 @@ def mount_ui(
     privacy_titolare: str | None = None,
     privacy_contatto: str | None = None,
     modelli: ModelliInUso | None = None,
+    connettore_mcp: Connettore | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -85,6 +88,8 @@ def mount_ui(
     cerca nei volantini. `privacy_titolare` e `privacy_contatto` vanno nella pagina
     pubblica `/privacy` (`PRIVACY_TITOLARE`, `PRIVACY_CONTATTO`). `modelli`: quelli
     configurati, nominati in `/come-funziona`; senza, la pagina resta generica.
+    `connettore_mcp` (ADR 0038): se c'è, i suoi percorsi si registrano qui, prima di NiceGUI, e
+    `/collegamenti` spiega come usarlo; chi crea l'app ne tiene aperto `acceso`.
     """
     imposta_account_demo(
         demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
@@ -126,6 +131,9 @@ def mount_ui(
     )
     privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
     come_funziona.registra(modelli=modelli)
+    connettore.registra_pagine(session_factory=session_factory, connettore=connettore_mcp)
+    if connettore_mcp is not None:
+        connettore_mcp.monta(app)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
     nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)

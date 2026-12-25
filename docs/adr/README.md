@@ -2,7 +2,7 @@
 
 Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (spesso con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
 
-Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
+Qui sotto gli stessi 39 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
 
 ## Dominio e regole
 
@@ -13,6 +13,7 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 | [0022](0022-magazzino-e-lista-in-s2.md) | Magazzino ai livelli 0–1 e lista per catena prima delle offerte |
 | [0023](0023-offerte-per-gruppo.md) | Le offerte si abbinano ai gruppi; il volantino non crea catalogo |
 | [0036](0036-riuso-della-lettura-dei-volantini.md) | Riuso della lettura dei volantini: lo stesso file su un altro account copia le offerte, l'abbinamento resta per utente |
+| [0039](0039-catalogo-comune-dei-volantini.md) | Catalogo comune dei volantini: soli dati, ritiro per catena, spento |
 | [0024](0024-verdetto-a-confezione.md) | Verdetto sulle offerte: confronto a confezione per i gruppi al pezzo |
 | [0026](0026-lista-ottimizzata.md) | Lista ottimizzata: prezzo per catena, soglia di viaggio, scorta extra e approvazione nel grafo |
 | [0029](0029-magazzino-completo.md) | Magazzino completo: feedback come consumo osservato, livello 2, ricalcolo notturno come Job |
@@ -46,6 +47,7 @@ Qui sotto gli stessi 35 file raggruppati per tema. Per un primo giro bastano 000
 |---|---|
 | [0007](0007-minimizzazione.md) | Minimizzazione senza taglio automatico |
 | [0008](0008-login-lato-server.md) | Login lato server, niente JWKS |
+| [0038](0038-connettore-mcp.md) | Connettore MCP con OAuth proprio: l'assistente dell'utente legge i suoi dati e crea bozze di scontrini |
 | [0030](0030-guardrail-contati-dai-job.md) | Guardrail contati dai `Job`: tetti di spesa, quota demo e caricamenti all'ora controllati solo agli ingressi |
 | [0028](0028-account-demo-sintetico.md) | Account demo con storico sintetico generato da script |
 

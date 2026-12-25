@@ -1,0 +1,11 @@
+{
+  "name": "spesometro",
+  "version": "0.1.0",
+  "description": "La tua spesa dentro Claude: offerte confrontate con quanto paghi di solito, scorte stimate, scontrini.",
+  "mcpServers": {
+    "spesometro": {
+      "type": "http",
+      "url": "https://spesometro.younesslijassi.com/mcp"
+    }
+  }
+}

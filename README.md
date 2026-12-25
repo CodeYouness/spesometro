@@ -79,6 +79,7 @@ packages/db     modelli SQLAlchemy async, migrazioni Alembic, coda, tool della c
 eval            golden set (solo annotazioni), scorer, simulatore di famiglie, report
 docker          Dockerfile multi-stage dell'immagine di produzione
 scripts         backup cifrato su R2, strumenti per lo sviluppo della UI
+plugin          plugin per Claude Code e Cowork: server MCP e skill «spesa della settimana»
 docs            ADR con indice, procedura della demo, ripristino del backup, workflow con l'AI, una feature d'esempio
 .railway        configurazione di Railway come codice (railway.ts)
 ```
@@ -87,7 +88,7 @@ Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 
 
 ### Scelte tecniche meno scontate
 
-- **NiceGUI 4.0:** l'interfaccia è in Python, renderizzata dal server e montata su FastAPI nello stesso processo (`ui.run_with`), quindi il login resta lato server e il browser non porta token ([ADR 0008](docs/adr/0008-login-lato-server.md)). Adottata pochi giorni dopo il rilascio, con rischio accettato: versione pinnata, regole della 4.0 in `CLAUDE.md`, ritorno alla 3.19 solo per un bug bloccante documentato ([ADR 0003](docs/adr/0003-nicegui-4.md)). Il prezzo è un solo worker uvicorn.
+- **NiceGUI 4.0:** l'interfaccia è in Python, renderizzata dal server e montata su FastAPI nello stesso processo (`ui.run_with`), quindi il login resta lato server e il browser non porta token; solo il connettore MCP ne usa (ADR 0038) ([ADR 0008](docs/adr/0008-login-lato-server.md)). Adottata pochi giorni dopo il rilascio, con rischio accettato: versione pinnata, regole della 4.0 in `CLAUDE.md`, ritorno alla 3.19 solo per un bug bloccante documentato ([ADR 0003](docs/adr/0003-nicegui-4.md)). Il prezzo è un solo worker uvicorn.
 - **Supabase:** un unico servizio gratuito in UE (Francoforte) con Postgres, `pg_trgm`, pgvector, Auth e Storage; dati, coda dei lavori, checkpoint di LangGraph e vettori stanno nello stesso database (SPEC §7).
 - **pgvector a scansione esatta invece di Chroma o di un indice HNSW:** gli embedding stanno accanto alle offerte nello stesso Postgres, senza un servizio in più da tenere allineato; con poche migliaia di offerte la ricerca esatta basta ([ADR 0010](docs/adr/0010-matching-trigrammi.md), [ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)).
 
@@ -132,6 +133,8 @@ La lista ottimizzata è un **workflow con approvazione** in LangGraph, non un ag
 ### Chat sui dati
 
 La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, confronto dei prezzi tra catene, magazzino e ricerca semantica nei volantini (RAG, anche sulle offerte non abbinate a un prodotto). Il modello sceglie tool e argomenti, validati con Pydantic; i calcoli li fa il codice, e le «Fonti» sotto ogni risposta le costruisce il codice dai risultati dei tool, mai il modello. Nessun tool scrive nel database.
+
+**Dentro il proprio assistente:** un server MCP (`/mcp`) dà a Claude le stesse letture della chat, più la lista approvata e la bozza di uno scontrino fotografato, che si conferma nell'app. Il modello è quello dell'account dell'utente. L'accesso è OAuth 2.1 con consenso; `user_id` viene dal token, mai dagli argomenti ([ADR 0038](docs/adr/0038-connettore-mcp.md)). Versione privata, spenta senza `MCP_INDIRIZZO`; il plugin è in [`plugin/`](plugin/README.md).
 
 **Memoria della chat:** al modello vanno gli ultimi 10 messaggi della conversazione, solo il testo di domande e risposte; i risultati dei tool non si conservano, quindi una domanda di seguito rilancia i tool.
 
