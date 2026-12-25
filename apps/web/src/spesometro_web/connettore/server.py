@@ -18,7 +18,7 @@ from mcp.server.auth.routes import build_metadata, cors_middleware
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel import Server
-from mcp.server.transport_security import TransportSecuritySettings
+from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.shared.auth import OAuthMetadata
 from mcp_types import (
     CallToolRequestParams,
@@ -33,7 +33,7 @@ from starlette.applications import Starlette
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
-from starlette.types import Receive, Scope, Send
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from spesometro_web.connettore.indirizzi import PERCORSO_MCP, IndirizzoConnettore
 from spesometro_web.connettore.oauth import AccessoAlConnettore, AccessoMcp
@@ -54,6 +54,16 @@ PERCORSI = (
 )
 # Uno scontrino da 300 righe sta largo in 256 KB; l'SDK ne accetterebbe 4 MB.
 CORPO_MASSIMO_BYTE = 256 * 1024
+
+
+def monta_spento(app: FastAPI) -> None:
+    """Senza connettore i suoi percorsi danno 404: un client deve capire che non c'è, invece di
+    essere mandato alla pagina di accesso."""
+
+    assente = JSONResponse({"errore": "non attivo"}, status_code=404)
+    for percorso in PERCORSI:
+        # Una risposta è già un'app ASGI: vale per ogni metodo.
+        app.router.routes.append(Route(percorso, endpoint=assente, include_in_schema=False))
 
 
 class Connettore:
@@ -81,7 +91,7 @@ class Connettore:
             orologio=orologio,
             caricamento_acceso=caricamento_acceso,
         )
-        self._app: Starlette | None = None
+        self._app: ASGIApp | None = None
 
     # --- Montaggio ------------------------------------------------------------------------
 
@@ -99,7 +109,8 @@ class Connettore:
     async def acceso(self) -> AsyncIterator[None]:
         server, app = self._crea()
         async with server.session_manager.run():
-            self._app = app
+            # Il limite dell'SDK vale solo per `/mcp`: `/register` e `/token` sono senza login.
+            self._app = RequestBodyLimitMiddleware(app, CORPO_MASSIMO_BYTE)
             try:
                 yield
             finally:

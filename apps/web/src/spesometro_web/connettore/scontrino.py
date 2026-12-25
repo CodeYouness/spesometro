@@ -19,14 +19,15 @@ from spesometro_core.errori_estrazione import violazioni_di
 from spesometro_core.estrazione_scontrino import EsitoEstrazione, messaggio_discrepanza
 from spesometro_core.guardrail import Rifiutato, messaggio_rifiuto
 from spesometro_core.provider.base import MotivoArresto
-from spesometro_core.redazione import Json, redigi
+from spesometro_core.redazione import Json, Redatto, redigi
 from spesometro_core.scontrino import Scontrino, discrepanza_somma_totale
 from spesometro_db.coda import FabbricaSessioni
-from spesometro_db.models import Job, Receipt
+from spesometro_db.models import Job
 from sqlalchemy import func, insert, select
 
 from spesometro_web.guardrail import CARICAMENTO, verifica_in_sessione
 from spesometro_web.salvataggio.caricamento import CHIAVE_IMPRONTA
+from spesometro_web.salvataggio.conferma import receipt_con_chiave
 from spesometro_web.salvataggio.esecuzione import (
     TIPO_ESTRAZIONE,
     chiave_naturale,
@@ -53,10 +54,10 @@ class NonRegistrato:
     motivo: str
 
 
-def _valida(dati: dict[str, Any]) -> tuple[Scontrino, dict[str, Json]] | NonRegistrato:
-    redatto = redigi(cast(Json, dati)).dati
+def _valida(dati: dict[str, Any]) -> tuple[Scontrino, Redatto] | NonRegistrato:
+    redatto = redigi(cast(Json, dati))
     try:
-        scontrino = Scontrino.model_validate(redatto)
+        scontrino = Scontrino.model_validate(redatto.dati)
     except ValidationError as errore:
         # Solo campi e codici: i valori non tornano indietro né vanno nei log.
         campi = "; ".join(f"{v.percorso or 'scontrino'}: {v.codice}" for v in violazioni_di(errore))
@@ -69,7 +70,7 @@ def _valida(dati: dict[str, Any]) -> tuple[Scontrino, dict[str, Json]] | NonRegi
         return NonRegistrato(
             f"al massimo {RIGHE_MASSIME_SCONTRINO} righe da {LUNGHEZZA_TESTO} caratteri"
         )
-    return scontrino, cast(dict[str, Json], redatto)
+    return scontrino, redatto
 
 
 def impronta_dello_scontrino(scontrino: Scontrino) -> str:
@@ -90,7 +91,7 @@ async def registra_scontrino(
     valido = _valida(dati)
     if isinstance(valido, NonRegistrato):
         return valido
-    scontrino, grezzo = valido
+    scontrino, redatto = valido
     discrepanza = discrepanza_somma_totale(scontrino)
     if discrepanza != 0 and not accetta_differenza:
         return NonRegistrato(
@@ -100,12 +101,12 @@ async def registra_scontrino(
     impronta = impronta_dello_scontrino(scontrino)
     esito = EsitoEstrazione(
         scontrino=scontrino,
-        estrazione_grezza=grezzo,
+        estrazione_grezza=cast(dict[str, Json], redatto.dati),
         modello=f"mcp:{nome_client}",
         versione_prompt=VERSIONE_LETTURA,
         discrepanza=discrepanza,
         tentativi=1,
-        conteggi_redazione={},
+        conteggi_redazione=redatto.conteggi,
         costo_usd=Decimal(0),
         tempo_s=0.0,
         motivo_arresto=MotivoArresto.COMPLETA,
@@ -127,17 +128,8 @@ async def registra_scontrino(
         if aperta is not None:
             return BozzaCreata(aperta, discrepanza, gia_aperta=True)
         chiave = chiave_naturale(scontrino)
-        if chiave is not None:
-            salvato = await session.scalar(
-                select(Receipt.id).where(
-                    Receipt.user_id == user_id,
-                    Receipt.catena == chiave.catena,
-                    Receipt.data_ora == chiave.data_ora,
-                    Receipt.totale == chiave.totale,
-                )
-            )
-            if salvato is not None:
-                return NonRegistrato("questo scontrino è già salvato")
+        if chiave is not None and await receipt_con_chiave(session, user_id=user_id, chiave=chiave):
+            return NonRegistrato("questo scontrino è già salvato")
         rifiuto = await verifica_in_sessione(
             session, user_id=user_id, richiesta=CARICAMENTO, adesso=adesso
         )

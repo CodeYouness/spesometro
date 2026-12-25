@@ -80,10 +80,8 @@ class Impostazioni:
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
             provider=_provider(crea_provider, ambiente),
             provider_testo=_provider(crea_provider_testo, ambiente),
-            caricamento_acceso=_caricamento_acceso(ambiente),
-            caricamento_volantini_acceso=_caricamento_acceso(
-                ambiente, VARIABILE_CARICAMENTO_VOLANTINI
-            ),
+            caricamento_acceso=_interruttore(ambiente),
+            caricamento_volantini_acceso=_interruttore(ambiente, VARIABILE_CARICAMENTO_VOLANTINI),
             demo_user_id=_demo_user_id(ambiente),
             incorporatore=_incorporatore(ambiente),
             provider_chat=_provider_chat(ambiente),
@@ -96,10 +94,10 @@ class Impostazioni:
 
 VARIABILE_CARICAMENTO = "CARICAMENTO_SCONTRINI"
 VARIABILE_CARICAMENTO_VOLANTINI = "CARICAMENTO_VOLANTINI"
-_VALORI_CARICAMENTO = {"acceso": True, "spento": False}
+_VALORI_INTERRUTTORE = {"acceso": True, "spento": False}
 
 
-def _caricamento_acceso(
+def _interruttore(
     ambiente: Mapping[str, str],
     variabile: str = VARIABILE_CARICAMENTO,
     *,
@@ -109,7 +107,7 @@ def _caricamento_acceso(
     l'avvio."""
     valore = ambiente.get(variabile, "") or predefinito
     try:
-        return _VALORI_CARICAMENTO[valore]
+        return _VALORI_INTERRUTTORE[valore]
     except KeyError:
         raise RuntimeError(
             f"Variabile d'ambiente {variabile} non valida: usa acceso oppure spento"
@@ -138,7 +136,7 @@ def _mcp_indirizzo(ambiente: Mapping[str, str]) -> IndirizzoConnettore | None:
 
 def _catalogo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
     """L'account del catalogo comune se è acceso; acceso senza account ferma l'avvio."""
-    if not _caricamento_acceso(ambiente, VARIABILE_CATALOGO, predefinito="spento"):
+    if not _interruttore(ambiente, VARIABILE_CATALOGO, predefinito="spento"):
         return None
     utente = _uuid_facoltativo(ambiente, VARIABILE_CATALOGO_UTENTE)
     if utente is None:

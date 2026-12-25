@@ -28,9 +28,7 @@ async def passata(
     esclusi: tuple[uuid.UUID, ...] = (),
     oggi=OGGI,
 ) -> int:
-    voci = await da_consegnare(
-        fabbrica, catalogo_user_id=catalogo, esclusi=esclusi, oggi=oggi, limite=20
-    )
+    voci = await da_consegnare(fabbrica, catalogo_user_id=catalogo, esclusi=esclusi, oggi=oggi)
     return sum([await consegna(fabbrica, catalogo_user_id=catalogo, voce=v) for v in voci])
 
 

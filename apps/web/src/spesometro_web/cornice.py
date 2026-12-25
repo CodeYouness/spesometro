@@ -3,8 +3,8 @@
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, Revisione, Preferenze, Assistenti collegati, Come
-  funziona, Privacy, Esci);
+  menu (Volantini, Revisione, Preferenze, Assistenti collegati se il
+  connettore è acceso, Come funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
   con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
 La voce attiva si ricava dal percorso della richiesta. Il login ha il suo link alla privacy,
@@ -37,6 +37,14 @@ PREFERENZE = "/preferenze"
 COME_FUNZIONA = "/come-funziona"
 COLLEGAMENTI = "/collegamenti"
 LOGIN = "/login"
+
+_connettore_acceso = False
+
+
+def imposta_connettore(*, acceso: bool) -> None:
+    """Lo chiama `mount_ui`: la voce «Assistenti collegati» c'è solo col connettore (ADR 0038)."""
+    global _connettore_acceso
+    _connettore_acceso = acceso
 
 
 @dataclass(frozen=True)
@@ -144,7 +152,11 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
                 ("Volantini", VOLANTINI, "menu-volantini"),
                 ("Revisione", REVISIONE, "link-revisione"),
                 ("Preferenze", PREFERENZE, "link-preferenze"),
-                ("Assistenti collegati", COLLEGAMENTI, "link-collegamenti"),
+                *(
+                    [("Assistenti collegati", COLLEGAMENTI, "link-collegamenti")]
+                    if _connettore_acceso
+                    else []
+                ),
                 ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
                 ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
             ):

@@ -20,6 +20,7 @@ RITORNI_ESATTI = frozenset(
 _RITORNO_CHATGPT = re.compile(r"https://chatgpt\.com/connector/oauth/[A-Za-z0-9_-]{1,128}")
 _HOST_LOCALI = frozenset({"localhost", "127.0.0.1", "::1"})
 MASSIMO_RITORNI = 5
+LUNGHEZZA_RITORNO = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +76,7 @@ def ritorno_locale(uri: str) -> bool:
 
 
 def ritorno_ammesso(uri: str) -> bool:
-    return (
+    return len(uri) <= LUNGHEZZA_RITORNO and (
         uri in RITORNI_ESATTI or _RITORNO_CHATGPT.fullmatch(uri) is not None or ritorno_locale(uri)
     )
 

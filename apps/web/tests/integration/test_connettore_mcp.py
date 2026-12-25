@@ -22,7 +22,7 @@ from spesometro_db.lista import ListaApprovata
 from spesometro_db.models import Flyer, Offer, Product, ProductGroup, Receipt, ReceiptLine
 from spesometro_web.connettore import Connettore, strumenti
 from spesometro_web.connettore.indirizzi import indirizzo_connettore
-from spesometro_web.connettore.oauth import DURATA_RICHIESTA, REGISTRAZIONI_L_ORA
+from spesometro_web.connettore.oauth import DURATA_RICHIESTA, MASSIMO_RICHIESTE, REGISTRAZIONI_L_ORA
 from spesometro_web.salvataggio.conferma import Confermata, conferma_bozza
 from spesometro_web.salvataggio.letture import job_di_estrazione
 from spesometro_web.salvataggio.vista_bozza import scontrino_della_bozza
@@ -202,6 +202,22 @@ async def test_authorize_respinge_ritorno_e_risorsa_sbagliati(fabbrica: Fabbrica
         risorsa = await p.chiedi(client_id, resource="https://altro.example/mcp")
         assert "error=invalid_target" in risorsa.headers["location"]
         assert (await p.chiedi("sconosciuto")).status_code == 400
+
+
+async def test_senza_login_memoria_e_spazio_hanno_un_limite(fabbrica: Fabbrica) -> None:
+    async with Prova(fabbrica).accesa() as p:
+        lungo = await p.registra("http://localhost/" + "a" * 600)
+        assert lungo.json()["error"] == "invalid_redirect_uri"
+        assert (await p.registra(client_uri="https://x.test/" + "a" * 300_000)).status_code == 413
+        client_id = (await p.registra()).json()["client_id"]
+        for campi in ({"state": "s" * 3000}, {"code_challenge": "x" * 3000}):
+            risposta = await p.chiedi(client_id, **campi)
+            assert "error=invalid_request" in risposta.headers["location"]
+        altro = (await p.registra()).json()["client_id"]
+        in_corso = urlsplit((await p.chiedi(altro)).headers["location"]).query
+        for _ in range(MASSIMO_RICHIESTE + 5):
+            assert (await p.chiedi(client_id)).status_code == 302
+        assert p.connettore.accesso.richiesta(parse_qs(in_corso)["richiesta"][0]) is not None
 
 
 async def test_claude_code_torna_su_una_porta_qualunque(fabbrica: Fabbrica) -> None:

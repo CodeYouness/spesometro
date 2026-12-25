@@ -12,6 +12,7 @@ Ritiro da comando, se una catena lo chiede:
 """
 
 import asyncio
+import logging
 import os
 import sys
 import uuid
@@ -21,6 +22,7 @@ from datetime import date
 
 from spesometro_core import Catena
 from sqlalchemy import exists, insert, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.dialects.postgresql import insert as insert_pg
 
 from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
@@ -34,6 +36,8 @@ from spesometro_db.volantini import (
     pagina_non_letta,
     volantino_con_impronta,
 )
+
+log = logging.getLogger(__name__)
 
 # Le colonne della testata che passano nella copia.
 COLONNE_TESTATA = (
@@ -62,10 +66,9 @@ async def da_consegnare(
     catalogo_user_id: uuid.UUID,
     esclusi: Collection[uuid.UUID],
     oggi: date,
-    limite: int,
 ) -> list[DaConsegnare]:
-    """Le prossime consegne: volantini del catalogo inclusi, letti per intero e non scaduti, per
-    gli utenti che non li hanno ancora ricevuti. Prima quelli che scadono prima."""
+    """Le prossime consegne, al più una per utente: volantini del catalogo inclusi, letti per
+    intero e non scaduti, che l'utente non ha ancora ricevuto. Prima quello che scade prima."""
     consegnato = exists().where(
         CatalogoConsegna.user_id == User.id, CatalogoConsegna.sha256 == Flyer.sha256
     )
@@ -73,6 +76,7 @@ async def da_consegnare(
     async with session_factory() as session:
         righe = await session.execute(
             select(User.id, Flyer.id, Flyer.sha256)
+            .ext(distinct_on(User.id))
             .select_from(Flyer)
             .join(User, User.id != Flyer.user_id)
             .where(
@@ -84,8 +88,7 @@ async def da_consegnare(
                 ~exists(pagina_non_letta()),
                 ~consegnato,
             )
-            .order_by(Flyer.validita_a, Flyer.id, User.id)
-            .limit(limite)
+            .order_by(User.id, Flyer.validita_a, Flyer.id)
         )
         return [DaConsegnare(*r) for r in righe]
 
@@ -146,7 +149,12 @@ async def ritira(
     async with session_factory() as session:
         originale = await volantino_con_impronta(session, user_id=catalogo_user_id, impronta=sha256)
     if originale is not None:
-        await elimina_volantino(session_factory, user_id=catalogo_user_id, flyer_id=originale.id)
+        rimasti = await elimina_volantino(
+            session_factory, user_id=catalogo_user_id, flyer_id=originale.id
+        )
+        if rimasti:
+            # Di norma le pagine sono già eliminate dopo la lettura; qui il bucket non c'è.
+            log.warning("Pagine da togliere dal bucket, se ci sono ancora: %s", rimasti)
     async with session_factory() as session:
         copie = (
             await session.execute(

@@ -160,6 +160,14 @@ async def ruota(
     precedente entro `TOLLERANZA_ROTAZIONE` ridà quella corrente (risposta persa). Una più
     vecchia, o un rinnovo scaduto, elimina il collegamento: il token è rubato o perso."""
     async with session_factory() as session, session.begin():
+        # Il client in uso non è abbandonato. Prima del blocco sul collegamento, nello stesso
+        # ordine di `crea_collegamento`: due transazioni insieme non si aspettano a vicenda.
+        suo_client = select(McpCollegamento.client_id).where(McpCollegamento.id == collegamento_id)
+        await session.execute(
+            update(McpClient)
+            .where(McpClient.id == suo_client.scalar_subquery())
+            .values(usato_il=adesso)
+        )
         riga = await session.scalar(
             select(McpCollegamento).where(McpCollegamento.id == collegamento_id).with_for_update()
         )

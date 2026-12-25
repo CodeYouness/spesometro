@@ -189,17 +189,22 @@ async def _pulizie(
         log.warning("Pulizie degli scontrini non riuscite: %s", type(errore).__name__)
     try:
         await pulisci_connettore(session_factory, adesso=adesso)
-        if catalogo_user_id is not None:
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Pulizia del connettore non riuscita: %s", type(errore).__name__)
+    if catalogo_user_id is not None:
+        try:
             await consegna_catalogo(
                 session_factory,
                 catalogo_user_id=catalogo_user_id,
                 demo_user_id=demo_user_id,
                 adesso=adesso,
             )
-    except asyncio.CancelledError:
-        raise
-    except Exception as errore:
-        log.warning("Passata del connettore non riuscita: %s", type(errore).__name__)
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Consegna del catalogo non riuscita: %s", type(errore).__name__)
     if storage_volantini is not None:
         from spesometro_web.volantini.pulizie import esegui_pulizie_volantini
 

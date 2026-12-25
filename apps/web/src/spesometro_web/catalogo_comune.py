@@ -26,16 +26,19 @@ async def consegna_catalogo(
     demo_user_id: uuid.UUID | None,
     adesso: datetime,
 ) -> int:
-    """Al più `CONSEGNE_A_PASSATA` consegne; restituisce quanti volantini ha copiato."""
+    """Al più `CONSEGNE_A_PASSATA` copie, una per utente: la passata dopo vede già la spesa del
+    suo abbinamento. Chi è al tetto si salta senza togliere il posto agli altri. Restituisce
+    quanti volantini ha copiato."""
     voci = await da_consegnare(
         session_factory,
         catalogo_user_id=catalogo_user_id,
         esclusi=() if demo_user_id is None else (demo_user_id,),
         oggi=oggi_in_italia(adesso),
-        limite=CONSEGNE_A_PASSATA,
     )
     copiati = 0
     for voce in voci:
+        if copiati >= CONSEGNE_A_PASSATA:
+            break
         rifiuto = await verifica_ammissione(
             session_factory, user_id=voce.user_id, richiesta=SENZA_QUOTA, adesso=adesso
         )

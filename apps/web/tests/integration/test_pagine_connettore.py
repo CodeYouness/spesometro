@@ -47,7 +47,7 @@ async def _richiesta(connettore: Connettore, ritorno: str = RITORNO) -> str:
         AuthorizationParams(
             state="s",
             scopes=None,
-            code_challenge="x",
+            code_challenge="x" * 43,
             redirect_uri=AnyUrl(ritorno),
             redirect_uri_provided_explicitly=True,
         ),
@@ -91,6 +91,7 @@ async def test_il_consenso_non_sta_in_un_frame(connettore: Connettore, user: Use
 async def test_elenco_e_scollega(connettore: Connettore, user: User, fabbrica: Fabbrica) -> None:
     await entra(user)
     await user.open("/collegamenti")
+    await user.should_see(marker="link-collegamenti")
     await user.should_see("https://spesometro.example/mcp")
     await user.should_see(marker="nessun-collegamento")
     await crea_collegamento(

@@ -28,7 +28,7 @@ from spesometro_web.connettore.server import Connettore
 from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
 from spesometro_web.sessione import CHIAVE_EMAIL, utente_corrente_id
-from spesometro_web.stile.componenti import bottone_primario, etichetta, link_azione
+from spesometro_web.stile.componenti import bottone_primario, link_azione
 from spesometro_web.stile.componenti import titolo as titolo_pagina
 
 log = logging.getLogger(__name__)
@@ -117,7 +117,9 @@ def registra_pagine(*, session_factory: FabbricaSessioni, connettore: Connettore
             for c in collegamenti:
                 with ui.row().classes("items-center gap-3 w-full").mark("collegamento"):
                     ui.label(c.nome_client)
-                    etichetta(testi.testo_uso(c.creato_il, c.ultimo_uso_il, c.chiamate))
+                    ui.label(testi.testo_uso(c.creato_il, c.ultimo_uso_il, c.chiamate)).classes(
+                        "sc-mono"
+                    )
                     link_azione("Scollega", togli(c.id)).mark("scollega")
 
         def togli(collegamento_id: uuid.UUID) -> Callable[[], Awaitable[None]]:

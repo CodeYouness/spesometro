@@ -127,6 +127,20 @@ async def test_uso_contato(fabbrica: Fabbrica) -> None:
     assert (letto.chiamate, letto.ultimo_uso_il) == (2, ADESSO + SECONDO)
 
 
+async def test_un_client_usato_fino_a_ieri_non_e_abbandonato(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    c = await collegato(fabbrica, io)
+    generazione, ieri = 1, ADESSO
+    for _ in range(4):  # 200 giorni di uso, un rinnovo ogni 50
+        ieri += timedelta(days=50)
+        c2 = await ruota(fabbrica, collegamento_id=c.id, generazione=generazione, adesso=ieri)
+        assert c2 is not None
+        generazione = c2.generazione
+    await scollega(fabbrica, user_id=io, collegamento_id=c.id)
+    await pulisci_connettore(fabbrica, adesso=ieri + timedelta(days=1))
+    assert await client_mcp(fabbrica, "client") is not None
+
+
 async def test_pulizia(fabbrica: Fabbrica) -> None:
     io = await utente(fabbrica)
     vivo = await collegato(fabbrica, io, "vivo")

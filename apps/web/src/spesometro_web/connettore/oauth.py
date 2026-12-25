@@ -11,6 +11,7 @@ log solo gli id dei collegamenti, mai token, codici o nomi.
 """
 
 import logging
+import re
 import secrets
 import uuid
 from collections import OrderedDict
@@ -44,6 +45,7 @@ from spesometro_db.connettore import (
 )
 
 from spesometro_web.connettore.indirizzi import (
+    LUNGHEZZA_RITORNO,
     MASSIMO_RITORNI,
     PERCORSO_CONSENSO,
     IndirizzoConnettore,
@@ -58,6 +60,9 @@ log = logging.getLogger(__name__)
 DURATA_RICHIESTA = timedelta(minutes=10)
 DURATA_CODICE = timedelta(minutes=5)
 MASSIMO_RICHIESTE = 500
+RICHIESTE_PER_CLIENT = 5
+LUNGHEZZA_STATO = 2048
+_SFIDA_S256 = re.compile(r"[A-Za-z0-9_-]{43}")
 REGISTRAZIONI_L_ORA = 30
 LUNGHEZZA_NOME = 80
 NOME_SCONOSCIUTO = "Assistente senza nome"
@@ -167,8 +172,19 @@ class AccessoMcp(OAuthAuthorizationServerProvider[CodiceMcp, RinnovoMcp, Accesso
     async def authorize(
         self, client: OAuthClientInformationFull, params: AuthorizationParams
     ) -> str:
+        """Chi chiama non ha ancora un account: quello che resta in memoria ha un limite, e un
+        client non può togliere il posto alle richieste degli altri."""
         self._controlla_risorsa(params.resource)
+        if len(params.state or "") > LUNGHEZZA_STATO or len(str(params.redirect_uri)) > (
+            LUNGHEZZA_RITORNO
+        ):
+            raise AuthorizeError("invalid_request", "Richiesta troppo lunga")
+        if not _SFIDA_S256.fullmatch(params.code_challenge):
+            raise AuthorizeError("invalid_request", "code_challenge non valido")
         adesso = self._orologio()
+        sue = [k for k, r in self._richieste.items() if r.client_id == client.client_id]
+        for vecchia in sue[: len(sue) - RICHIESTE_PER_CLIENT + 1]:
+            del self._richieste[vecchia]
         while self._richieste and (
             len(self._richieste) >= MASSIMO_RICHIESTE
             or next(iter(self._richieste.values())).scade_il <= adesso
@@ -179,7 +195,7 @@ class AccessoMcp(OAuthAuthorizationServerProvider[CodiceMcp, RinnovoMcp, Accesso
             client_id=client.client_id,
             nome_client=nome_pulito(client.client_name),
             ritorno=str(params.redirect_uri),
-            parametri=params,
+            parametri=params.model_copy(update={"scopes": None}),
             scade_il=adesso + DURATA_RICHIESTA,
         )
         return f"{self._indirizzo.base}{PERCORSO_CONSENSO}?richiesta={richiesta_id}"
