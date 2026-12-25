@@ -216,7 +216,7 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 ### Deploy
 
-L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database.
+L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
 
 ### Backup e ripristino
 
@@ -231,7 +231,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 | Golden set di 30 scontrini, 10 pagine di volantino e 200 righe di matching (§5) | 10 scontrini, 7 pagine, 78 righe e 50 coppie ([ADR 0021](docs/adr/0021-matching-a-catalogo-vuoto.md)) |
 | RAGAS sulle domande della chat sui volantini (§5) | no: scorer deterministici a tolleranza ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)) |
 | Colonna Qwen via OpenRouter nell'eval (§3.2) | sì: `qwen3-vl-8b-instruct` con altri modelli via OpenRouter, il 6/12 |
-| Bot Telegram e alert su Telegram | no: l'unico ingresso è l'upload web; il monitoraggio usa LangSmith, UptimeRobot, i tetti di spesa e il ping del backup |
+| Bot Telegram e alert su Telegram | no: l'unico ingresso è l'upload web; il monitoraggio usa LangSmith, UptimeRobot, la sentinella, i tetti di spesa e il ping del backup |
 | Notebook di forecasting (statsforecast, Chronos-2, Timestral) | no |
 | Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
 | Test Playwright sulle pagine critiche (§7, rischio 13) | no: test delle pagine col plugin `user` di NiceGUI, senza browser |

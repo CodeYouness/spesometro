@@ -55,6 +55,7 @@ Dettagli in `docs/adr/`.
 - **Riuso della lettura dei volantini tra account**: alla conferma, stesso `sha256` letto per intero da un altro account con stessa catena e date → copia delle offerte (contenuto, mai abbinamento né embedding), nessun `Job` di pagina, conferma `SENZA_QUOTA`; tra utenti leggono solo `volantino_da_riusare` e il catalogo comune (ADR 0039). → `0036-riuso-della-lettura-dei-volantini.md`
 - **Connettore MCP** su `/mcp`, acceso solo con `MCP_INDIRIZZO`: OAuth proprio, `user_id` solo dal token, letture più la bozza di uno scontrino. → `0038-connettore-mcp.md`
 - **Catalogo comune dei volantini spento** (`CATALOGO_CONDIVISO`): soli dati, mai immagini o loghi; si accende solo col via di Youness. → `0039-catalogo-comune-dei-volantini.md`
+- **Sentinella su GitHub Actions** (`sentinella.yml`, `spesometro_db.sentinella`): sola lettura, avvia Claude sui guasti nuovi; nel log pubblico solo tipi, conteggi e spesa. → `0040-sentinella-che-avvia-claude.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni
