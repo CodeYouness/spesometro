@@ -67,6 +67,13 @@ def test_testo_il_default_e_haiku_con_effort_xhigh() -> None:
     assert (provider.modello, provider.effort) == ("claude-haiku-5-5", "xhigh")
 
 
+def test_testo_due_tentativi_interi_stanno_nel_lease_del_job() -> None:
+    client = crea_provider_testo({"ANTHROPIC_API_KEY": "chiave-finta"}).client
+
+    assert (client.timeout, client.max_retries) == (120.0, 1)
+    assert client.timeout * (client.max_retries + 1) < 300  # `DURATA_LEASE` in spesometro_db
+
+
 def test_la_visione_tiene_l_effort_medium() -> None:
     provider = crea_provider({"ANTHROPIC_API_KEY": "chiave-finta"})
 

@@ -23,6 +23,11 @@ PROVIDER_TESTO_PREDEFINITO = "anthropic"
 # Il matching con Haiku 5.5 ragiona più dell'estrazione: su 6 giri del golden set F1 prodotto
 # 86% ± 3,5 con `xhigh` contro 72% ± 14 con `medium`, a ~0,035 USD a rigioco (ADR 0027).
 EFFORT_TESTO_ANTHROPIC = "xhigh"
+# Con `xhigh` una risposta può durare più dei 60 s dell'estrazione. Un solo retry: due tentativi
+# interi stanno nel lease del `Job` (5 minuti) finché bastano i blocchi mandati insieme (32 righe
+# al modello); poi è la coda a ritentare.
+TIMEOUT_TESTO_ANTHROPIC_S = 120.0
+MAX_RETRY_TESTO_ANTHROPIC = 1
 VARIABILE_PROVIDER_CHAT = "CHAT_PROVIDER"
 PROVIDER_CHAT_PREDEFINITO = "mistral"
 
@@ -41,7 +46,12 @@ _FABBRICHE_TESTO: dict[str, tuple[str, Callable[[str], Provider]]] = {
     **_FABBRICHE,
     "anthropic": (
         "ANTHROPIC_API_KEY",
-        lambda chiave: ProviderAnthropic(chiave, effort=EFFORT_TESTO_ANTHROPIC),
+        lambda chiave: ProviderAnthropic(
+            chiave,
+            effort=EFFORT_TESTO_ANTHROPIC,
+            timeout_s=TIMEOUT_TESTO_ANTHROPIC_S,
+            max_retry=MAX_RETRY_TESTO_ANTHROPIC,
+        ),
     ),
 }
 

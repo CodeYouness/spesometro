@@ -16,7 +16,11 @@ from typing import Any
 import pytest
 from spesometro_core import Fonte
 from spesometro_core.decisione_matching import Passo
-from spesometro_core.matching_modello import VERSIONE_PROMPT_MATCHING, MotivoRigaNonValida
+from spesometro_core.matching_modello import (
+    RIGHE_PER_BLOCCO,
+    VERSIONE_PROMPT_MATCHING,
+    MotivoRigaNonValida,
+)
 from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db import crea_profilo, create_engine, create_session_factory
@@ -389,10 +393,10 @@ def _articolo(riga: int, gruppo: str) -> dict[str, Any]:
 async def test_gruppi_nuovi_con_lo_stesso_nome_in_blocchi_diversi_sono_un_gruppo_solo(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
-    # 16 righe diverse: due blocchi (15 + 1).
-    testi = _articoli(16)
+    # Una riga oltre il blocco: due blocchi.
+    testi = _articoli(RIGHE_PER_BLOCCO + 1)
     receipt_id = await _scontrino(fabbrica, utente, [(t, "1") for t in testi])
-    primo = [_articolo(n, f"gruppo {n}") for n in range(1, 16)]
+    primo = [_articolo(n, f"gruppo {n}") for n in range(1, RIGHE_PER_BLOCCO + 1)]
     primo[0] = _articolo(1, "Pasta secca")
     primo[1] = _articolo(2, "pasta   SECCA ")
     provider = ProviderFinto([_risposta(*primo), _risposta(_articolo(1, "PASTA SECCA"))])
@@ -402,10 +406,14 @@ async def test_gruppi_nuovi_con_lo_stesso_nome_in_blocchi_diversi_sono_un_gruppo
     assert len(provider.chiamate) == 2
     gruppi = {
         (await _prodotto_della_riga(fabbrica, testo))["group_id"]
-        for testo in (testi[0], testi[1], testi[15])
+        for testo in (testi[0], testi[1], testi[-1])
     }
     assert len(gruppi) == 1
-    assert await _conteggi(fabbrica) == (16, 14, 16)
+    assert await _conteggi(fabbrica) == (
+        RIGHE_PER_BLOCCO + 1,
+        RIGHE_PER_BLOCCO - 1,
+        RIGHE_PER_BLOCCO + 1,
+    )
 
 
 async def test_un_gruppo_nuovo_uguale_con_altra_unita_base_lascia_la_riga_da_abbinare(
@@ -463,16 +471,16 @@ async def test_una_riga_non_valida_nella_risposta_resta_da_abbinare_e_le_altre_n
 async def test_un_blocco_non_valido_lascia_da_abbinare_le_sue_righe_e_gli_altri_proseguono(
     fabbrica: Fabbrica, utente: uuid.UUID, primo_blocco: Any, motivo: MotivoRigaNonValida
 ) -> None:
-    testi = _articoli(16)
+    testi = _articoli(RIGHE_PER_BLOCCO + 1)
     receipt_id = await _scontrino(fabbrica, utente, [(t, "1") for t in testi])
     provider = ProviderFinto([primo_blocco, _risposta(_articolo(1, "altro"))])
 
     esito = await _abbina(fabbrica, provider, utente, receipt_id)
 
     righe = {r["testo_grezzo"]: r for r in await _righe(fabbrica, "SELECT * FROM receipt_line")}
-    assert all(righe[t]["product_id"] is None for t in testi[:15])
-    assert righe[testi[15]]["product_id"] is not None
-    assert [r.motivo for r in esito.righe] == [motivo] * 15 + [None]
+    assert all(righe[t]["product_id"] is None for t in testi[:RIGHE_PER_BLOCCO])
+    assert righe[testi[-1]]["product_id"] is not None
+    assert [r.motivo for r in esito.righe] == [motivo] * RIGHE_PER_BLOCCO + [None]
     assert await _conteggi(fabbrica) == (1, 1, 1)
 
 

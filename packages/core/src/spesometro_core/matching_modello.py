@@ -2,9 +2,10 @@
 
 Dato un elenco di righe da decidere, con i loro candidati, e tutti i gruppi dell'utente, il
 modello sceglie per ogni riga un candidato oppure propone un prodotto nuovo col suo gruppo. Le
-righe vanno al `Provider` a blocchi di `RIGHE_PER_BLOCCO`, una chiamata per blocco, in sequenza e
-senza immagini. Ogni riga della risposta si valida da sola: una riga non valida non fa perdere le
-altre. Nessun database: il `Provider` arriva da fuori, come in `estrazione_scontrino`.
+righe vanno al `Provider` a blocchi di `RIGHE_PER_BLOCCO`, una chiamata per blocco, qualcuna alla
+volta (`per_blocchi`) e senza immagini. Ogni riga della risposta si valida da
+sola: una riga non valida non fa perdere le altre. Nessun database: il `Provider` arriva da fuori,
+come in `estrazione_scontrino`.
 """
 
 import json
@@ -18,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from spesometro_core.blocchi import per_blocchi
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.decisione_matching import gruppo_ammissibile
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
@@ -27,7 +29,9 @@ from spesometro_core.provider.listino import costo_usd
 from spesometro_core.redazione import Json
 
 VERSIONE_PROMPT_MATCHING = "matching-v1"
-RIGHE_PER_BLOCCO = 15
+# Con effort `xhigh` una riga costa circa 1000 token in uscita: 15 righe sfioravano `MAX_TOKEN` e
+# superavano il timeout (ADR 0027, precisazione del 25/12).
+RIGHE_PER_BLOCCO = 8
 
 # Cambiando una regola o il formato dei DATI va cambiata anche `VERSIONE_PROMPT_MATCHING`.
 PROMPT_MATCHING = """\
@@ -246,7 +250,7 @@ _MOTIVI_PER_CAMPO = (
 async def decidi_righe(
     provider: Provider, righe: Sequence[RigaDaDecidere], gruppi: Sequence[GruppoCandidato]
 ) -> EsitoMatchingModello:
-    """Le righe di uno scontrino in un'unica sequenza di chiamate, una per blocco di 15.
+    """Le righe di uno scontrino a blocchi di `RIGHE_PER_BLOCCO`, una chiamata per blocco.
 
     `gruppi`: tutti i gruppi dell'utente, mandati in ogni chiamata. Un blocco con output non
     valido, rifiuto o risposta troncata rende non valide le sue righe e gli altri proseguono; gli
@@ -258,9 +262,12 @@ async def decidi_righe(
     modello = provider.modello
     costo = Decimal(0)
     decisioni: list[EsitoRiga] = []
-    for primo in range(0, len(righe), RIGHE_PER_BLOCCO):
-        blocco = _Blocco(righe[primo : primo + RIGHE_PER_BLOCCO], gruppi)
-        risposta = await provider.genera([], blocco.prompt(), schema)
+    blocchi = [
+        _Blocco(righe[primo : primo + RIGHE_PER_BLOCCO], gruppi)
+        for primo in range(0, len(righe), RIGHE_PER_BLOCCO)
+    ]
+    risposte = await per_blocchi(blocchi, lambda b: provider.genera([], b.prompt(), schema))
+    for blocco, risposta in zip(blocchi, risposte, strict=True):
         modello = risposta.modello
         costo += _costo(risposta)
         decisioni += blocco.leggi(risposta)

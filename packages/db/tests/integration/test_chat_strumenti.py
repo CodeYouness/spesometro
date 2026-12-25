@@ -366,6 +366,9 @@ async def test_confronta_prezzi_sulla_demo(fabbrica: Fabbrica) -> None:
     assert g["prezzo_piu_basso_noto"]["catena"] == "eurospin"
     assert g["prezzo_piu_basso_noto"]["da"] == "offerta"
     assert Decimal(g["prezzo_piu_basso_noto"]["prezzo_per_unita"]) == Decimal("8.96")
+    eurospin = next(c for c in g["per_catena"] if c["catena"] == "eurospin")
+    # In percento: come frazione il modello la leggeva in euro.
+    assert Decimal(eurospin["offerta"]["scarto_percentuale_dal_riferimento"]) < -10
     lidl = next(c for c in g["per_catena"] if c["catena"] == "lidl")
     assert "ultimo_acquisto" in lidl and "pagato_in_media_per_unita" in lidl
     assert isinstance(caffe.fonti[0], FonteScontrini)

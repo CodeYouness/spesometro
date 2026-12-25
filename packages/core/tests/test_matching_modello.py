@@ -17,6 +17,7 @@ import pytest
 from spesometro_core.categorie import Categoria
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
 from spesometro_core.matching_modello import (
+    RIGHE_PER_BLOCCO,
     VERSIONE_PROMPT_MATCHING,
     CandidatoProdotto,
     DimensioneBase,
@@ -241,18 +242,18 @@ def _righe_con_un_candidato(n: int) -> tuple[list[RigaDaDecidere], list[uuid.UUI
     return righe, ids
 
 
-async def test_16_righe_sono_due_chiamate_da_15_e_1_senza_immagini_e_il_costo_si_somma() -> None:
-    righe, ids = _righe_con_un_candidato(16)
+async def test_9_righe_sono_due_chiamate_da_8_e_1_senza_immagini_e_il_costo_si_somma() -> None:
+    righe, ids = _righe_con_un_candidato(RIGHE_PER_BLOCCO + 1)
     provider = ProviderFinto(
         [
-            risposta_finta(_scelte(15), token_ingresso=100_000, token_uscita=0),
+            risposta_finta(_scelte(RIGHE_PER_BLOCCO), token_ingresso=100_000, token_uscita=0),
             risposta_finta(_scelte(1), token_ingresso=0, token_uscita=100_000),
         ]
     )
 
     esito = await decidi_righe(provider, righe, [GRUPPO_LATTE])
 
-    assert [len(_ingresso(c)["righe"]) for c in provider.chiamate] == [15, 1]
+    assert [len(_ingresso(c)["righe"]) for c in provider.chiamate] == [8, 1]
     assert all(c.immagini == () for c in provider.chiamate)
     assert all(_ingresso(c)["gruppi"][0]["nome"] == "latte intero UHT" for c in provider.chiamate)
     assert [d.prodotto_id for d in esito.decisioni if isinstance(d, SceltaCandidato)] == ids
@@ -533,7 +534,7 @@ CASI_DI_BLOCCO: dict[str, tuple[RispostaProvider, MotivoRigaNonValida]] = {
     "righe mancanti": (risposta_finta({"altro": []}), MotivoRigaNonValida.OUTPUT_NON_VALIDO),
     "righe non lista": (risposta_finta({"righe": {}}), MotivoRigaNonValida.OUTPUT_NON_VALIDO),
     "rifiuto": (
-        risposta_finta(_scelte(15), motivo_arresto=MotivoArresto.RIFIUTO),
+        risposta_finta(_scelte(RIGHE_PER_BLOCCO), motivo_arresto=MotivoArresto.RIFIUTO),
         MotivoRigaNonValida.RIFIUTO_DEL_MODELLO,
     ),
     "risposta troncata": (
@@ -548,14 +549,14 @@ async def test_un_blocco_fallito_invalida_le_sue_righe_e_gli_altri_blocchi_prose
     caso: str,
 ) -> None:
     primo_blocco, motivo = CASI_DI_BLOCCO[caso]
-    righe, ids = _righe_con_un_candidato(16)
+    righe, ids = _righe_con_un_candidato(RIGHE_PER_BLOCCO + 1)
     provider = ProviderFinto([primo_blocco, risposta_finta(_scelte(1))])
 
     esito = await decidi_righe(provider, righe, [])
 
-    del_blocco = esito.decisioni[:15]
+    del_blocco = esito.decisioni[:RIGHE_PER_BLOCCO]
     assert all(isinstance(d, RigaNonValida) and d.motivo is motivo for d in del_blocco)
-    assert esito.decisioni[15] == SceltaCandidato(ids[15], Decimal("0.9"))
+    assert esito.decisioni[-1] == SceltaCandidato(ids[-1], Decimal("0.9"))
     # Anche il blocco fallito ha speso: 1000 token in ingresso e 500 in uscita per blocco.
     assert esito.costo_usd == 2 * (Decimal("0.0001") + Decimal("0.00025"))
 
@@ -597,8 +598,10 @@ def test_i_moduli_del_matching_non_caricano_moduli_web_o_db() -> None:
 
 
 async def test_un_errore_di_rete_sale_a_chi_chiama() -> None:
-    righe, _ = _righe_con_un_candidato(16)
-    provider = ProviderFinto([risposta_finta(_scelte(15)), ConnectionError("rete giù")])
+    righe, _ = _righe_con_un_candidato(RIGHE_PER_BLOCCO + 1)
+    provider = ProviderFinto(
+        [risposta_finta(_scelte(RIGHE_PER_BLOCCO)), ConnectionError("rete giù")]
+    )
 
     with pytest.raises(ConnectionError):
         await decidi_righe(provider, righe, [])
