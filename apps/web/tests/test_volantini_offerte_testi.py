@@ -88,7 +88,7 @@ def _verdetto(
         scarto=None if scarto is None else Decimal(scarto),
         prezzo_confrontato=PrezzoConfrontabile(Decimal("1"), modo, misura),
         prezzo_di_riferimento=None if riferimento is None else Decimal(riferimento),
-        abbinamento_da_confermare=False,
+        abbinamento_automatico=False,
     )
 
 

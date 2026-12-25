@@ -26,7 +26,7 @@ Nasce come progetto finale del Master in AI Engineering di Boolean (dicembre 202
 
 L'app è su **https://spesometro.younesslijassi.com**. Si entra solo con un account: la registrazione è chiusa. Le credenziali dell'account demo non stanno in questo README né altrove nel repo (ADR [0011](docs/adr/0011-operativita-ridotta.md)): il repo è pubblico e chiunque potrebbe esaurire la quota giornaliera della demo. Si chiedono all'autore.
 
-L'account demo contiene uno **storico sintetico** generato da script, senza dati reali: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Una fascia su ogni pagina lo dichiara, con il conteggio dei lavori del giorno («n/30 lavori oggi»). Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
+L'account demo contiene uno **storico sintetico** generato da script: una coppia, 35 gruppi di prodotti, 4 mesi di scontrini (Lidl ogni settimana, Eurospin e Coop una volta al mese) e tre volantini della settimana con offerte scelte per mostrare ogni caso. Dal 18/12 può contenere anche volantini veri, che sono pubblici, caricati a mano. Lo storico si rigenera con un comando ([ADR 0028](docs/adr/0028-account-demo-sintetico.md), [docs/demo.md](docs/demo.md)).
 
 | Home: le offerte che ti riguardano | Lista proposta, da approvare |
 |---|---|
@@ -83,7 +83,7 @@ docs            ADR con indice, procedura della demo, ripristino del backup, wor
 .railway        configurazione di Railway come codice (railway.ts)
 ```
 
-Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.0, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
+Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.2, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
 
 ### Scelte tecniche meno scontate
 
@@ -213,7 +213,7 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 ### Deploy
 
-L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. L'ultimo deploy di funzionalità è il 17/12 sera; dal 18/12 il deploy automatico è spento e restano solo hotfix manuali ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database.
+L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database.
 
 ### Backup e ripristino
 

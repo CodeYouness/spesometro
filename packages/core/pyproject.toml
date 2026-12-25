@@ -5,7 +5,7 @@ description = "Dominio, regole, schemi, provider, minimizzazione. Nessuna dipend
 requires-python = "==3.13.*"
 dependencies = [
     "anthropic==2.16.0",
-    "langsmith==0.16.4",
+    "langsmith==0.18.2",
     "mistralai==3.10.0",
     "pillow==13.0.0",
     "pydantic==2.14.3",

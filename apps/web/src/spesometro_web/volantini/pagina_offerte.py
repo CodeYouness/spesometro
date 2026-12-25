@@ -5,11 +5,11 @@ mappate. Per offerta: testo con marca, prezzo della confezione, prezzo unitario 
 condizione, validità, gruppo e confidenza. «Non è questo» stacca l'offerta dal gruppo
 (`stacca_offerta`): resta visibile sotto «tutte» come non mappata. Sola lettura per il resto.
 Sulle offerte abbinate il verdetto (ADR 0024): etichetta con scarto e prezzo di riferimento,
-confezione, «il più basso tra le catene», «abbinamento da confermare», sconto dichiarato.
+confezione, «il più basso tra le catene», «abbinamento automatico», sconto dichiarato.
 
 Selettori per i test: `offerte-tutte` (interruttore), `offerte-<catena>`, `offerta-<id>`,
 `gruppo-offerta-<id>`, `non-e-questo-<id>`, `offerte-vuote`, `offerte-non-disponibili`,
-`verdetto-<id>`, `confezione-<id>`, `piu-bassa-<id>`, `da-confermare-<id>`, `sconto-<id>`.
+`verdetto-<id>`, `confezione-<id>`, `piu-bassa-<id>`, `abbinamento-automatico-<id>`, `sconto-<id>`.
 """
 
 import logging
@@ -32,7 +32,7 @@ from spesometro_web.stile.componenti import etichetta, link_azione, macchina, ti
 from spesometro_web.stile.componenti import verdetto as componente_verdetto
 from spesometro_web.volantini.testi import (
     NESSUN_VALORE,
-    TESTO_DA_CONFERMARE,
+    TESTO_ABBINAMENTO_AUTOMATICO,
     TESTO_PIU_BASSA,
     euro,
     nome_catena,
@@ -62,7 +62,7 @@ TESTO_NON_DISPONIBILI = "Offerte non disponibili: riprova tra poco."
 
 def mostra_verdetto(con_verdetto: OffertaConVerdetto) -> None:
     """Sotto la riga: la frase del verdetto, «il più basso tra le catene», lo sconto dichiarato e
-    «abbinamento da confermare» (tratteggiato: è un dato della macchina)."""
+    «abbinamento automatico» (tratteggiato: è un dato della macchina)."""
     offerta, verdetto = con_verdetto.offerta, con_verdetto.verdetto
     with ui.row().classes("items-center gap-x-3 gap-y-1 sc-riga-dettagli"):
         if verdetto is not None:
@@ -74,8 +74,8 @@ def mostra_verdetto(con_verdetto: OffertaConVerdetto) -> None:
         sconto = testo_sconto_dichiarato(offerta.sconto_dichiarato)
         if sconto:
             etichetta(sconto).mark(f"sconto-{offerta.id}")
-        if verdetto is not None and verdetto.abbinamento_da_confermare:
-            macchina(TESTO_DA_CONFERMARE).mark(f"da-confermare-{offerta.id}")
+        if verdetto is not None and verdetto.abbinamento_automatico:
+            macchina(TESTO_ABBINAMENTO_AUTOMATICO).mark(f"abbinamento-automatico-{offerta.id}")
 
 
 def mostra_offerta(

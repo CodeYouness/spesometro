@@ -77,6 +77,13 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S4-10 | Repo presentabile per la commissione: indice degli ADR, guida alla lettura e screenshot nel README, quale report leggere, una feature d'esempio pubblicata (`docs/esempio-feature/`), residui dei documenti | 3,5 h | fatto (15/12): sola documentazione, PR #37, nel deploy raggruppato del 17/12 insieme ai costi reali (PR #35) | S4-9 |
 | S4-11 | Repo da curriculum: via «progetto d'esame» da README, PRODUCT, glossario, pagina di accesso e `/privacy`; resta una riga sul master; credenziali demo su richiesta all'autore | 0,5 h | fatto (15/12): nel deploy raggruppato del 17/12 | S4-10 |
 
+## Dopo l'esame
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S5-1 | Etichetta «abbinamento automatico» sulle offerte (ADR 0024, precisazione 25/12); `docs/demo.md`, README e DESIGN allineati alla demo senza fascia | 1 h | fatto (25/12): PR #48, unita con la #47 in un solo deploy | — |
+| S5-2 | NiceGUI 4.2.0 e librerie senza `orjson` (ADR 0037) | — | fatto (22/12): PR #47, unita con la #48 | — |
+
 ## Facoltativi
 
 Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colonne extra dell'eval).
@@ -85,6 +92,8 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 
 ## Seguiti
 
+- **«Abbinamento automatico» su quasi ogni offerta** (revisione di S5-1, 25/12). Il matching scrive sempre `auto`, anche quando l'offerta arriva da un alias già rivisto: sui volantini veri l'etichetta compare su ogni offerta abbinata e distingue poco. Cura possibile: non mostrarla se l'abbinamento viene da un alias rivisto. Cambia una regola di ADR 0024: da decidere.
+- **Codice della fascia demo non più usato** (S5-1, 25/12). `fascia_demo`, `TESTO_FASCIA`, `testo_lavori` e lo stile `sc-fascia-demo` non hanno più chiamanti dal 18/12 (ADR 0028). Da togliere con i loro test, oppure da riusare per mostrare la quota.
 - **Schema JSON degli importi mandato al provider** (revisione del ticket 06, 2/12). `model_json_schema(mode="validation")` in `volantino.py` (e probabilmente lo stesso negli scontrini) genera `anyOf [number, string]` per gli importi `Decimal`: il provider vede due tipi e può rispondere con una stringa come «4,90 €/kg». Oggi lo compensa il prompt (`prezzo_unitario`: solo il numero, con il punto). Correggerlo cambia la richiesta: serve una nuova versione del prompt, nuove cassette e nuove corse dell'eval.
 - **Ogni deploy fa uscire tutti gli utenti** (verifica di S2-10 sul deploy, 3/12). `app.storage.user` di NiceGUI sta su file nel container, che Railway ricrea a ogni deploy: la scadenza a 30 giorni di S1-03 non regge a un deploy né a un cambio di variabile. Cura da decidere: volume Railway per la cartella di storage di NiceGUI, oppure sessione su Postgres.
 - **Doppio caricamento concorrente dello stesso file** (revisione di S2-10, 2/12). `cerca_doppione` e `carica_scontrino` non sono atomici: due schede o un doppio invio nello stesso istante creano due bozze e due originali. Con due utenti è raro e senza danni (la seconda conferma è bloccata dalla chiave naturale). Cura: `pg_advisory_xact_lock` su utente e impronta attorno a controllo e accodamento.

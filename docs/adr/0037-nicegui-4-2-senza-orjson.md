@@ -1,0 +1,5 @@
+# 0037 — NiceGUI 4.2.0 e librerie senza `orjson`
+
+**Contesto:** il 22/12 Dependabot segnala quattro falle di `orjson` 3.13.0 (una critica), senza versione corretta. `orjson` arrivava da NiceGUI 4.0.0, che lo usa per ogni messaggio del websocket, raggiungibile anche dalla pagina di accesso; e da `langsmith`, `langgraph-sdk` e `langgraph-checkpoint-postgres`.
+**Decisione:** NiceGUI passa a 4.2.0, che sostituisce `orjson` con `meteorjson` (fork con le correzioni, di Trail of Bits); con lo stesso cambio `langsmith` 0.18.2, `langgraph-checkpoint-postgres` 3.3.0 e `langgraph-sdk` 0.4.17 (transitivo). `orjson` esce dal lock. Insieme, `docutils` 0.23.2. Precisa la versione fissata in ADR 0003; il resto di quella decisione non cambia.
+**Conseguenze:** nessuna migrazione: le tabelle del checkpointer in 3.3.0 sono quelle congelate nella 0006 (un test le confronta). Le modifiche incompatibili di 4.1 e 4.2 riguardano `ui.number`, slider e simili, che l'app non usa. Resta aperto l'avviso su `pillow` 13.0.0 (`ImageMath`, senza versione corretta): l'app non chiama quel modulo. Se `orjson` torna nel lock con un aggiornamento, va rivalutato.

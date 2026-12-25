@@ -12,7 +12,7 @@ Specifica di progetto: `SPEC.md`.
 
 Da SPEC §7, copiato integralmente.
 
-**NiceGUI 4.0.0 — versione di riferimento.** Requisiti verificati: Python ≥ 3.11, **FastAPI ≥ 0.143.1**, **Starlette ≥ 1.3.1**, Chrome 121+/Safari 17.2+; usa `httpx2` (non installa più `httpx`). Nessuna 3.x come fallback, salvo problema concreto e documentato in ADR. **Regole di codice per la 4.0** (dalle release note, da mettere in `docs/adr/` e nel `CLAUDE.md` del repo):
+**NiceGUI 4.2.0 — versione di riferimento** (dal 22/12, al posto della 4.0.0: ADR 0037). Requisiti verificati: Python ≥ 3.11, **FastAPI ≥ 0.143.1**, **Starlette ≥ 1.3.1**, Chrome 121+/Safari 17.2+; usa `httpx2` (non installa più `httpx`). Nessuna 3.x come fallback, salvo problema concreto e documentato in ADR. **Regole di codice per la 4.0** (dalle release note, da mettere in `docs/adr/` e nel `CLAUDE.md` del repo):
 
 - `.props()` non converte più snake_case/camelCase in kebab-case: scrivere i prop Quasar esattamente come li vuole Quasar.
 - Input di testo svuotato → `''`, non `None`: nessun check `is None` su `ui.input`, `ui.textarea`, `ui.date_input`, `ui.time_input`, `ui.color_input`.
@@ -25,7 +25,7 @@ Da SPEC §7, copiato integralmente.
 - Quasar 2.35 / AG Grid 36 / Tailwind 4.3: i dialog si chiudono su mousedown fuori; le classi CSS interne di AG Grid sono cambiate: nessuno stile basato su classi interne.
 - `WEB_CONCURRENCY>1` solleva `ValueError`: **1 replica, 1 worker uvicorn** (Railway non ha sticky session).
 - Auth: `BaseHTTPMiddleware` + `app.storage.user` + `storage_secret` (esempio ufficiale `examples/authentication`, già compatibile 4.0); montaggio con `ui.run_with(app, mount_path=..., storage_secret=...)`.
-- Issue aperte al 7/11 sul 4.0: nessuna su `run_with`, auth, proxy, Tailwind o `httpx2`; se compare un bug bloccante: ADR + pin a `3.19.0` (costo ~mezza giornata), non prima. Al 9/11 la 4.0.0 è ancora l'unica 4.x pubblicata: prima del freeze controllare se esiste una 4.0.x correttiva.
+- Issue aperte al 7/11 sul 4.0: nessuna su `run_with`, auth, proxy, Tailwind o `httpx2`; se compare un bug bloccante: ADR + pin a `3.19.0` (costo ~mezza giornata), non prima. Al 9/11 la 4.0.0 è ancora l'unica 4.x pubblicata: prima del freeze controllare se esiste una 4.0.x correttiva. Dal 22/12 il pin è 4.2.0 (ADR 0037).
 
 ## ADR già decise
 
@@ -34,6 +34,7 @@ Dettagli in `docs/adr/`.
 - **Pooler Supabase porta 5432 per ogni connessione** (app, Alembic, pg_dump, checkpointer LangGraph, workflow di backup su GitHub Actions); mai il transaction pooler 6543, mai la direct connection. → `0001-pooler-5432.md`
 - **Nessun modello uscito da meno di 30 giorni in produzione d'esame**: va nell'eval. → `0002-no-new-models-in-prod.md`
 - **NiceGUI 4.0 adottato con accettazione del rischio.** → `0003-nicegui-4.md`
+- **NiceGUI 4.2.0 e librerie senza `orjson`** (falle senza correzione; al suo posto `meteorjson`); se `orjson` torna nel lock, rivalutare. → `0037-nicegui-4-2-senza-orjson.md`
 - **Niente backfill dei volantini passati**: solo 14 recuperabili all'8/11; storico dai volantini raccolti in avanti + scontrini. → `0004-niente-backfill-volantini.md`
 - **Magazzino, lista e confronto prezzi lavorano su `ProductGroup`**, mai sul singolo `Product`; niente `ProductEquivalence`. → `0005-gruppi-di-prodotto.md`
 - **Prezzo di riferimento dagli scontrini**, mai la mediana dei prezzi da volantino; verdetto anche per confronto tra catene; soglia di viaggio. → `0006-prezzo-di-riferimento.md`
@@ -41,7 +42,7 @@ Dettagli in `docs/adr/`.
 - **Login lato server con Supabase Auth, niente JWKS.** → `0008-login-lato-server.md`
 - **Ricalcolo notturno nel processo dell'app; nessuna libreria di forecasting in produzione** (statsforecast, Chronos-2, Timestral solo nel gruppo `notebook`). → `0009-ricalcolo-notturno-in-process.md`
 - **Matching: alias → trigrammi `pg_trgm` → LLM**; embedding solo se l'eval lo richiede; nessun indice HNSW. → `0010-matching-trigrammi.md`
-- **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 18/12 (ultimo deploy di funzionalità il 17/12, il 18/12 solo hotfix; presentazione il 19/12); credenziali demo fuori dal README; nessuna immagine o contenuto grezzo reale nel repo pubblico (foto, PDF, cassette); le annotazioni del golden set di `eval/golden/` invece ci stanno, e per gli scontrini veri contengono catena, data, ora, totale e acquisti (precisazione del 25/11). → `0011-operativita-ridotta.md`
+- **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 18/12 per la presentazione e riattivato il 25/12: ogni merge su `main` va di nuovo in produzione; credenziali demo fuori dal README; nessuna immagine o contenuto grezzo reale nel repo pubblico (foto, PDF, cassette); le annotazioni del golden set di `eval/golden/` invece ci stanno, e per gli scontrini veri contengono catena, data, ora, totale e acquisti (precisazione del 25/11). → `0011-operativita-ridotta.md`
 - **`Provider` proprio**, niente `init_chat_model` né LiteLLM. → `0012-provider-proprio.md`
 - **Config Railway in `.railway/railway.ts`** (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
 - **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`

@@ -23,7 +23,7 @@ def _verdetto(etichetta: Etichetta, scarto: str | None = None) -> Verdetto:
         scarto=Decimal(scarto) if scarto is not None else None,
         prezzo_confrontato=None,
         prezzo_di_riferimento=None,
-        abbinamento_da_confermare=False,
+        abbinamento_automatico=False,
     )
 
 
