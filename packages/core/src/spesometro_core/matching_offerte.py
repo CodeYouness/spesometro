@@ -24,6 +24,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
+from spesometro_core.blocchi import per_blocchi
 from spesometro_core.decisione_matching import MASSIMO_CANDIDATI, SOGLIA_ALTA, SOGLIA_BASSA
 from spesometro_core.enumerazioni import Catena, UnitaBase
 from spesometro_core.matching_modello import GruppoCandidato, MotivoRigaNonValida
@@ -214,18 +215,21 @@ _OFFERTA = TypeAdapter(RispostaOfferta)
 async def decidi_offerte(
     provider: Provider, offerte: Sequence[OffertaDaDecidere]
 ) -> EsitoMatchingOfferte:
-    """Le offerte in zona grigia a blocchi di `OFFERTE_PER_BLOCCO`, una chiamata per blocco, in
-    sequenza e senza immagini. Un blocco rifiutato, troncato o illeggibile lascia non mappate le
-    sue offerte e gli altri proseguono; gli errori del servizio salgono così come sono. Nessuna
-    offerta, nessuna chiamata."""
+    """Le offerte in zona grigia a blocchi di `OFFERTE_PER_BLOCCO`, una chiamata per blocco,
+    qualcuna alla volta (`per_blocchi`) e senza immagini. Un blocco rifiutato, troncato o
+    illeggibile lascia non mappate le sue offerte e gli altri proseguono; gli errori del servizio
+    salgono così come sono. Nessuna offerta, nessuna chiamata."""
     inizio = time.perf_counter()
     schema = json_schema_risposta_offerte()
     modello: str | None = None
     costo = Decimal(0)
     decisioni: list[EsitoOfferta] = []
-    for primo in range(0, len(offerte), OFFERTE_PER_BLOCCO):
-        blocco = _Blocco(offerte[primo : primo + OFFERTE_PER_BLOCCO])
-        risposta = await provider.genera([], blocco.prompt(), schema)
+    blocchi = [
+        _Blocco(offerte[primo : primo + OFFERTE_PER_BLOCCO])
+        for primo in range(0, len(offerte), OFFERTE_PER_BLOCCO)
+    ]
+    risposte = await per_blocchi(blocchi, lambda b: provider.genera([], b.prompt(), schema))
+    for blocco, risposta in zip(blocchi, risposte, strict=True):
         modello = risposta.modello
         costo += costo_usd(risposta.modello, risposta.token_ingresso, risposta.token_uscita)
         decisioni += blocco.leggi(risposta)

@@ -2,9 +2,10 @@
 
 Dato un elenco di righe da decidere, con i loro candidati, e tutti i gruppi dell'utente, il
 modello sceglie per ogni riga un candidato oppure propone un prodotto nuovo col suo gruppo. Le
-righe vanno al `Provider` a blocchi di `RIGHE_PER_BLOCCO`, una chiamata per blocco, in sequenza e
-senza immagini. Ogni riga della risposta si valida da sola: una riga non valida non fa perdere le
-altre. Nessun database: il `Provider` arriva da fuori, come in `estrazione_scontrino`.
+righe vanno al `Provider` a blocchi di `RIGHE_PER_BLOCCO`, una chiamata per blocco, qualcuna alla
+volta (`per_blocchi`) e senza immagini. Ogni riga della risposta si valida da
+sola: una riga non valida non fa perdere le altre. Nessun database: il `Provider` arriva da fuori,
+come in `estrazione_scontrino`.
 """
 
 import json
@@ -18,6 +19,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, model_validator
 
+from spesometro_core.blocchi import per_blocchi
 from spesometro_core.categorie import CATEGORIE, Categoria
 from spesometro_core.decisione_matching import gruppo_ammissibile
 from spesometro_core.enumerazioni import Attributo, Catena, TipoDurata, UnitaBase, UnitaDiVendita
@@ -27,7 +29,9 @@ from spesometro_core.provider.listino import costo_usd
 from spesometro_core.redazione import Json
 
 VERSIONE_PROMPT_MATCHING = "matching-v1"
-RIGHE_PER_BLOCCO = 15
+# Con effort `xhigh` una riga costa circa 1000 token in uscita: 15 righe sfioravano `MAX_TOKEN` e
+# superavano il timeout (ADR 0027, precisazione del 25/12).
+RIGHE_PER_BLOCCO = 8
 
 # Cambiando una regola o il formato dei DATI va cambiata anche `VERSIONE_PROMPT_MATCHING`.
 PROMPT_MATCHING = """\
@@ -244,26 +248,54 @@ _MOTIVI_PER_CAMPO = (
 
 
 async def decidi_righe(
-    provider: Provider, righe: Sequence[RigaDaDecidere], gruppi: Sequence[GruppoCandidato]
+    provider: Provider,
+    righe: Sequence[RigaDaDecidere],
+    gruppi: Sequence[GruppoCandidato],
+    *,
+    righe_per_blocco: int = RIGHE_PER_BLOCCO,
 ) -> EsitoMatchingModello:
-    """Le righe di uno scontrino in un'unica sequenza di chiamate, una per blocco di 15.
+    """Le righe di uno scontrino a blocchi di `righe_per_blocco`, una chiamata per blocco (un valore
+    diverso dal default lo passa solo l'eval).
 
     `gruppi`: tutti i gruppi dell'utente, mandati in ogni chiamata. Un blocco con output non
-    valido, rifiuto o risposta troncata rende non valide le sue righe e gli altri proseguono; gli
-    errori del servizio (rete, 429 dopo il backoff dell'SDK) salgono così come sono, perché il
-    `Job` torni in coda.
+    valido, rifiuto o risposta troncata si richiede una volta sola diviso in due metà; una metà che
+    non vale rende non valide le sue righe e gli altri blocchi proseguono. Le righe che il modello
+    ha saltato in una risposta per il resto buona si richiedono da sole, una volta. Gli errori del
+    servizio (rete, 429 dopo il backoff dell'SDK) salgono così come sono, perché il `Job`
+    torni in coda.
     """
     inizio = time.perf_counter()
     schema = json_schema_risposta_matching()
     modello = provider.modello
     costo = Decimal(0)
     decisioni: list[EsitoRiga] = []
-    for primo in range(0, len(righe), RIGHE_PER_BLOCCO):
-        blocco = _Blocco(righe[primo : primo + RIGHE_PER_BLOCCO], gruppi)
+
+    async def chiedi(delle_righe: Sequence[RigaDaDecidere]) -> list[EsitoRiga]:
+        nonlocal modello, costo
+        blocco = _Blocco(delle_righe, gruppi)
         risposta = await provider.genera([], blocco.prompt(), schema)
         modello = risposta.modello
         costo += _costo(risposta)
-        decisioni += blocco.leggi(risposta)
+        return blocco.leggi(risposta)
+
+    async def chiedi_e_recupera(delle_righe: Sequence[RigaDaDecidere]) -> list[EsitoRiga]:
+        esiti = await chiedi(delle_righe)
+        if _blocco_perso(esiti):
+            if len(delle_righe) == 1:
+                return esiti
+            meta = (len(delle_righe) + 1) // 2
+            prima, seconda = await per_blocchi([delle_righe[:meta], delle_righe[meta:]], chiedi)
+            return prima + seconda
+        mancanti = [n for n, esito in enumerate(esiti) if _riga_mancante(esito)]
+        if mancanti:
+            recuperati = await chiedi([delle_righe[n] for n in mancanti])
+            for n, esito in zip(mancanti, recuperati, strict=True):
+                esiti[n] = esito
+        return esiti
+
+    blocchi = [righe[n : n + righe_per_blocco] for n in range(0, len(righe), righe_per_blocco)]
+    for esiti in await per_blocchi(blocchi, chiedi_e_recupera):
+        decisioni += esiti
     return EsitoMatchingModello(
         decisioni=tuple(decisioni),
         modello=modello,
@@ -271,6 +303,24 @@ async def decidi_righe(
         costo_usd=costo,
         tempo_s=time.perf_counter() - inizio,
     )
+
+
+_MOTIVI_DI_BLOCCO = frozenset(
+    {
+        MotivoRigaNonValida.OUTPUT_NON_VALIDO,
+        MotivoRigaNonValida.RIFIUTO_DEL_MODELLO,
+        MotivoRigaNonValida.RISPOSTA_TRONCATA,
+    }
+)
+
+
+def _blocco_perso(esiti: Sequence[EsitoRiga]) -> bool:
+    """La risposta intera non valeva: il motivo è del blocco, non di una riga."""
+    return all(isinstance(e, RigaNonValida) and e.motivo in _MOTIVI_DI_BLOCCO for e in esiti)
+
+
+def _riga_mancante(esito: EsitoRiga) -> bool:
+    return isinstance(esito, RigaNonValida) and esito.motivo is MotivoRigaNonValida.RIGA_MANCANTE
 
 
 class _Blocco:

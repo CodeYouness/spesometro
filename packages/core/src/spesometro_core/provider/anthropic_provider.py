@@ -51,13 +51,20 @@ class ProviderAnthropic:
     modello = MODELLO_ANTHROPIC
 
     def __init__(
-        self, api_key: str | None = None, modello: str = MODELLO_ANTHROPIC, effort: str = EFFORT
+        self,
+        api_key: str | None = None,
+        modello: str = MODELLO_ANTHROPIC,
+        effort: str = EFFORT,
+        *,
+        timeout_s: float = TIMEOUT_S,
+        max_retry: int = MAX_RETRY,
     ) -> None:
         # `modello` ed `effort` diversi dal default servono solo all'eval (confronti):
         # l'app costruisce sempre il provider col modello pinnato.
+        # `timeout_s` e `max_retry` li cambia solo il matching (`crea_provider_testo`).
         self.modello = modello
         self.effort = effort
-        self.client = AsyncAnthropic(api_key=api_key, timeout=TIMEOUT_S, max_retries=MAX_RETRY)
+        self.client = AsyncAnthropic(api_key=api_key, timeout=timeout_s, max_retries=max_retry)
 
     @traccia_provider("anthropic")
     async def genera(

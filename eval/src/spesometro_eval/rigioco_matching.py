@@ -7,10 +7,12 @@ per riga diventa una `PredizioneMatching` (ticket 19).
 """
 
 import asyncio
+import json
 import os
+import time as orologio
 import uuid
 from collections.abc import Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, time
 from decimal import Decimal
 from pathlib import Path
@@ -22,8 +24,8 @@ from alembic.config import Config
 from pydantic import ValidationError
 from spesometro_core import Fonte, Scontrino, StatoProvenienza
 from spesometro_core.decisione_matching import SOGLIA_ALTA, SOGLIA_BASSA
-from spesometro_core.matching_modello import VERSIONE_PROMPT_MATCHING
-from spesometro_core.provider.base import Provider
+from spesometro_core.matching_modello import RIGHE_PER_BLOCCO, VERSIONE_PROMPT_MATCHING
+from spesometro_core.provider.base import Provider, RispostaProvider, Turno
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.matching import EsitoMatching, abbina_scontrino
 from spesometro_db.models import Receipt, ReceiptLine
@@ -46,6 +48,8 @@ VARIABILE_DATABASE = "EVAL_DATABASE_URL"
 """Mai `DATABASE_URL`: è quella dell'app, che punta a Supabase."""
 HOST_LOCALI = frozenset({"127.0.0.1", "localhost", "::1"})
 """La protezione dal database vero: il rigioco gira solo su un Postgres in locale."""
+NOME_CHIAMATE = "chiamate.json"
+"""Le misure delle chiamate al modello, accanto alla predizione."""
 NOME_PREDIZIONE = "rigioco.json"
 """Il file della predizione dentro `<predizioni>/<modello>/matching/`."""
 ALEMBIC_INI = Path(spesometro_db.__file__).resolve().parents[2] / "alembic.ini"
@@ -57,12 +61,79 @@ class ErroreRigioco(Exception):
     Mai password nel messaggio."""
 
 
+type Posizione = tuple[str, int]
+"""(scontrino del golden set, posizione della riga contando da 1)."""
+
+
 @dataclass(frozen=True, slots=True)
 class ScontrinoDaRigiocare:
     nome: str
     """Nome del file del golden set, senza `.json`."""
     data_ora: datetime
     contenuto: Scontrino
+    posizioni: tuple[Posizione, ...] | None = None
+    """Per uno scontrino unito: da dove viene ogni riga. `None`: le righe sono le sue."""
+
+
+def unisci_scontrini(
+    scontrini: Sequence[ScontrinoDaRigiocare], righe_minime: int
+) -> list[ScontrinoDaRigiocare]:
+    """Scontrini lunghi da quelli del golden set, già in ordine: si uniscono i consecutivi della
+    stessa catena finché non arrivano a `righe_minime`. Ogni riga tiene la posizione d'origine,
+    così le etichette e le metriche restano quelle del golden set."""
+    uniti: list[ScontrinoDaRigiocare] = []
+    for s in scontrini:
+        sue = tuple((s.nome, n) for n in range(1, len(s.contenuto.righe) + 1))
+        ultimo = uniti[-1] if uniti else None
+        if (
+            ultimo is not None
+            and ultimo.posizioni is not None
+            and ultimo.contenuto.catena == s.contenuto.catena
+            and len(ultimo.posizioni) < righe_minime
+        ):
+            righe = [*ultimo.contenuto.righe, *s.contenuto.righe]
+            uniti[-1] = replace(
+                ultimo,
+                contenuto=ultimo.contenuto.model_copy(update={"righe": righe}),
+                posizioni=ultimo.posizioni + sue,
+            )
+        else:
+            uniti.append(replace(s, posizioni=sue))
+    return uniti
+
+
+class ProviderMisurato:
+    """Passa ogni chiamata al provider vero e ne tiene le misure (mai i testi): righe chieste,
+    token, durata, motivo di arresto o tipo dell'errore."""
+
+    def __init__(self, provider: Provider) -> None:
+        self._provider = provider
+        self.modello = provider.modello
+        self.chiamate: list[dict[str, Any]] = []
+
+    async def genera(
+        self,
+        immagini: Sequence[bytes],
+        prompt: str,
+        schema: Mapping[str, Any],
+        turni_precedenti: Sequence[Turno] = (),
+    ) -> RispostaProvider:
+        misura: dict[str, Any] = {"righe": prompt.count('"testo_grezzo":')}
+        self.chiamate.append(misura)
+        inizio = orologio.perf_counter()
+        try:
+            risposta = await self._provider.genera(immagini, prompt, schema, turni_precedenti)
+        except BaseException as errore:
+            misura["errore"] = type(errore).__name__
+            raise
+        finally:
+            misura["tempo_s"] = round(orologio.perf_counter() - inizio, 1)
+        misura |= {
+            "token_ingresso": risposta.token_ingresso,
+            "token_uscita": risposta.token_uscita,
+            "motivo_arresto": risposta.motivo_arresto.value,
+        }
+        return risposta
 
 
 def scontrini_in_ordine(
@@ -87,10 +158,6 @@ def scontrini_in_ordine(
             )
         )
     return sorted(da_rigiocare, key=lambda s: (s.data_ora, s.nome))
-
-
-type Posizione = tuple[str, int]
-"""(scontrino del golden set, posizione della riga contando da 1)."""
 
 
 class _IdStabili:
@@ -130,6 +197,7 @@ def predizione_matching(
                     scontrino=scontrino,
                     riga=posizione,
                     passo=riga.passo,
+                    motivo=riga.motivo if riga.passo is None else None,
                     prodotto=prodotto(riga.product_id),
                     gruppo=gruppo(riga.group_id),
                     candidati=[
@@ -187,7 +255,14 @@ def valori_da_caricare(
             "totale": scontrino.contenuto.totale,
         },
         righe=righe,
-        posizioni={r["id"]: (scontrino.nome, n) for n, r in enumerate(righe, start=1)},
+        posizioni={
+            r["id"]: posizione
+            for r, posizione in zip(
+                righe,
+                scontrino.posizioni or [(scontrino.nome, n + 1) for n in range(len(righe))],
+                strict=True,
+            )
+        },
     )
 
 
@@ -195,6 +270,8 @@ async def rigioca(
     session_factory: async_sessionmaker[AsyncSession],
     provider: Provider,
     scontrini: Sequence[ScontrinoDaRigiocare],
+    *,
+    righe_per_blocco: int = RIGHE_PER_BLOCCO,
 ) -> PredizioneMatching:
     """Un utente nuovo (catalogo vuoto); per ogni scontrino, in ordine: lo carica e lo abbina con
     `abbina_scontrino`, la stessa orchestrazione del `Job`. Al modello vanno solo le righe."""
@@ -211,7 +288,11 @@ async def rigioca(
                 await session.execute(insert(ReceiptLine), valori.righe)
         posizioni |= valori.posizioni
         esito = await abbina_scontrino(
-            session_factory, provider, user_id=user_id, receipt_id=receipt_id
+            session_factory,
+            provider,
+            user_id=user_id,
+            receipt_id=receipt_id,
+            righe_per_blocco=righe_per_blocco,
         )
         assert esito is not None  # il `Receipt` è appena stato creato per questo utente
         esiti.append(esito)
@@ -250,11 +331,17 @@ def su_database_usa_e_getta[T](
 
 
 def rigioca_su_database_nuovo(
-    url_server: str, provider: Provider, scontrini: Sequence[ScontrinoDaRigiocare]
+    url_server: str,
+    provider: Provider,
+    scontrini: Sequence[ScontrinoDaRigiocare],
+    *,
+    righe_per_blocco: int = RIGHE_PER_BLOCCO,
 ) -> PredizioneMatching:
     """Il rigioco su un database `rigioco_<id>` usa e getta: il catalogo parte vuoto."""
     return su_database_usa_e_getta(
-        url_server, "rigioco", lambda fabbrica: rigioca(fabbrica, provider, scontrini)
+        url_server,
+        "rigioco",
+        lambda fabbrica: rigioca(fabbrica, provider, scontrini, righe_per_blocco=righe_per_blocco),
     )
 
 
@@ -299,6 +386,13 @@ def scrivi_predizione(cartella_base: Path, predizione: PredizioneMatching) -> Pa
     destinazione = file_del_rigioco(cartella_base / predizione.modello)
     destinazione.parent.mkdir(parents=True, exist_ok=True)
     destinazione.write_text(predizione.model_dump_json(indent=2) + "\n")
+    return destinazione
+
+
+def scrivi_chiamate(accanto_a: Path, chiamate: Sequence[Mapping[str, Any]]) -> Path:
+    """Le misure delle chiamate nella cartella della predizione."""
+    destinazione = accanto_a.with_name(NOME_CHIAMATE)
+    destinazione.write_text(json.dumps(list(chiamate), indent=2) + "\n")
     return destinazione
 
 

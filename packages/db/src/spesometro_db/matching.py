@@ -57,6 +57,7 @@ from spesometro_core.decisione_matching import (
     formato_della_riga,
 )
 from spesometro_core.matching_modello import (
+    RIGHE_PER_BLOCCO,
     CandidatoProdotto,
     DimensioneBase,
     EsitoRiga,
@@ -250,13 +251,14 @@ async def abbina_scontrino(
     *,
     user_id: uuid.UUID,
     receipt_id: uuid.UUID,
+    righe_per_blocco: int = RIGHE_PER_BLOCCO,
 ) -> EsitoMatching | None:
     """Abbina le righe ancora da abbinare del `Receipt` `receipt_id` dell'utente `user_id`.
 
     `None` se il `Receipt` non è dell'utente (o non esiste): nulla viene letto né scritto.
     `provider` è il modello di testo (`TEXT_PROVIDER`), chiamato senza immagini con le sole
     righe: mai data, ora o totale. Un blocco con output non valido, rifiuto o risposta troncata
-    lascia da abbinare le sue righe; gli altri proseguono.
+    si richiede diviso in due, poi lascia da abbinare le sue righe; gli altri proseguono.
     """
     async with session_factory() as session:
         scontrino = await scontrino_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
@@ -294,6 +296,7 @@ async def abbina_scontrino(
         provider,
         [_riga_da_decidere(t, scontrino, dettagli) for t in al_modello],
         gruppi=gruppi_candidati,
+        righe_per_blocco=righe_per_blocco,
     )
     dal_modello = {
         t.testo_grezzo: esito for t, esito in zip(al_modello, decisione.decisioni, strict=True)

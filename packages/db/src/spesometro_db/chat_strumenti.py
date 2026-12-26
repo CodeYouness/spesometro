@@ -162,9 +162,10 @@ def confronto_del_gruppo(
             offerta = _offerta_in_json(migliore.offerta, migliore)
             offerta["prezzo_nella_unita_del_gruppo"] = prezzo
             if migliore.verdetto is not None and migliore.verdetto.scarto is not None:
-                offerta["scarto_dal_riferimento"] = migliore.verdetto.scarto.quantize(
-                    Decimal("0.01")
-                )
+                # In percento e col nome che lo dice: come frazione il modello la leggeva in euro.
+                offerta["scarto_percentuale_dal_riferimento"] = (
+                    migliore.verdetto.scarto * 100
+                ).quantize(Decimal("0.1"))
             voce["offerta"] = offerta
             da = {"da": "offerta", "valida_al": migliore.offerta.validita_a}
             candidati.append((prezzo, catena.value, {k: v for k, v in da.items() if v}))
