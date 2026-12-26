@@ -15,7 +15,11 @@ from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db import accoda, crea_profilo
 from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_web.matching import TIPO_MATCHING, payload_matching
-from spesometro_web.matching.riprova import EsitoRiprova, riprova_matching
+from spesometro_web.matching.riprova import (
+    EsitoRiprova,
+    riprova_matching,
+    stato_matching_home,
+)
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert, select, update
@@ -184,10 +188,12 @@ async def test_riprova_accoda_un_job_nuovo_e_quello_fallito_resta_failed(
     receipt_id = await _scontrino(fabbrica, "PASTA SPAGHETTI", "BISCOTTI")
     fallito = await _job_di_matching(fabbrica, receipt_id, "failed")
     await _entra(user)
+    await user.should_see(marker=f"matching-fallito-{receipt_id}")
 
     user.find(marker=f"riprova-{receipt_id}").click()
 
     await user.should_see(marker=f"matching-in-corso-{receipt_id}")
+    await user.should_not_see(marker=f"matching-fallito-{receipt_id}")
     await user.should_not_see(marker=f"riprova-{receipt_id}")
     await user.should_see("Abbinamento rimesso in coda.")
     jobs = await _jobs_di_matching(fabbrica)
@@ -195,6 +201,30 @@ async def test_riprova_accoda_un_job_nuovo_e_quello_fallito_resta_failed(
     assert jobs == {
         fallito: ("failed", UID, payload_matching(receipt_id)),
         nuovo: ("pending", UID, payload_matching(receipt_id)),
+    }
+
+
+async def test_conta_solo_l_ultimo_matching_dello_scontrino_e_solo_quelli_dell_utente(
+    fabbrica: Fabbrica,
+) -> None:
+    await crea_profilo(fabbrica, UID)
+    await crea_profilo(fabbrica, ALTRO)
+    mai_provato = await _scontrino(fabbrica, "MELE")
+    fallito = await _scontrino(fabbrica, "PERE", data_ora=datetime(2026, 11, 23, 18, 5))
+    await _job_di_matching(fabbrica, fallito, "done")
+    await _job_di_matching(fabbrica, fallito, "failed")
+    riuscito_dopo = await _scontrino(fabbrica, "UVA", data_ora=datetime(2026, 11, 22, 18, 5))
+    await _job_di_matching(fabbrica, riuscito_dopo, "failed")
+    await _job_di_matching(fabbrica, riuscito_dopo, "done")
+    # Un `Job` `failed` di un altro utente con lo stesso `Receipt` nel payload non conta.
+    await _job_di_matching(fabbrica, mai_provato, "failed", user_id=ALTRO)
+
+    stato = await stato_matching_home(fabbrica, user_id=UID)
+
+    assert {s.receipt_id: s.ultimo_matching_fallito for s in stato.scontrini} == {
+        mai_provato: False,
+        fallito: True,
+        riuscito_dopo: False,
     }
 
 

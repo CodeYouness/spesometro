@@ -22,12 +22,14 @@ from spesometro_web.esiti import (
     TroppiTentativi,
 )
 from spesometro_web.matching.riprova import (
+    TESTO_MATCHING_FALLITO,
     FunzioneRiprova,
     LetturaMatchingHome,
     ScontrinoConRigheDaAbbinare,
     StatoMatchingHome,
     messaggio_riprova,
     offri_riprova,
+    segnala_fallito,
     testo_elementi_in_revisione,
     testo_righe_da_abbinare,
     testo_scontrino,
@@ -116,6 +118,10 @@ type Clic = Callable[[], Awaitable[None]]
 def _mostra_scontrino(scontrino: ScontrinoConRigheDaAbbinare, riprova: Clic) -> None:
     with ui.row().mark(f"scontrino-da-abbinare scontrino-da-abbinare-{scontrino.receipt_id}"):
         ui.label(testo_scontrino(scontrino))
+        if segnala_fallito(scontrino):
+            ui.label(TESTO_MATCHING_FALLITO).classes("sc-avviso").mark(
+                f"matching-fallito matching-fallito-{scontrino.receipt_id}"
+            )
         if offri_riprova(scontrino):
             ui.button("Riprova", on_click=riprova).mark(f"riprova riprova-{scontrino.receipt_id}")
         elif scontrino.matching_in_corso:

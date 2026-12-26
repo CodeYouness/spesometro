@@ -26,6 +26,7 @@ def _stato(*, in_corso: bool, righe: int = 2) -> StatoMatchingHome:
                 data_ora=datetime(2026, 12, 8, 18, 5),
                 righe_da_abbinare=righe,
                 matching_in_corso=in_corso,
+                ultimo_matching_fallito=False,
             ),
         )
         if righe
