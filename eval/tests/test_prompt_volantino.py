@@ -1,4 +1,4 @@
-"""Il prompt `volantino-v2` ha una frase per ogni regola delle pagine della guida."""
+"""Il prompt `volantino-v3` ha una frase per ogni regola delle pagine della guida."""
 
 from pathlib import Path
 
@@ -23,6 +23,8 @@ REGOLE = [
     ("prezzo al kg ricavato", "prezzo al kg ricavato"),
     ("validità dedotta dalla copertina", "validità dedotta dalla copertina"),
     ("La confezione va nell'unità base", "La confezione va nell'unità base (kg, L o pezzo)"),
+    ("nella confezione va quello a cui si riferisce", "nella confezione va quello a cui si"),
+    ("di solito il peso sgocciolato (0,12 kg)", "di solito il peso sgocciolato (0,12 kg)"),
     (
         "`prezzo_unitario` è quello stampato",
         "`prezzo_unitario` è quello stampato, con la sua unità",
@@ -50,14 +52,14 @@ def _sezione() -> str:
     return " ".join(GUIDA.read_text().split(SEZIONE)[1].split("\n## ")[0].split())
 
 
-def test_la_guida_ha_la_sezione_delle_pagine_con_sei_regole() -> None:
+def test_la_guida_ha_la_sezione_delle_pagine_con_sette_regole() -> None:
     righe = [
         r
         for r in GUIDA.read_text().split(SEZIONE)[1].split("\n## ")[0].splitlines()
         if r.startswith("- ")
     ]
 
-    assert len(righe) == 6
+    assert len(righe) == 7
 
 
 @pytest.mark.parametrize(("nella_guida", "nel_prompt"), REGOLE)
@@ -84,5 +86,5 @@ def test_le_regole_di_unita_carta_multiacquisto_e_sconto_sono_nella_sezione() ->
         assert frase in sezione
 
 
-def test_la_versione_del_prompt_e_v2() -> None:
-    assert VERSIONE_PROMPT_PAGINA == "volantino-v2"
+def test_la_versione_del_prompt_e_v3() -> None:
+    assert VERSIONE_PROMPT_PAGINA == "volantino-v3"

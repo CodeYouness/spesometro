@@ -106,7 +106,7 @@ def test_tipo_pagine_scrive_le_pagine_col_conteggio_delle_scartate_e_non_tocca_g
     (_, p) = carica_predizioni(cartelle.cartella_modello()).pagine[0]
     assert p.scartate_per_motivo == {"non_valida": 1}
     assert [o.testo_grezzo for o in p.contenuto.offerte] == ["Latte UHT 1L"]
-    assert p.versione_prompt == "volantino-v2"
+    assert p.versione_prompt == "volantino-v3"
     assert len(finto.chiamate) == 1
 
 
