@@ -12,7 +12,8 @@ della sessione. `matching_in_corso` e
 `accoda_matching` sono lo stesso meccanismo per chi accoda il matching di uno scontrino dentro
 una sua transazione («È un prodotto», `revisione.messe_da_parte`).
 
-Logica pura, testata in CI: i testi dei contatori, `offri_riprova`, `esito_riprova`.
+Logica pura, testata in CI: i testi dei contatori, `offri_riprova`, `segnala_fallito`,
+`esito_riprova`.
 """
 
 import uuid
@@ -47,6 +48,8 @@ class ScontrinoConRigheDaAbbinare:
     righe_da_abbinare: int
     # C'è un `Job` di matching `pending` o `running` per questo `Receipt`.
     matching_in_corso: bool
+    # L'ultimo `Job` di matching di questo `Receipt` è `failed`.
+    ultimo_matching_fallito: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +72,11 @@ class EsitoRiprova(StrEnum):
     # `Receipt` inesistente o di un altro utente: indistinguibili per chi chiama.
     NON_TROVATO = "non_trovato"
 
+
+# Le righe restano da abbinare per un guasto dell'app: non è un lavoro da fare a mano.
+TESTO_MATCHING_FALLITO = (
+    "L'abbinamento automatico non è riuscito. Non devi abbinare le righe a mano: premi «Riprova»."
+)
 
 # Lo stato del matching di un utente: ciò che la home riceve da `mount_ui`.
 type LetturaMatchingHome = Callable[[uuid.UUID], Awaitable[StatoMatchingHome]]
@@ -99,6 +107,12 @@ def testo_scontrino(scontrino: ScontrinoConRigheDaAbbinare) -> str:
 def offri_riprova(scontrino: ScontrinoConRigheDaAbbinare) -> bool:
     """Il pulsante «riprova» c'è se restano righe da abbinare e nessun matching è in corso."""
     return scontrino.righe_da_abbinare > 0 and not scontrino.matching_in_corso
+
+
+def segnala_fallito(scontrino: ScontrinoConRigheDaAbbinare) -> bool:
+    """La home dice che l'abbinamento non è riuscito solo dove offre anche «riprova»: mai con
+    un nuovo matching in corso."""
+    return offri_riprova(scontrino) and scontrino.ultimo_matching_fallito
 
 
 def esito_riprova(
@@ -149,6 +163,25 @@ def _matching_in_corso(user_id: uuid.UUID, receipt_id: ColumnElement[str]) -> Co
     )
 
 
+def _ultimo_matching_fallito(
+    user_id: uuid.UUID, receipt_id: ColumnElement[str]
+) -> ColumnElement[bool]:
+    """Il `Job` di matching più recente dell'utente per quel `Receipt` è `failed`; falso se non
+    ce n'è nessuno. I `failed` seguiti da un `Job` riuscito non contano."""
+    ultimo_stato = (
+        select(Job.stato)
+        .where(
+            Job.user_id == user_id,
+            Job.tipo == TIPO_MATCHING,
+            Job.payload[CHIAVE_RECEIPT_ID].astext == receipt_id,
+        )
+        .order_by(Job.creato_il.desc(), Job.id)
+        .limit(1)
+        .scalar_subquery()
+    )
+    return func.coalesce(ultimo_stato == StatoJob.FAILED.value, False)
+
+
 async def stato_matching_home(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID
 ) -> StatoMatchingHome:
@@ -162,6 +195,7 @@ async def stato_matching_home(
                     Receipt.data_ora,
                     func.count(ReceiptLine.id).label("righe"),
                     _matching_in_corso(user_id, cast(Receipt.id, Text)).label("in_corso"),
+                    _ultimo_matching_fallito(user_id, cast(Receipt.id, Text)).label("fallito"),
                 )
                 .join(ReceiptLine, ReceiptLine.receipt_id == Receipt.id)
                 .where(Receipt.user_id == user_id, _riga_da_abbinare(user_id))
@@ -179,6 +213,7 @@ async def stato_matching_home(
                 data_ora=r.data_ora,
                 righe_da_abbinare=r.righe,
                 matching_in_corso=r.in_corso,
+                ultimo_matching_fallito=r.fallito,
             )
             for r in righe
         ),

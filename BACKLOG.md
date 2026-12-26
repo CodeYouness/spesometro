@@ -85,7 +85,9 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-2 | NiceGUI 4.2.0 e librerie senza `orjson` (ADR 0037) | — | fatto (22/12): PR #47, unita con la #48 | — |
 | S5-3 | Connettore MCP privato, plugin e catalogo comune spento (ADR 0038, 0039; migrazione 0009) | — | fatto (25/12): PR #49, connettore acceso con `MCP_INDIRIZZO` | — |
 | S5-4 | Sentinella: `sentinella.yml` e `spesometro_db.sentinella` avviano Claude sui guasti (ADR 0040) | 2 h | in corso (25/12) | il secret `CLAUDE_FIRE_TOKEN` |
-| S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | in corso (25/12) | — |
+| S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | fatto (26/12): PR #50 | — |
+| S5-7 | La home dice quando l'abbinamento automatico di uno scontrino non è riuscito | 0,5 h | in corso (26/12) | S5-6 |
+| S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | eval passata (26/12), PR #53 | ok di Youness al deploy |
 
 ## Facoltativi
 
@@ -95,7 +97,6 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 
 ## Seguiti
 
-- **La home non dice perché l'abbinamento è fallito** (S5-6, 25/12). Dopo un `Job` `failed` restano «N righe da abbinare» e «Riprova», come se toccasse alla persona: per una settimana l'errore di timeout è passato per un lavoro da fare a mano. Cura possibile: una riga «l'ultimo tentativo non è riuscito» con l'ora.
 - **Golden set senza scontrini lunghi** (S5-6, 25/12). Il più lungo ha 14 righe; per ora si provano unendone alcuni (`matching --unisci 26`).
 - **«Abbinamento automatico» su quasi ogni offerta** (revisione di S5-1, 25/12). Il matching scrive sempre `auto`, anche quando l'offerta arriva da un alias già rivisto: sui volantini veri l'etichetta compare su ogni offerta abbinata e distingue poco. Cura possibile: non mostrarla se l'abbinamento viene da un alias rivisto. Cambia una regola di ADR 0024: da decidere.
 - **Codice della fascia demo non più usato** (S5-1, 25/12). `fascia_demo`, `TESTO_FASCIA`, `testo_lavori` e lo stile `sc-fascia-demo` non hanno più chiamanti dal 18/12 (ADR 0028). Da togliere con i loro test, oppure da riusare per mostrare la quota.

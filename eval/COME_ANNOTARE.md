@@ -113,9 +113,10 @@ Se un valore esce dai limiti dello schema (prezzo di riga tra −100 e 500 €, 
 
 ## Regole delle pagine di volantino
 
-Valgono in più delle regole 1 e 2 sopra, e sono le stesse che il prompt `volantino-v2` dà al modello.
+Valgono in più delle regole 1 e 2 sopra, e sono le stesse che il prompt `volantino-v3` dà al modello.
 
 - **La confezione va nell'unità base** (kg, L o pezzo): 500 g si annota `confezione_quantita` 0,5 e `confezione_unita` `kg`.
+- **Con due pesi stampati** («210 g / sgocc. 120 g») nella confezione va quello a cui si riferisce `prezzo_unitario`, di solito il peso sgocciolato (0,12 kg). Altrimenti i prezzi non tornano e l'offerta viene scartata (ADR 0018).
 - **`testo_grezzo` è il nome del prodotto** come stampato (stessa grafia e maiuscole della pagina), senza la marca (va in `marca`), senza peso, formato o numero di pezzi (vanno nella confezione), senza prezzi e senza diciture promozionali («L'ETTO», «OFFERTA Family», «Sottocosto», «-28%», «Con Lidl Plus», «Pezzi: 85.392», «100% italiano»). Restano le parole che qualificano il prodotto («senza lattosio», «grattugiato», «alta qualità», DOP, IGP).
 - **`prezzo_unitario` è quello stampato**, con la sua unità (`unita`): non si ricava dal prezzo della confezione. Nel campo va solo il numero, con il punto decimale e senza unità né «€» (4,90 €/kg si annota 4.90).
 - **Le offerte riservate ai titolari di carta o ai soci** (Lidl Plus, Family di Eurospin, soci Coop) hanno condizione `carta_fedelta`.

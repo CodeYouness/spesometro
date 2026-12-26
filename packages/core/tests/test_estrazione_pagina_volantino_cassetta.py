@@ -3,10 +3,10 @@
 Una sola cassetta copre l'estrazione riuscita e lo scarto per prezzi incoerenti (ADR 0018): la
 pagina ha 4 offerte e i biscotti hanno un prezzo al kg che non torna con la confezione.
 
-Registrazione (una volta, con le chiavi del `.env`; mai in CI):
+Registrazione (a ogni cambio del prompt, con le chiavi del `.env`; mai in CI):
 
     uv run --env-file .env pytest \\
-        packages/core/tests/test_estrazione_pagina_volantino_cassetta.py --record-mode=once
+        packages/core/tests/test_estrazione_pagina_volantino_cassetta.py --record-mode=rewrite
 """
 
 import json

@@ -23,13 +23,16 @@ def test_i_contatori_dicono_il_numero_con_singolare_e_plurale() -> None:
     assert riprova.testo_elementi_in_revisione(8) == "8 elementi in revisione"
 
 
-def _scontrino(righe: int = 3, *, in_corso: bool = False) -> riprova.ScontrinoConRigheDaAbbinare:
+def _scontrino(
+    righe: int = 3, *, in_corso: bool = False, fallito: bool = False
+) -> riprova.ScontrinoConRigheDaAbbinare:
     return riprova.ScontrinoConRigheDaAbbinare(
         receipt_id=uuid.UUID(int=1),
         catena="lidl",
         data_ora=datetime(2026, 11, 24, 18, 5),
         righe_da_abbinare=righe,
         matching_in_corso=in_corso,
+        ultimo_matching_fallito=fallito,
     )
 
 
@@ -37,6 +40,15 @@ def test_riprova_offerta_con_righe_da_abbinare_e_nessun_matching_in_corso() -> N
     assert riprova.offri_riprova(_scontrino()) is True
     assert riprova.offri_riprova(_scontrino(in_corso=True)) is False
     assert riprova.offri_riprova(_scontrino(0)) is False
+
+
+def test_il_fallimento_si_segnala_solo_se_l_ultimo_matching_e_fallito_e_nessuno_e_in_corso() -> (
+    None
+):
+    assert riprova.segnala_fallito(_scontrino(fallito=True)) is True
+    assert riprova.segnala_fallito(_scontrino()) is False
+    assert riprova.segnala_fallito(_scontrino(fallito=True, in_corso=True)) is False
+    assert riprova.segnala_fallito(_scontrino(0, fallito=True)) is False
 
 
 @pytest.mark.parametrize(
@@ -94,13 +106,14 @@ async def _due_scontrini(user_id: uuid.UUID) -> riprova.StatoMatchingHome:
     return riprova.StatoMatchingHome(
         elementi_in_revisione=8,
         scontrini=(
-            _scontrino(3),
+            _scontrino(3, fallito=True),
             riprova.ScontrinoConRigheDaAbbinare(
                 receipt_id=uuid.UUID(int=2),
                 catena="coop",
                 data_ora=datetime(2026, 11, 20, 9, 30),
                 righe_da_abbinare=2,
                 matching_in_corso=True,
+                ultimo_matching_fallito=False,
             ),
         ),
     )
@@ -136,6 +149,11 @@ async def test_la_home_mostra_i_contatori_gli_scontrini_e_la_riprova_dove_serve(
     await user.should_see(marker=f"riprova-{uuid.UUID(int=1)}")
     await user.should_not_see(marker=f"riprova-{uuid.UUID(int=2)}")
     await user.should_see(marker=f"matching-in-corso-{uuid.UUID(int=2)}")
+    # L'app dice che è un suo guasto, solo sullo scontrino fallito.
+    await user.should_see(
+        content=riprova.TESTO_MATCHING_FALLITO, marker=f"matching-fallito-{uuid.UUID(int=1)}"
+    )
+    await user.should_not_see(marker=f"matching-fallito-{uuid.UUID(int=2)}")
 
 
 async def test_senza_righe_ne_elementi_la_home_mostra_zero(user: User) -> None:
