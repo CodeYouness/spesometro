@@ -86,7 +86,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-3 | Connettore MCP privato, plugin e catalogo comune spento (ADR 0038, 0039; migrazione 0009) | — | fatto (25/12): PR #49, connettore acceso con `MCP_INDIRIZZO` | — |
 | S5-4 | Sentinella: `sentinella.yml` e `spesometro_db.sentinella` avviano Claude sui guasti (ADR 0040) | 2 h | in corso (25/12) | il secret `CLAUDE_FIRE_TOKEN` |
 | S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | in corso (25/12) | — |
-| S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | in corso (26/12) | cassetta ed eval lanciati da Youness |
+| S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | eval passata (26/12), PR #53 | ok di Youness al deploy |
 
 ## Facoltativi
 
