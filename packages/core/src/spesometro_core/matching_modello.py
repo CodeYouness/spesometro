@@ -259,8 +259,9 @@ async def decidi_righe(
 
     `gruppi`: tutti i gruppi dell'utente, mandati in ogni chiamata. Un blocco con output non
     valido, rifiuto o risposta troncata si richiede una volta sola diviso in due metà; una metà che
-    non vale rende non valide le sue righe e gli altri blocchi proseguono. Gli errori
-    del servizio (rete, 429 dopo il backoff dell'SDK) salgono così come sono, perché il `Job`
+    non vale rende non valide le sue righe e gli altri blocchi proseguono. Le righe che il modello
+    ha saltato in una risposta per il resto buona si richiedono da sole, una volta. Gli errori del
+    servizio (rete, 429 dopo il backoff dell'SDK) salgono così come sono, perché il `Job`
     torni in coda.
     """
     inizio = time.perf_counter()
@@ -277,16 +278,23 @@ async def decidi_righe(
         costo += _costo(risposta)
         return blocco.leggi(risposta)
 
-    async def chiedi_o_dividi(delle_righe: Sequence[RigaDaDecidere]) -> list[EsitoRiga]:
+    async def chiedi_e_recupera(delle_righe: Sequence[RigaDaDecidere]) -> list[EsitoRiga]:
         esiti = await chiedi(delle_righe)
-        if len(delle_righe) == 1 or not _blocco_perso(esiti):
-            return esiti
-        meta = (len(delle_righe) + 1) // 2
-        prima, seconda = await per_blocchi([delle_righe[:meta], delle_righe[meta:]], chiedi)
-        return prima + seconda
+        if _blocco_perso(esiti):
+            if len(delle_righe) == 1:
+                return esiti
+            meta = (len(delle_righe) + 1) // 2
+            prima, seconda = await per_blocchi([delle_righe[:meta], delle_righe[meta:]], chiedi)
+            return prima + seconda
+        mancanti = [n for n, esito in enumerate(esiti) if _riga_mancante(esito)]
+        if mancanti:
+            recuperati = await chiedi([delle_righe[n] for n in mancanti])
+            for n, esito in zip(mancanti, recuperati, strict=True):
+                esiti[n] = esito
+        return esiti
 
     blocchi = [righe[n : n + righe_per_blocco] for n in range(0, len(righe), righe_per_blocco)]
-    for esiti in await per_blocchi(blocchi, chiedi_o_dividi):
+    for esiti in await per_blocchi(blocchi, chiedi_e_recupera):
         decisioni += esiti
     return EsitoMatchingModello(
         decisioni=tuple(decisioni),
@@ -309,6 +317,10 @@ _MOTIVI_DI_BLOCCO = frozenset(
 def _blocco_perso(esiti: Sequence[EsitoRiga]) -> bool:
     """La risposta intera non valeva: il motivo è del blocco, non di una riga."""
     return all(isinstance(e, RigaNonValida) and e.motivo in _MOTIVI_DI_BLOCCO for e in esiti)
+
+
+def _riga_mancante(esito: EsitoRiga) -> bool:
+    return isinstance(esito, RigaNonValida) and esito.motivo is MotivoRigaNonValida.RIGA_MANCANTE
 
 
 class _Blocco:

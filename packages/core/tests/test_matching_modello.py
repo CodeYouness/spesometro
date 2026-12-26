@@ -452,7 +452,6 @@ CASI_NON_VALIDI: dict[str, tuple[list[dict[str, Any]], MotivoRigaNonValida]] = {
         [_riga_risposta(2, prodotto_id="p2", confidenza=-0.1)],
         MotivoRigaNonValida.CONFIDENZA_FUORI_INTERVALLO,
     ),
-    "riga mancante": ([], MotivoRigaNonValida.RIGA_MANCANTE),
     "riga ripetuta": (
         [_riga_risposta(2, prodotto_id="p2"), _riga_risposta(2, prodotto_id="p2")],
         MotivoRigaNonValida.RIGA_RIPETUTA,
@@ -493,6 +492,23 @@ async def test_una_riga_non_valida_non_fa_perdere_le_altre_del_blocco(caso: str)
     assert isinstance(seconda, RigaNonValida)
     assert seconda.motivo is motivo
     assert isinstance(terza, ProdottoNuovo)
+
+
+async def test_le_righe_saltate_dal_modello_si_richiedono_da_sole_una_volta() -> None:
+    righe, ids = _righe_con_un_candidato(4)
+    prima = {"righe": [_riga_risposta(1, prodotto_id="p1"), _riga_risposta(3, prodotto_id="p3")]}
+    provider = ProviderFinto([risposta_finta(prima), risposta_finta(_scelte(1))])
+
+    esito = await decidi_righe(provider, righe, [])
+
+    assert [[r["testo_grezzo"] for r in _ingresso(c)["righe"]] for c in provider.chiamate] == [
+        ["ARTICOLO 0", "ARTICOLO 1", "ARTICOLO 2", "ARTICOLO 3"],
+        ["ARTICOLO 1", "ARTICOLO 3"],
+    ]
+    assert esito.decisioni == (
+        *(SceltaCandidato(i, Decimal("0.9")) for i in ids[:3]),
+        RigaNonValida(MotivoRigaNonValida.RIGA_MANCANTE),
+    )
 
 
 async def test_la_dimensione_letta_in_un_altra_unita_rende_la_riga_non_valida() -> None:

@@ -85,7 +85,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-2 | NiceGUI 4.2.0 e librerie senza `orjson` (ADR 0037) | — | fatto (22/12): PR #47, unita con la #48 | — |
 | S5-3 | Connettore MCP privato, plugin e catalogo comune spento (ADR 0038, 0039; migrazione 0009) | — | in corso (25/12) | ok alla migrazione |
 | S5-4 | Sentinella: `sentinella.yml` e `spesometro_db.sentinella` avviano Claude sui guasti (ADR 0040) | 2 h | in corso (25/12) | il secret `CLAUDE_FIRE_TOKEN` |
-| S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | in corso (25/12) | — |
+| S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | in corso (25/12) | — |
 
 ## Facoltativi
 
@@ -96,7 +96,7 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 ## Seguiti
 
 - **La home non dice perché l'abbinamento è fallito** (S5-6, 25/12). Dopo un `Job` `failed` restano «N righe da abbinare» e «Riprova», come se toccasse alla persona: per una settimana l'errore di timeout è passato per un lavoro da fare a mano. Cura possibile: una riga «l'ultimo tentativo non è riuscito» con l'ora.
-- **Golden set senza scontrini lunghi** (S5-6, 25/12). Il più lungo ha 14 righe: un blocco pieno da 15 non è mai stato provato dall'eval.
+- **Golden set senza scontrini lunghi** (S5-6, 25/12). Il più lungo ha 14 righe; per ora si provano unendone alcuni (`matching --unisci 26`).
 - **«Abbinamento automatico» su quasi ogni offerta** (revisione di S5-1, 25/12). Il matching scrive sempre `auto`, anche quando l'offerta arriva da un alias già rivisto: sui volantini veri l'etichetta compare su ogni offerta abbinata e distingue poco. Cura possibile: non mostrarla se l'abbinamento viene da un alias rivisto. Cambia una regola di ADR 0024: da decidere.
 - **Codice della fascia demo non più usato** (S5-1, 25/12). `fascia_demo`, `TESTO_FASCIA`, `testo_lavori` e lo stile `sc-fascia-demo` non hanno più chiamanti dal 18/12 (ADR 0028). Da togliere con i loro test, oppure da riusare per mostrare la quota.
 - **Schema JSON degli importi mandato al provider** (revisione del ticket 06, 2/12). `model_json_schema(mode="validation")` in `volantino.py` (e probabilmente lo stesso negli scontrini) genera `anyOf [number, string]` per gli importi `Decimal`: il provider vede due tipi e può rispondere con una stringa come «4,90 €/kg». Oggi lo compensa il prompt (`prezzo_unitario`: solo il numero, con il punto). Correggerlo cambia la richiesta: serve una nuova versione del prompt, nuove cassette e nuove corse dell'eval.
