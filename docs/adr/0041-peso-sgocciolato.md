@@ -1,0 +1,5 @@
+# 0041 — Con due pesi stampati la confezione è quella del prezzo al kg, prompt `volantino-v3`
+
+**Contesto:** i volantini stampano due pesi per conserve e surgelati («210 g / sgocc. 120 g, al kg 7,09»). Haiku mette nella confezione il peso totale, il prezzo al kg si riferisce allo sgocciolato e il validatore (ADR 0018) scarta un'offerta letta bene: il 26/12, su 12 pagine nuove, è successo a 4 offerte Eurospin su 144 in tutti e tre i giri.
+**Decisione:** nella confezione va il peso a cui si riferisce il prezzo unitario stampato, di solito lo sgocciolato. La regola entra in `eval/COME_ANNOTARE.md` e nel prompt, che diventa `volantino-v3`. Validatore, tolleranza e schema restano quelli dell'ADR 0018: quel controllo ferma i prezzi letti male.
+**Conseguenze:** per questi prodotti l'app mostra il peso sgocciolato. Le letture già salvate, e quelle copiate da un altro account (ADR 0036), restano alla v2. I report già pubblicati sono misurati con v1 e v2. La regola nasce dalle stesse pagine su cui si misura il recupero; il golden set di 7 pagine controlla che il resto non peggiori.

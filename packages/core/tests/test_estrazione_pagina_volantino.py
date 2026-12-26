@@ -184,7 +184,7 @@ async def test_l_esito_porta_costo_tempo_modello_arresto_e_versione_del_prompt()
     esito = await estrai_pagina_volantino(provider, _pagina())
 
     assert esito.modello == "claude-haiku-5-5"
-    assert esito.versione_prompt == VERSIONE_PROMPT_PAGINA == "volantino-v2"
+    assert esito.versione_prompt == VERSIONE_PROMPT_PAGINA == "volantino-v3"
     assert esito.costo_usd > 0
     assert esito.tempo_s >= 0
     assert esito.motivo_arresto is MotivoArresto.COMPLETA
@@ -238,6 +238,7 @@ async def test_prezzi_incoerenti_sono_scartati_e_le_altre_offerte_restano() -> N
         ("0.25", "6.99", "1.75"),  # 1,7475 contro 1,75
         ("1", "20.00", "20.40"),  # prezzo alto: scarto 0,40 = 2%
         ("0.5", "40.00", "20.40"),
+        ("0.12", "7.09", "0.85"),  # «210 g / sgocc. 120 g»: il prezzo al kg è sullo sgocciolato
     ],
 )
 async def test_scarti_di_arrotondamento_entro_la_tolleranza_passano(

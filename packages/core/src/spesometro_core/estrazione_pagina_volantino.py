@@ -38,7 +38,7 @@ from spesometro_core.volantino import (
 
 # Etichetta che cambia a ogni modifica del prompt (SPEC §3.2): finisce nell'esito e nelle
 # predizioni.
-VERSIONE_PROMPT_PAGINA = "volantino-v2"
+VERSIONE_PROMPT_PAGINA = "volantino-v3"
 
 # Le frasi sono coperte da `eval/tests/test_prompt_volantino.py`, che le confronta con la sezione
 # «Regole delle pagine di volantino» di `eval/COME_ANNOTARE.md`: cambiando una regola nella guida
@@ -58,6 +58,8 @@ senza prezzi e senza diciture promozionali («L'ETTO», «OFFERTA Family», «So
 («senza lattosio», «grattugiato», «alta qualità», DOP, IGP).
 - Non inventare offerte e non correggere i prezzi.
 - La confezione va nell'unità base (kg, L o pezzo): 500 g diventa 0,5 kg.
+- Con due pesi stampati («210 g / sgocc. 120 g») nella confezione va quello a cui si riferisce \
+`prezzo_unitario`, di solito il peso sgocciolato (0,12 kg).
 - `prezzo_unitario` è quello stampato, con la sua unità in `unita`: nel campo va solo il numero, \
 con il punto decimale e senza unità né «€» (4,90 €/kg diventa 4.90).
 - Le offerte riservate ai titolari di carta o ai soci (Lidl Plus, Family, soci Coop) hanno \
