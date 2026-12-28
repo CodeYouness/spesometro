@@ -15,6 +15,7 @@ from spesometro_web import (
     lista,
     magazzino,
     preferenze,
+    prezzi,
     privacy,
     revisione,
     salvataggio,
@@ -120,6 +121,7 @@ def mount_ui(
     )
     revisione.registra_pagine(session_factory=session_factory, orologio=orologio)
     magazzino.registra_pagine(session_factory=session_factory, orologio=orologio)
+    prezzi.registra_pagine(session_factory=session_factory, orologio=orologio)
     lista.registra_pagine(
         servizio=servizio_lista
         or ServizioLista(session_factory=session_factory, ricalcolo=ricalcola_magazzino_dopo),

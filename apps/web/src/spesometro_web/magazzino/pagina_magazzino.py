@@ -25,7 +25,7 @@ Selettori per i test: `magazzino` (contenitore, figli in ordine), `magazzino-vuo
 `magazzino-non-disponibile`, `gruppo-<id>`, `stato-<id>`, `livello-<id>`, `e-finito-<id>`,
 `scadenza-<id>`, `salva-scadenza-<id>` (id del gruppo), `stima-provvisoria`, `non-rivisto`
 (badge), `non-lo-compri-piu`, `ricalcola-ora`, `ricalcolo-in-corso`, `ricalcolo-lento`,
-`ricalcolo-sparito`, `mostra-tutti` (`link-home` è nella cornice).
+`ricalcolo-sparito`, `mostra-tutti`, `magazzino-prezzi` (`link-home` è nella cornice).
 """
 
 import logging
@@ -53,7 +53,7 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.annulla import offri_annulla
 from spesometro_web.badge import badge_non_rivisto
-from spesometro_web.cornice import cornice
+from spesometro_web.cornice import PREZZI, cornice
 from spesometro_web.magazzino import testi
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
@@ -138,6 +138,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
         with ui.row().classes("w-full items-end justify-between gap-4"):
             intestazione_titolo = ui.element("div")
             with ui.row().classes("items-center gap-3") as intestazione:
+                ui.link("I tuoi prezzi", PREZZI).mark("magazzino-prezzi")
                 stato_ricalcolo = ui.row().classes("items-center")
                 link_azione(testi.TESTO_RICALCOLA_ORA, lambda: ricalcola_ora()).mark(
                     "ricalcola-ora"

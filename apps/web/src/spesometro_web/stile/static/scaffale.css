@@ -284,6 +284,7 @@ p { text-wrap: pretty; }
 .sc-registro .sc-intestazione { border-top: 1px solid var(--sc-inchiostro); }
 .sc-registro .sc-intestazione:first-child { border-top: 0; }
 .sc-riga-magazzino { grid-template-columns: minmax(0, 1fr) 110px 200px 260px; }
+.sc-riga-prezzi { grid-template-columns: minmax(0, 1fr) auto; }
 .sc-quantita-casa { font-family: var(--sc-mono); font-stretch: 75%; font-size: 15px; font-weight: 600; }
 .sc-quantita-incerta { color: var(--sc-grigio); text-decoration: underline dashed; text-underline-offset: 4px; }
 .sc-nascosta { display: none !important; }

@@ -42,8 +42,9 @@ Le immagini vengono dal server di sviluppo con lo storico sintetico (`scripts/de
 4. **Magazzino.** Ogni gruppo ha un livello (0, 1, 2) e una confidenza: «stima provvisoria» con pochi acquisti, quantità con «≈» al livello 1. «È finito» corregge il tasso di consumo (come «ne ho ancora» nella lista); «Ricalcola ora» fa subito il calcolo che di solito gira di notte.
 5. **Offerte.** `/offerte` mostra il registro per catena, con «conviene», «nella norma», «non conviene», «serve la carta» e «storico insufficiente» dove i dati non bastano.
 6. **Lista con approvazione.** In `/lista`, «Prepara la lista» avvia il workflow: la proposta divide la spesa tra Lidl ed Eurospin perché il risparmio supera la soglia di viaggio di 5 €, e scarta Coop perché sotto soglia. La persona approva, modifica o scarta; la lista approvata mostra prezzi, fonti e «Perché così».
-7. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
-8. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
+7. **I tuoi prezzi.** `/prezzi` dice di quanto sono cambiati i prezzi di ciò che la persona compra: stesso prodotto nella stessa catena, 8 settimane contro 8. Con pochi dati niente percentuale, solo i confronti possibili ([ADR 0043](docs/adr/0043-indice-dei-prezzi-personale.md)).
+8. **Chat.** In `/chat` una domanda come «A quanto è il latte in offerta da Eurospin questa settimana?» trova l'offerta e cita le fonti sotto la risposta.
+9. **Come funziona.** `/come-funziona` mostra il grafo LangGraph vero (generato dal codice), la pipeline, i modelli in uso e i guardrail.
 
 ## 3. Architettura
 

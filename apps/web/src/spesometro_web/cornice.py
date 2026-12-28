@@ -3,7 +3,7 @@
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, Revisione, Preferenze, Assistenti collegati se il
+  menu (Volantini, I tuoi prezzi, Revisione, Preferenze, Assistenti collegati se il
   connettore è acceso, Come funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
   con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
@@ -12,9 +12,9 @@ senza cornice. I percorsi sono scritti qui per non importare le pagine (che impo
 un test controlla che coincidano con le costanti delle pagine.
 
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
-`link-chat`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`, `link-preferenze`,
-`link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`,
-`barra-<voce>`, `barra-foto`.
+`link-chat`, `link-prezzi`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`,
+`link-preferenze`, `link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`,
+`esci`, `barra-<voce>`, `barra-foto`.
 """
 
 import uuid
@@ -30,6 +30,7 @@ OFFERTE = "/offerte"
 LISTA = "/lista"
 MAGAZZINO = "/magazzino"
 VOLANTINI = "/volantini"
+PREZZI = "/prezzi"
 CHAT = "/chat"
 CARICAMENTO = "/scontrini/carica"
 REVISIONE = "/revisione"
@@ -150,6 +151,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
             ui.separator()
             for testo, destinazione, marker in (
                 ("Volantini", VOLANTINI, "menu-volantini"),
+                ("I tuoi prezzi", PREZZI, "link-prezzi"),
                 ("Revisione", REVISIONE, "link-revisione"),
                 ("Preferenze", PREFERENZE, "link-preferenze"),
                 *(

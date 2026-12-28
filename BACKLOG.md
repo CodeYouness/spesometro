@@ -88,6 +88,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | fatto (26/12): PR #50 | — |
 | S5-7 | La home dice quando l'abbinamento automatico di uno scontrino non è riuscito | 0,5 h | in corso (26/12) | S5-6 |
 | S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | eval passata (26/12), PR #53 | ok di Youness al deploy |
+| S5-10 | Indice dei prezzi personale: pagina `/prezzi`, stesso prodotto nella stessa catena, 8 settimane contro 8 (ADR 0043; nessuna migrazione) | 3 h | in PR, da unire | ok di Youness al deploy |
 
 ## Facoltativi
 

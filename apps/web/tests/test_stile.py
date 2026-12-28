@@ -10,6 +10,7 @@ from spesometro_web.lista.pagina import PERCORSO_LISTA
 from spesometro_web.magazzino.pagina_magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.pagine import HOME
 from spesometro_web.preferenze.pagina import PERCORSO_PREFERENZE
+from spesometro_web.prezzi.pagina import PERCORSO_PREZZI
 from spesometro_web.revisione.pagina import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
 from spesometro_web.stile.verdetto import Segno, Variante, forma_verdetto, tacche
@@ -82,6 +83,7 @@ def test_i_percorsi_della_cornice_sono_quelli_delle_pagine() -> None:
     assert cornice.CARICAMENTO == PERCORSO_CARICAMENTO
     assert cornice.REVISIONE == PERCORSO_REVISIONE
     assert cornice.PREFERENZE == PERCORSO_PREFERENZE
+    assert cornice.PREZZI == PERCORSO_PREZZI
 
 
 @pytest.mark.parametrize(
