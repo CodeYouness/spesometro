@@ -57,6 +57,7 @@ Dettagli in `docs/adr/`.
 - **Catalogo comune dei volantini spento** (`CATALOGO_CONDIVISO`): soli dati, mai immagini o loghi; si accende solo col via di Youness. → `0039-catalogo-comune-dei-volantini.md`
 - **Sentinella su GitHub Actions** (`sentinella.yml`, `spesometro_db.sentinella`): sola lettura, avvia Claude sui guasti nuovi; nel log pubblico solo tipi, conteggi e spesa. → `0040-sentinella-che-avvia-claude.md`
 - **Peso sgocciolato**: con due pesi stampati la confezione è quella a cui si riferisce il prezzo al kg (`volantino-v3`); il validatore dell'ADR 0018 non cambia. → `0041-peso-sgocciolato.md`
+- **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

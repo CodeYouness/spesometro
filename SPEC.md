@@ -43,7 +43,7 @@ scontrino → riconoscimento prodotti → storico acquisti → magazzino → vol
 
 **Tagliato o rimandato in v1.4:** verifica JWKS, job notturno su GitHub Actions, statsforecast in produzione, indice HNSW, backup di `auth` e Storage, VPS d'apprendimento prima della consegna (appendice C).
 
-**Lavoro futuro (dichiarato nel README):** agente che compila il carrello online (solo account proprio, mai pagamento), download automatico dei volantini, lettura della scadenza reale dalla foto della confezione, misura dello spreco, indice di inflazione personale, deploy self-hosted su VPS (§8, dopo la consegna), import della cronologia degli scontrini digitali dalle app delle catene, minimo storico e ritorno delle promozioni quando lo storico basta, Hermes Agent come runtime sempre acceso.
+**Lavoro futuro (dichiarato nel README):** agente che compila il carrello online (solo account proprio, mai pagamento), download automatico dei volantini, lettura della scadenza reale dalla foto della confezione, misura dello spreco, deploy self-hosted su VPS (§8, dopo la consegna), import della cronologia degli scontrini digitali dalle app delle catene, minimo storico e ritorno delle promozioni quando lo storico basta, Hermes Agent come runtime sempre acceso.
 
 ---
 
@@ -59,7 +59,7 @@ scontrino → riconoscimento prodotti → storico acquisti → magazzino → vol
 - `Offer` — `flyer_id` e pagina, `testo_grezzo` (il nome come appare sul volantino), product (nullable se non mappato), `prezzo_confezione`, `prezzo_unitario`, `unità`, `prezzo_barrato`, `sconto_dichiarato`, `validità_da/a` (per offerta), **`condizione`** ∈ {nessuna, carta_fedeltà, multi_acquisto}, `quantità_minima` (per `multi_acquisto`: il `prezzo_unitario` è quello effettivo a quella quantità), `limite_pezzi` opzionale. Con provenienza.
 - `Receipt` + `ReceiptLine` — data e ora, catena, totale, **`impronta`** (sha256 del file) e vincolo di unicità su (`user_id`, catena, data-ora, totale): il doppio caricamento è respinto; **`estrazione_grezza`** (JSON del modello prima di ogni correzione, redatto, con modello e versione del prompt: resta dopo l'eliminazione dell'originale). Riga: testo grezzo, quantità, prezzo, sconto riga, product. `ReceiptLine` con provenienza.
 - `InventoryItem` — **group**, data ultimo acquisto, quantità ultimo acquisto (in `unità_base`), **`tasso_consumo`** (`unità_base`/giorno, nullable), durata stimata, scadenza reale opzionale (inserita a mano), stato `probabilmente_finito` (bool), **`livello_confidenza`** ∈ {bassa, media, alta}, **`livello`** ∈ {0, 1, 2}.
-- **`PriceObservation`** — **vista SQL**, non tabella: unione dei prezzi pagati (`ReceiptLine`) e dei prezzi da volantino (`Offer`) → gruppo, product, catena, data, `prezzo_unitario`, `fonte` ∈ {scontrino, volantino}, `promo` (bool). Unica sorgente per prezzo di riferimento, verdetto sulle offerte e grafici.
+- **`PriceObservation`** — **vista SQL**, non tabella: unione dei prezzi pagati (`ReceiptLine`) e dei prezzi da volantino (`Offer`) → gruppo, product, catena, data, `prezzo_unitario`, `fonte` ∈ {scontrino, volantino}, `promo` (bool). Unica sorgente per prezzo di riferimento, verdetto sulle offerte e grafici; l'indice dei prezzi personale legge le righe di scontrino (§2.3, ADR 0043).
 - `Job` — coda in Postgres (tipo, payload, stato, tentativi, lease).
 
 Prezzi normalizzati a €/kg, €/L, €/pezzo. Per i prodotti a peso variabile il confronto usa sempre €/kg. **Gruppi al pezzo senza formato** (la maggior parte di quelli nati dagli scontrini): il verdetto confronta a confezione, `prezzo_confezione` dell'offerta contro il prezzo a pezzo pagato (ADR 0024). I multipack (`6 × 1,5 L`) si normalizzano al totale; formati diversi dello stesso gruppo si sommano in `unità_base`.
@@ -85,6 +85,7 @@ Feedback dalla lista: "ne ho ancora" / "è finito prima" corregge il **tasso**, 
 - **Confronto prezzi tra catene**: dentro lo stesso `ProductGroup`; l'*alternativa* (`GroupAlternative`) appare solo come suggerimento "risparmieresti X scegliendo Y".
 - **Soglia di viaggio**: una catena in più entra nella lista solo se il risparmio che porta è ≥ `risparmio_minimo_per_negozio` (default 5 €) e il numero di catene resta ≤ `max_negozi` (default 2); sotto soglia tutto resta nella catena abituale. Rende la divisione per catena una decisione spiegabile, non un'assegnazione riga per riga.
 - **Prezzo anomalo** (≤ −80% vs prezzo di riferimento) → avviso "prezzo anomalo, controlla l'abbinamento" al posto del verdetto, accanto a "non è questo"; mai in lista (ADR 0024).
+- **Indice dei prezzi personale** (`/prezzi`, 28/12, ADR 0043): stesso prodotto nella stessa catena, ultime 8 settimane contro le stesse di un anno fa (o le prime dello storico), quantità di allora, righe senza sconto. Percentuale solo con ≥ 5 gruppi e ≥ 30% della spesa di allora; variazioni oltre il doppio o sotto la metà «da controllare», fuori dal conto.
 - **Prodotto non trovato** in nessun volantino → "senza offerta", mai inventato.
 - **Soglie minime di dati per ogni previsione** (tabella `soglie_dati` nel codice, badge di confidenza nell'UI):
 

@@ -258,7 +258,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 
 ### Lavoro futuro (SPEC §1)
 
-Agente che compila il carrello online (solo sul proprio account, mai il pagamento); download automatico dei volantini; lettura della scadenza reale dalla foto della confezione; misura dello spreco; indice di inflazione personale; deploy self-hosted su VPS; import della cronologia degli scontrini digitali dalle app delle catene; minimo storico e ritorno delle promozioni quando lo storico basta; un runtime per l'assistente sempre acceso.
+Agente che compila il carrello online (solo sul proprio account, mai il pagamento); download automatico dei volantini; lettura della scadenza reale dalla foto della confezione; misura dello spreco; deploy self-hosted su VPS; import della cronologia degli scontrini digitali dalle app delle catene; minimo storico e ritorno delle promozioni quando lo storico basta; un runtime per l'assistente sempre acceso.
 
 ### Avvio in locale
 

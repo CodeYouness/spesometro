@@ -2,7 +2,7 @@
 
 Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (spesso con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
 
-Qui sotto gli stessi 41 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
+Qui sotto gli stessi 42 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
 
 ## Dominio e regole
 
@@ -16,6 +16,7 @@ Qui sotto gli stessi 41 file raggruppati per tema. Per un primo giro bastano 000
 | [0039](0039-catalogo-comune-dei-volantini.md) | Catalogo comune dei volantini: soli dati, ritiro per catena, spento |
 | [0024](0024-verdetto-a-confezione.md) | Verdetto sulle offerte: confronto a confezione per i gruppi al pezzo |
 | [0026](0026-lista-ottimizzata.md) | Lista ottimizzata: prezzo per catena, soglia di viaggio, scorta extra e approvazione nel grafo |
+| [0043](0043-indice-dei-prezzi-personale.md) | Indice dei prezzi personale: stesso prodotto, stessa catena, 8 settimane contro 8 |
 | [0029](0029-magazzino-completo.md) | Magazzino completo: feedback come consumo osservato, livello 2, ricalcolo notturno come Job |
 
 ## Modelli, estrazione e matching
