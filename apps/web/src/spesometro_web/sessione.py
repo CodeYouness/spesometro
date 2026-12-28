@@ -20,11 +20,11 @@ DURATA_SESSIONE = timedelta(days=30)  # dal login, anche attraverso i deploy
 
 
 def apri_sessione(
-    sessione: MutableMapping[str, Any], user_id: uuid.UUID, email: str, adesso: datetime
+    sessione: MutableMapping[str, Any], user_id: uuid.UUID, email: str, login_at: datetime
 ) -> None:
     sessione.clear()  # nessun residuo di sessioni precedenti
     sessione.update(
-        {CHIAVE_USER_ID: str(user_id), CHIAVE_EMAIL: email, CHIAVE_LOGIN: adesso.isoformat()}
+        {CHIAVE_USER_ID: str(user_id), CHIAVE_EMAIL: email, CHIAVE_LOGIN: login_at.isoformat()}
     )
 
 

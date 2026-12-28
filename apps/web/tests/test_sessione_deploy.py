@@ -7,6 +7,7 @@ from nicegui import app
 from nicegui.testing import User
 from spesometro_web.archivio_sessioni import ArchivioPostgres
 from spesometro_web.cornice import TESTO_USCITA_NON_RIUSCITA
+from spesometro_web.pagine import MESSAGGIO_SERVIZIO_NON_DISPONIBILE
 
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)  # come in nicegui_main.py
 
@@ -62,9 +63,31 @@ async def test_chi_e_uscito_resta_fuori_dopo_un_deploy(user: User) -> None:
     await user.should_see(marker="accedi")
 
 
-async def test_col_database_giu_si_entra_ma_non_si_esce_a_meta(user: User) -> None:
+async def test_col_database_giu_non_si_entra(user: User) -> None:
     app.state.archivio_di_test.guasto = True
+    await user.open("/login")
+    user.find(marker="password").type("giusta")
+    user.find(marker="accedi").click()
+
+    await user.should_see(MESSAGGIO_SERVIZIO_NON_DISPONIBILE)
+    with user:
+        assert dict(app.storage.user) == {}
+
+
+async def test_una_sessione_scaduta_si_toglie_anche_dall_archivio(user: User) -> None:
     await _entra(user)
+    with user:
+        app.storage.user["login_at"] = (ADESSO - timedelta(days=31)).isoformat()
+
+    await user.open("/altra")
+
+    await user.should_see(marker="accedi")
+    assert app.state.archivio_di_test.aperte == {}
+
+
+async def test_col_database_giu_non_si_esce_a_meta(user: User) -> None:
+    await _entra(user)
+    app.state.archivio_di_test.guasto = True
 
     user.find(marker="esci").click()
 

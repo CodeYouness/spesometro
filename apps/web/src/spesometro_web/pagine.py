@@ -168,12 +168,13 @@ def registra_pagine(
         async def prova() -> None:
             esito = await accedi(email.value, password.value, indirizzo)
             if isinstance(esito, Riuscito):
-                adesso = orologio()
-                apri_sessione(app.storage.user, esito.user_id, esito.email, adesso)
-                # Se non riesce si entra lo stesso: la sessione durerà fino al prossimo deploy.
-                await archivio.salva(
-                    app.storage.browser["id"], SessioneAperta(esito.user_id, esito.email, adesso)
-                )
+                aperta = SessioneAperta(esito.user_id, esito.email, orologio())
+                # Prima l'archivio: ogni sessione aperta ha la sua riga, e quella di un altro
+                # account rimasta dallo stesso browser non può tornare dopo un deploy.
+                if not await archivio.salva(app.storage.browser["id"], aperta):
+                    errore.set_text(MESSAGGIO_SERVIZIO_NON_DISPONIBILE)
+                    return
+                apri_sessione(app.storage.user, aperta.user_id, aperta.email, aperta.login_at)
                 ui.navigate.to(ritorno_sicuro(redirect_to))
                 return
             errore.set_text(messaggio_per(esito))
