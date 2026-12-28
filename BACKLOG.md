@@ -88,7 +88,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-6 | Matching degli scontrini lunghi: blocchi da 8 righe, 4 insieme, timeout di 120 s, righe perse richieste una volta (ADR 0027, precisazione 25/12); scarto della chat in percento | 1,5 h | fatto (26/12): PR #50 | — |
 | S5-7 | La home dice quando l'abbinamento automatico di uno scontrino non è riuscito | 0,5 h | fatto (26/12): PR #52 | — |
 | S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | fatto (26/12): PR #53, unita con la #52 | — |
-| S5-9 | La sessione regge ai deploy: tabella `sessione_accesso`, cookie a 30 giorni (ADR 0042; migrazione 0010) | 2 h | in corso (28/12) | migrazione 0010 e ok di Youness al deploy |
+| S5-9 | La sessione regge ai deploy: tabella `sessione_accesso`, cookie a 30 giorni (ADR 0042; migrazione 0010) | 2 h | PR #54, da unire | migrazione 0010 e ok di Youness al deploy |
 
 ## Facoltativi
 
