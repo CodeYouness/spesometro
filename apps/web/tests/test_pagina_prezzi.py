@@ -36,6 +36,7 @@ def _righe(quanti: int, *, giorni_fa: int = 150, adesso: str = "1.10") -> list[R
                 product_id=uuid.uuid5(uuid.NAMESPACE_OID, str(i)),
                 nome=f"prodotto {i}",
                 a_peso=False,
+                non_rivisto=i == 1,
                 group_id=uuid.uuid5(uuid.NAMESPACE_OID, f"g{i}"),
                 nome_gruppo=f"gruppo {i}",
                 categoria="frutta" if i == 0 else None,
@@ -70,9 +71,9 @@ async def test_con_abbastanza_dati_percentuale_euro_e_registro(
     await _apri(user, monkeypatch, _righe(6))
 
     await user.should_see("I tuoi prezzi: circa +10% in 3 mesi")
-    for marker in ("paniere", "senza-stagione", "periodi", "copertura", "prezzi"):
+    for marker in ("paniere", "senza-stagione", "periodi", "copertura", "prezzi", "non-rivisto"):
         await user.should_see(marker=marker)
-    await user.should_see("Lidl · 1,00 € → 1,10 €")
+    await user.should_see("Lidl · 1,00 → 1,10 €/pezzo")
     await user.should_not_see(marker="sotto-soglia")
     await user.should_not_see(marker="da-controllare")
 
@@ -93,7 +94,7 @@ async def test_un_prezzo_raddoppiato_si_vede_a_parte(
     await _apri(user, monkeypatch, _righe(1, adesso="2.50"))
 
     await user.should_see(marker="da-controllare")
-    await user.should_see(marker="nessun-confronto")
+    await user.should_not_see(marker="nessun-confronto")
 
 
 @pytest.mark.parametrize(

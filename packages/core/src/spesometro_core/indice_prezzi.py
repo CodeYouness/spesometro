@@ -17,6 +17,7 @@ from statistics import median
 from spesometro_core.categorie import Categoria
 from spesometro_core.enumerazioni import Catena, LivelloConfidenza
 
+# `soglie_dati` dell'indice (SPEC §2.3, ADR 0043): tutte qui.
 # Settimane intere: ogni giorno della settimana pesa uguale nei due periodi.
 GIORNI_DEL_PERIODO = 56
 GIORNI_IN_UN_ANNO = 364
@@ -41,6 +42,7 @@ class ProdottoComprato:
     product_id: uuid.UUID
     nome: str
     a_peso: bool
+    non_rivisto: bool  # abbinato al gruppo dalla macchina, mai confermato
     group_id: uuid.UUID
     nome_gruppo: str
     categoria: str | None
@@ -57,6 +59,16 @@ class RigaComprata:
     prezzo: Decimal
     sconto: Decimal
     prodotto: ProdottoComprato | None
+
+    @property
+    def senza_peso(self) -> bool:
+        """Un prodotto a peso con quantità intera: lo scontrino non stampa il peso (ADR 0021
+        punto 9), quindi il totale di riga non è un prezzo al kg."""
+        return (
+            self.prodotto is not None
+            and self.prodotto.a_peso
+            and self.quantita == self.quantita.to_integral_value()
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,10 +100,6 @@ class Confronto:
     @property
     def costo_adesso(self) -> Decimal:
         return self.quantita_allora * self.prezzo_adesso
-
-    @property
-    def variazione(self) -> Decimal:
-        return self.prezzo_adesso / self.prezzo_allora - 1
 
     @property
     def da_controllare(self) -> bool:
@@ -131,6 +139,18 @@ class GruppoConfrontato:
     confronti: tuple[Confronto, ...]
     paniere: Paniere
 
+    @property
+    def non_rivisto(self) -> bool:
+        return any(c.prodotto.non_rivisto for c in self.confronti)
+
+
+@dataclass(frozen=True, slots=True)
+class Indice:
+    """Il paniere di tutti i confronti, solo sopra le soglie, con quanto fidarsene."""
+
+    paniere: Paniere
+    livello_confidenza: LivelloConfidenza
+
 
 @dataclass(frozen=True, slots=True)
 class AndamentoPrezzi:
@@ -140,10 +160,9 @@ class AndamentoPrezzi:
     gruppi: tuple[GruppoConfrontato, ...]  # dal rincaro più forte in euro al calo più forte
     da_controllare: tuple[Confronto, ...]
     copertura: Decimal  # quota della spesa di allora nei confronti, tra 0 e 1
-    indice: Paniere | None  # `None` sotto le soglie
-    confidenza: LivelloConfidenza | None  # solo con l'indice
+    indice: Indice | None  # `None` sotto le soglie
     # Senza frutta e verdura: solo se il confronto non è nella stessa stagione.
-    indice_senza_stagione: Paniere | None
+    indice_senza_stagione: Indice | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -193,13 +212,17 @@ def _confronta(
     spesa_totale = sum((r.prezzo for r in di_allora), Decimal(0))
     gruppi = _gruppi(buoni)
     copertura = _copertura(buoni, spesa_totale)
-    indice = _indice(gruppi, copertura)
 
     senza_stagione = None
-    fuori_stagione = [g for g in gruppi if g.categoria not in CATEGORIE_DI_STAGIONE]
-    if not a_un_anno and len(fuori_stagione) < len(gruppi):
-        restanti = [c for g in fuori_stagione for c in g.confronti]
-        senza_stagione = _indice(fuori_stagione, _copertura(restanti, spesa_totale))
+    non_stagionali = [g for g in gruppi if g.categoria not in CATEGORIE_DI_STAGIONE]
+    if not a_un_anno and len(non_stagionali) < len(gruppi):
+        dubbi_non_stagionali = [
+            c for c in dubbi if c.prodotto.categoria not in CATEGORIE_DI_STAGIONE
+        ]
+        restanti = [c for g in non_stagionali for c in g.confronti]
+        senza_stagione = _indice(
+            non_stagionali, _copertura(restanti, spesa_totale), dubbi_non_stagionali
+        )
 
     return AndamentoPrezzi(
         allora=allora,
@@ -208,8 +231,7 @@ def _confronta(
         gruppi=tuple(gruppi),
         da_controllare=tuple(sorted(dubbi, key=lambda c: c.prodotto.nome.casefold())),
         copertura=copertura,
-        indice=indice,
-        confidenza=None if indice is None else _confidenza(gruppi, indice, copertura, dubbi),
+        indice=_indice(gruppi, copertura, dubbi),
         indice_senza_stagione=senza_stagione,
     )
 
@@ -238,10 +260,11 @@ def _confronti(allora: Iterable[RigaComprata], adesso: Iterable[RigaComprata]) -
 
 
 def _per_prodotto_e_catena(righe: Iterable[RigaComprata]) -> dict[Hashable, list[RigaComprata]]:
-    """Senza le righe da abbinare e senza `altra`, che mescola insegne diverse."""
+    """Senza le righe da abbinare, quelle a peso senza il peso e `altra`, che mescola insegne
+    diverse."""
     per_chiave: defaultdict[Hashable, list[RigaComprata]] = defaultdict(list)
     for r in righe:
-        if r.prodotto is not None and r.catena is not Catena.ALTRA:
+        if r.prodotto is not None and not r.senza_peso and r.catena is not Catena.ALTRA:
             per_chiave[(r.prodotto.product_id, r.catena)].append(r)
     return per_chiave
 
@@ -277,19 +300,22 @@ def _copertura(confronti: Iterable[Confronto], spesa_totale: Decimal) -> Decimal
     return sum((c.spesa_allora for c in confronti), Decimal(0)) / spesa_totale
 
 
-def _indice(gruppi: Sequence[GruppoConfrontato], copertura: Decimal) -> Paniere | None:
+def _indice(
+    gruppi: Sequence[GruppoConfrontato], copertura: Decimal, da_controllare: Iterable[Confronto]
+) -> Indice | None:
     if len(gruppi) < GRUPPI_MINIMI or copertura < COPERTURA_MINIMA:
         return None
-    return _paniere(c for g in gruppi for c in g.confronti)
+    paniere = _paniere(c for g in gruppi for c in g.confronti)
+    return Indice(paniere, _confidenza(gruppi, paniere, copertura, da_controllare))
 
 
 def _confidenza(
     gruppi: Sequence[GruppoConfrontato],
-    indice: Paniere,
+    paniere: Paniere,
     copertura: Decimal,
     da_controllare: Iterable[Confronto],
 ) -> LivelloConfidenza:
-    peso_massimo = max(g.paniere.costo_allora for g in gruppi) / indice.costo_allora
+    peso_massimo = max(g.paniere.costo_allora for g in gruppi) / paniere.costo_allora
     spesa_dubbia = sum((c.spesa_allora for c in da_controllare), Decimal(0))
     spesa_confrontata = sum((c.spesa_allora for g in gruppi for c in g.confronti), Decimal(0))
     quota_dubbia = spesa_dubbia / (spesa_confrontata + spesa_dubbia)

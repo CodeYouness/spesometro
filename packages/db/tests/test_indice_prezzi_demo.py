@@ -27,6 +27,7 @@ def _righe(rincaro: Decimal) -> list[RigaComprata]:
             product_id=p.id,
             nome=p.nome,
             a_peso=p.unita_di_vendita is UnitaDiVendita.PESO_VARIABILE,
+            non_rivisto=False,
             group_id=p.group_id,
             nome_gruppo=gruppi[p.group_id].nome,
             categoria=gruppi[p.group_id].categoria.value,
@@ -54,7 +55,7 @@ def test_un_rincaro_noto_si_ritrova(rincaro: Decimal) -> None:
 
     assert isinstance(andamento, AndamentoPrezzi)
     assert andamento.indice is not None
-    assert abs(andamento.indice.variazione - rincaro) < TOLLERANZA
-    assert andamento.confidenza is LivelloConfidenza.ALTA
+    assert abs(andamento.indice.paniere.variazione - rincaro) < TOLLERANZA
+    assert andamento.indice.livello_confidenza is LivelloConfidenza.ALTA
     assert andamento.da_controllare == ()
     assert andamento.indice_senza_stagione is not None

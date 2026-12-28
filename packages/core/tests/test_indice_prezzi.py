@@ -30,6 +30,7 @@ def _prodotto(
         product_id=uuid.uuid5(uuid.NAMESPACE_OID, f"prodotto/{nome}"),
         nome=nome,
         a_peso=a_peso,
+        non_rivisto=False,
         group_id=uuid.uuid5(uuid.NAMESPACE_OID, f"gruppo/{gruppo}"),
         nome_gruppo=gruppo,
         categoria=categoria,
@@ -85,9 +86,9 @@ def test_le_stesse_cose_ai_prezzi_di_allora_e_di_adesso() -> None:
     andamento = _andamento(righe)
 
     assert andamento.indice is not None
-    assert andamento.indice.costo_allora == D("8.00")
-    assert andamento.indice.costo_adesso == D("10.00")
-    assert andamento.indice.variazione == D("0.25")
+    assert andamento.indice.paniere.costo_allora == D("8.00")
+    assert andamento.indice.paniere.costo_adesso == D("10.00")
+    assert andamento.indice.paniere.variazione == D("0.25")
     assert andamento.copertura == 1
 
 
@@ -144,7 +145,7 @@ def test_un_cambio_di_marca_nello_stesso_gruppo_non_si_confronta() -> None:
     andamento = _andamento(righe)
 
     assert "latte" not in _nomi(andamento)
-    assert andamento.indice is not None and andamento.indice.variazione == 0
+    assert andamento.indice is not None and andamento.indice.paniere.variazione == 0
     assert andamento.copertura == D("5.00") / D("6.90")
 
 
@@ -197,7 +198,7 @@ def test_un_reso_non_e_un_acquisto() -> None:
 
     andamento = _andamento(righe)
 
-    assert andamento.indice is not None and andamento.indice.variazione == 0
+    assert andamento.indice is not None and andamento.indice.paniere.variazione == 0
     assert andamento.copertura == 1
 
 
@@ -213,6 +214,21 @@ def test_oltre_il_doppio_o_sotto_la_meta_e_da_controllare(adesso: str, dubbio: b
     assert ("borlotti" in _nomi(andamento)) is not dubbio
     if dubbio:
         assert andamento.copertura == D(5) / D(6)
+
+
+def test_a_peso_senza_il_peso_non_si_confronta() -> None:
+    """Quantità intera su un prodotto a peso: 3,60 € è il totale, non il prezzo al kg."""
+    mele = _prodotto("mele", a_peso=True)
+    righe = [
+        *_fermi(5),
+        _riga(mele, ALLORA, "3.00", quantita="1.5"),
+        _riga(mele, ADESSO, "3.60", quantita="1"),
+    ]
+
+    andamento = _andamento(righe)
+
+    assert "mele" not in _nomi(andamento)
+    assert andamento.copertura == D(5) / D(8)
 
 
 # --- Periodi --------------------------------------------------------------------------------
@@ -270,7 +286,7 @@ def test_un_anno_fa_con_pochi_dati_si_torna_al_primo_periodo() -> None:
 def test_sotto_cinque_gruppi_niente_percentuale_ma_i_confronti_restano() -> None:
     andamento = _andamento(_fermi(4))
 
-    assert andamento.indice is None and andamento.confidenza is None
+    assert andamento.indice is None
     assert len(andamento.gruppi) == 4
 
 
@@ -296,19 +312,23 @@ def test_sotto_il_30_per_cento_della_spesa_niente_percentuale() -> None:
 def test_confidenza(gruppi: int, non_abbinata: str, attesa: LivelloConfidenza) -> None:
     andamento = _andamento([*_fermi(gruppi), _riga(None, ALLORA, non_abbinata)])
 
-    assert andamento.confidenza is attesa
+    assert andamento.indice is not None and andamento.indice.livello_confidenza is attesa
 
 
 def test_confidenza_bassa_se_un_gruppo_decide_da_solo() -> None:
     righe = [*_fermi(15), _riga("prosciutto", ALLORA, "16"), _riga("prosciutto", ADESSO, "17")]
 
-    assert _andamento(righe).confidenza is LivelloConfidenza.BASSA
+    indice = _andamento(righe).indice
+
+    assert indice is not None and indice.livello_confidenza is LivelloConfidenza.BASSA
 
 
 def test_confidenza_bassa_con_molto_da_controllare() -> None:
     righe = [*_fermi(15), _riga("borlotti", ALLORA, "2.00"), _riga("borlotti", ADESSO, "0.40")]
 
-    assert _andamento(righe).confidenza is LivelloConfidenza.BASSA
+    indice = _andamento(righe).indice
+
+    assert indice is not None and indice.livello_confidenza is LivelloConfidenza.BASSA
 
 
 # --- Stagione ---------------------------------------------------------------------------------
@@ -326,9 +346,20 @@ def _con_le_arance(allora: date) -> list[RigaComprata]:
 def test_senza_un_anno_l_indice_anche_senza_frutta_e_verdura() -> None:
     andamento = _andamento(_con_le_arance(ALLORA))
 
-    assert andamento.indice is not None and andamento.indice.variazione == D("0.1")
+    assert andamento.indice is not None and andamento.indice.paniere.variazione == D("0.1")
     assert andamento.indice_senza_stagione is not None
-    assert andamento.indice_senza_stagione.variazione == 0
+    assert andamento.indice_senza_stagione.paniere.variazione == 0
+
+
+def test_senza_frutta_e_verdura_la_confidenza_e_quella_dei_gruppi_rimasti() -> None:
+    frutta = [_prodotto(f"frutto {i}", categoria="frutta") for i in range(10)]
+    righe = [*_fermi(5), *(_riga(f, giorno, "0.50") for f in frutta for giorno in (ALLORA, ADESSO))]
+
+    andamento = _andamento(righe)
+
+    assert andamento.indice is not None and andamento.indice_senza_stagione is not None
+    assert andamento.indice.livello_confidenza is LivelloConfidenza.ALTA
+    assert andamento.indice_senza_stagione.livello_confidenza is LivelloConfidenza.BASSA
 
 
 def test_a_un_anno_o_senza_frutta_una_cifra_sola() -> None:

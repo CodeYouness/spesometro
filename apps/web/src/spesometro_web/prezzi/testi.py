@@ -13,12 +13,13 @@ from spesometro_core.indice_prezzi import (
     AndamentoPrezzi,
     Confronto,
     GruppoConfrontato,
+    Indice,
     Periodo,
     StoricoCorto,
 )
 from spesometro_core.lista import NOMI_CATENA
 
-from spesometro_web.salvataggio.vista_bozza import euro, testo_data
+from spesometro_web.salvataggio.vista_bozza import euro, numero, testo_data
 from spesometro_web.stile.verdetto import Segno, percentuale
 
 TITOLO = "I tuoi prezzi"
@@ -29,7 +30,7 @@ TESTO_NESSUN_CONFRONTO = (
 )
 TESTO_DA_CONTROLLARE = "Da controllare"
 SPIEGAZIONE_DA_CONTROLLARE = (
-    "Prezzo più che raddoppiato o meno che dimezzato: di solito è un altro formato o un "
+    "Prezzo più che raddoppiato o sceso sotto la metà: di solito è un altro formato o un "
     "abbinamento sbagliato. Non entrano nel conto."
 )
 COME_SI_CALCOLA = (
@@ -49,15 +50,20 @@ def _arrotonda(valore: Decimal, passo: str) -> Decimal:
     return valore.quantize(Decimal(passo), rounding=ROUND_HALF_UP)
 
 
-def testo_variazione(variazione: Decimal, confidenza: LivelloConfidenza) -> str:
+def _con_segno(valore: Decimal, testo: str) -> str:
+    """`testo` (il valore assoluto) col segno davanti; zero senza segno."""
+    if valore == 0:
+        return testo
+    return f"{'+' if valore > 0 else '−'}{testo}"
+
+
+def testo_variazione(indice: Indice) -> str:
     """«+4,2%»; con confidenza bassa all'intero: «circa +4%»."""
-    if confidenza is LivelloConfidenza.BASSA:
+    variazione = indice.paniere.variazione
+    if indice.livello_confidenza is LivelloConfidenza.BASSA:
         return f"circa {percentuale(variazione)}"
     decimi = _arrotonda(variazione * 100, "0.1")
-    if decimi == 0:
-        return "0%"
-    segno = "+" if decimi > 0 else "−"
-    return f"{segno}{abs(decimi)}%".replace(".", ",")
+    return _con_segno(decimi, f"{numero(abs(decimi))}%") if decimi else "0%"
 
 
 def testo_distanza(andamento: AndamentoPrezzi) -> str:
@@ -69,10 +75,9 @@ def testo_distanza(andamento: AndamentoPrezzi) -> str:
 
 
 def titolo_prezzi(andamento: AndamentoPrezzi) -> str:
-    if andamento.indice is None or andamento.confidenza is None:
+    if andamento.indice is None:
         return TITOLO
-    variazione = testo_variazione(andamento.indice.variazione, andamento.confidenza)
-    return f"{TITOLO}: {variazione} {testo_distanza(andamento)}"
+    return f"{TITOLO}: {testo_variazione(andamento.indice)} {testo_distanza(andamento)}"
 
 
 def testo_paniere(andamento: AndamentoPrezzi) -> str | None:
@@ -81,15 +86,15 @@ def testo_paniere(andamento: AndamentoPrezzi) -> str | None:
         return None
     return (
         "Le cose che si possono confrontare, nelle quantità di 8 settimane, costavano "
-        f"{euro(andamento.indice.costo_allora)}. Ai prezzi di adesso: "
-        f"{euro(andamento.indice.costo_adesso)}."
+        f"{euro(andamento.indice.paniere.costo_allora)}. Ai prezzi di adesso: "
+        f"{euro(andamento.indice.paniere.costo_adesso)}."
     )
 
 
 def testo_senza_stagione(andamento: AndamentoPrezzi) -> str | None:
-    if andamento.indice_senza_stagione is None or andamento.confidenza is None:
+    if andamento.indice_senza_stagione is None:
         return None
-    variazione = testo_variazione(andamento.indice_senza_stagione.variazione, andamento.confidenza)
+    variazione = testo_variazione(andamento.indice_senza_stagione)
     return f"Senza frutta e verdura, che cambiano con la stagione: {variazione}."
 
 
@@ -135,24 +140,22 @@ def _intero(frazione: Decimal) -> int:
 
 
 def testo_prezzi(confronto: Confronto) -> str:
-    """«1,09 € → 1,15 €», al kg per i prodotti a peso."""
-    unita = "/kg" if confronto.prodotto.a_peso else ""
-    allora = euro(_arrotonda(confronto.prezzo_allora, "0.01"))
+    """«1,09 → 1,15 €/pezzo», o «€/kg» per i prodotti a peso."""
+    unita = "kg" if confronto.prodotto.a_peso else "pezzo"
+    allora = numero(_arrotonda(confronto.prezzo_allora, "0.01"))
     adesso = euro(_arrotonda(confronto.prezzo_adesso, "0.01"))
-    return f"{allora}{unita} → {adesso}{unita}"
+    return f"{allora} → {adesso}/{unita}"
 
 
 def testo_confronto(confronto: Confronto) -> str:
-    """Dopo il nome del prodotto: «Lidl · 1,09 € → 1,15 €»."""
+    """Dopo il nome del prodotto: «Lidl · 1,09 → 1,15 €/pezzo»."""
     return f"{NOMI_CATENA[confronto.catena]} · {testo_prezzi(confronto)}"
 
 
 def testo_differenza(gruppo: GruppoConfrontato) -> str:
     """Quanto pesa sul conto: «+0,24 €»."""
     differenza = _arrotonda(gruppo.paniere.differenza, "0.01")
-    if differenza == 0:
-        return euro(Decimal("0.00"))
-    return f"{'+' if differenza > 0 else '−'}{euro(abs(differenza))}"
+    return _con_segno(differenza, euro(abs(differenza)))
 
 
 def segno_della_variazione(variazione: Decimal) -> Segno:
@@ -164,8 +167,8 @@ def segno_della_variazione(variazione: Decimal) -> Segno:
 
 
 def sezioni(gruppi: Iterable[GruppoConfrontato]) -> list[tuple[str, list[GruppoConfrontato]]]:
-    """I gruppi (già in ordine) in aumentati, uguali e calati; i calati dal calo più forte. Solo
-    le sezioni con righe."""
+    """I gruppi (già in ordine) in aumentati, calati (dal calo più forte) e uguali. Solo le
+    sezioni con righe."""
     per_segno: dict[Segno, list[GruppoConfrontato]] = {
         Segno.SU: [],
         Segno.PARI: [],

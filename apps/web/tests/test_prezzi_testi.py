@@ -8,6 +8,8 @@ import pytest
 from spesometro_core import Catena, LivelloConfidenza
 from spesometro_core.indice_prezzi import (
     AndamentoPrezzi,
+    Indice,
+    Paniere,
     ProdottoComprato,
     RigaComprata,
     StoricoCorto,
@@ -28,13 +30,14 @@ def _andamento(
         RigaComprata(
             giorno=giorno,
             catena=Catena.LIDL,
-            quantita=D(1),
+            quantita=D("0.5") if a_peso else D(1),
             prezzo=D(prezzo),
             sconto=D(0),
             prodotto=ProdottoComprato(
                 product_id=uuid.uuid5(uuid.NAMESPACE_OID, nome),
                 nome=f"{nome} 1 L",
                 a_peso=a_peso,
+                non_rivisto=False,
                 group_id=uuid.uuid5(uuid.NAMESPACE_OID, f"g/{nome}"),
                 nome_gruppo=nome,
                 categoria=None,
@@ -62,7 +65,7 @@ CINQUE = {n: ("1.00", "1.04") for n in ("a", "b", "c", "d", "e")}
     ],
 )
 def test_variazione(variazione: str, confidenza: LivelloConfidenza, atteso: str) -> None:
-    assert testi.testo_variazione(D(variazione), confidenza) == atteso
+    assert testi.testo_variazione(Indice(Paniere(D(1), 1 + D(variazione)), confidenza)) == atteso
 
 
 def test_il_titolo_porta_la_distanza_tra_i_periodi() -> None:
@@ -95,10 +98,10 @@ def test_storico_corto_dice_la_data() -> None:
 
 def test_i_prezzi_di_un_confronto() -> None:
     [a_pezzo] = _andamento({"latte": ("1.09", "1.15")}).gruppi
-    [a_peso] = _andamento({"mele": ("1.99", "2.10")}, a_peso=True).gruppi
+    [a_peso] = _andamento({"mele": ("1.00", "1.05")}, a_peso=True).gruppi
 
-    assert testi.testo_confronto(a_pezzo.confronti[0]) == "Lidl · 1,09 € → 1,15 €"
-    assert testi.testo_prezzi(a_peso.confronti[0]) == "1,99 €/kg → 2,10 €/kg"
+    assert testi.testo_confronto(a_pezzo.confronti[0]) == "Lidl · 1,09 → 1,15 €/pezzo"
+    assert testi.testo_prezzi(a_peso.confronti[0]) == "2,00 → 2,10 €/kg"
     assert testi.testo_differenza(a_pezzo) == "+0,06 €"
 
 

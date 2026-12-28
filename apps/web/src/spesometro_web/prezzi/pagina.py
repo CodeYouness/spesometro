@@ -7,7 +7,7 @@ messaggio, non un errore. Testi in `testi.py`.
 
 Selettori: `prezzi` (registro), `prezzi-vuoto`, `prezzi-non-disponibile`, `storico-corto`,
 `sotto-soglia`, `paniere`, `senza-stagione`, `periodi`, `copertura`, `nessun-confronto`,
-`gruppo-<id>`, `da-controllare`, `come-si-calcola`.
+`gruppo-<id>`, `da-controllare`, `non-rivisto` (badge), `come-si-calcola`.
 """
 
 import logging
@@ -25,6 +25,7 @@ from spesometro_db.indice_prezzi import andamento_dell_utente
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.badge import badge_non_rivisto
 from spesometro_web.cornice import PREZZI, cornice
 from spesometro_web.orologio import Orologio
 from spesometro_web.prezzi import testi
@@ -82,12 +83,12 @@ def _mostra_andamento(andamento: AndamentoPrezzi) -> None:
         ui.label(senza_stagione).classes("sc-prosa").mark("senza-stagione")
     with ui.column().classes("gap-1"):
         ui.label(testi.testo_periodi(andamento)).classes("sc-mono sc-secondario").mark("periodi")
-        if andamento.confidenza is not None:
+        if andamento.indice is not None:
             with ui.row().classes("items-center gap-x-4 gap-y-1"):
                 ui.label(testi.testo_copertura(andamento)).classes("sc-mono sc-secondario").mark(
                     "copertura"
                 )
-                livello = andamento.confidenza.value
+                livello = andamento.indice.livello_confidenza.value
                 confidenza(livello, f"confidenza {livello}")
     if andamento.gruppi:
         with ui.element("div").classes("sc-carta sc-registro w-full").mark("prezzi"):
@@ -95,7 +96,7 @@ def _mostra_andamento(andamento: AndamentoPrezzi) -> None:
                 _intestazione(nome, len(gruppi))
                 for gruppo in gruppi:
                     _mostra_gruppo(gruppo)
-    else:
+    elif not andamento.da_controllare:
         ui.label(testi.TESTO_NESSUN_CONFRONTO).mark("nessun-confronto")
     if andamento.da_controllare:
         _mostra_da_controllare(andamento.da_controllare)
@@ -115,7 +116,10 @@ def _mostra_gruppo(gruppo: GruppoConfrontato) -> None:
         .mark(f"gruppo-{gruppo.group_id}")
     ):
         with ui.column().classes("gap-0 min-w-0"):
-            ui.label(gruppo.nome).classes("font-medium")
+            with ui.row().classes("items-center gap-x-3 gap-y-1"):
+                ui.label(gruppo.nome).classes("font-medium")
+                if gruppo.non_rivisto:
+                    badge_non_rivisto()
             for confronto in gruppo.confronti:
                 _mostra_confronto(confronto)
         with ui.column().classes("gap-0 items-end sc-destra"):

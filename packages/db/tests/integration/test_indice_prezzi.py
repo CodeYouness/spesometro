@@ -68,7 +68,7 @@ async def test_l_indice_dagli_scontrini_e_solo_dai_propri(fabbrica: Fabbrica) ->
     andamento = await _andamento(fabbrica, uid)
 
     assert andamento.indice is not None
-    assert andamento.indice.variazione == D("0.10")
+    assert andamento.indice.paniere.variazione == D("0.10")
     assert andamento.copertura == 1
     assert len(andamento.gruppi) == 5
     assert await andamento_dell_utente(fabbrica, user_id=uuid.uuid4(), oggi=OGGI) is None
@@ -85,6 +85,7 @@ async def test_un_formato_stimato_o_mancante_si_confronta(fabbrica: Fabbrica) ->
     [pasta] = (await _andamento(fabbrica, uid)).gruppi
 
     assert [c.prodotto.nome for c in pasta.confronti] == ["senza", "stimato"]
+    assert pasta.non_rivisto  # prodotti `auto`
 
 
 async def test_cosa_conta_nella_copertura(fabbrica: Fabbrica) -> None:

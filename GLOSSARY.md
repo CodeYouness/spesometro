@@ -107,7 +107,7 @@ Di quanto sono cambiati i prezzi di ciò che l'utente compra: stesso `Product` n
 _Avoid_: inflazione (è una media nazionale su un altro paniere), spesa in più (cambia anche con le abitudini)
 
 **Copertura (dell'indice)**:
-Quota della spesa di allora fatta di prodotti che si possono confrontare; sotto il 30% l'indice non si mostra.
+Quota della spesa di allora fatta di prodotti che si possono confrontare; sotto il 30% l'indice non si mostra. Con il numero di gruppi decide il suo `livello_confidenza`.
 
 **Verdetto**:
 Giudizio su una `Offer` rispetto al prezzo di riferimento e al miglior prezzo dello stesso gruppo negli altri volantini della settimana.
