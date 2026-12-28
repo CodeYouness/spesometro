@@ -10,9 +10,11 @@ from urllib.parse import urlsplit
 from nicegui import app, ui
 from spesometro_core import StatoJob
 from spesometro_core.scontrino import oggi_in_italia
+from spesometro_db.sessioni import SessioneAperta
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
+from spesometro_web.archivio_sessioni import ArchivioSessioni
 from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
@@ -145,6 +147,7 @@ def registra_pagine(
     *,
     accedi: FunzioneAccesso,
     orologio: Orologio,
+    archivio: ArchivioSessioni,
     bozze_aperte: LetturaBozzeAperte,
     matching_home: LetturaMatchingHome,
     riprova_matching: FunzioneRiprova,
@@ -165,7 +168,12 @@ def registra_pagine(
         async def prova() -> None:
             esito = await accedi(email.value, password.value, indirizzo)
             if isinstance(esito, Riuscito):
-                apri_sessione(app.storage.user, esito.user_id, esito.email, orologio())
+                adesso = orologio()
+                apri_sessione(app.storage.user, esito.user_id, esito.email, adesso)
+                # Se non riesce si entra lo stesso: la sessione durerà fino al prossimo deploy.
+                await archivio.salva(
+                    app.storage.browser["id"], SessioneAperta(esito.user_id, esito.email, adesso)
+                )
                 ui.navigate.to(ritorno_sicuro(redirect_to))
                 return
             errore.set_text(messaggio_per(esito))

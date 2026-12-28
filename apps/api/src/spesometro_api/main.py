@@ -103,6 +103,7 @@ async def health() -> JSONResponse:
 mount_ui(
     app,
     storage_secret=impostazioni.storage_secret,
+    solo_https=True,
     accedi=partial(
         accedi,
         supabase=ClienteSupabaseAuth(

@@ -76,8 +76,9 @@ SEZIONI = (
             "Gli originali caricati restano al massimo 7 giorni e sono eliminati quando confermi "
             "lo scontrino o il volantino. Le righe estratte, i messaggi della chat (anche delle "
             "conversazioni chiuse con «Nuova conversazione») e gli altri dati restano finché "
-            "l'account esiste. Un backup settimanale cifrato del database è conservato per 30 "
-            "giorni.",
+            "l'account esiste. Le sessioni di accesso (email e ora del login) si cancellano quando "
+            "esci, o dopo 30 giorni. Un backup settimanale cifrato del database è conservato per "
+            "30 giorni.",
         ),
     ),
     Sezione(

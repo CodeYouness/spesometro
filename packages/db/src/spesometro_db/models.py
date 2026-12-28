@@ -582,3 +582,16 @@ class CatalogoConsegna(Base):
     consegnato_il: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
+
+
+class SessioneAccesso(Base):
+    """Una sessione aperta nell'app (ADR 0042): serve a ricrearla quando il container è nuovo.
+    `impronta` è lo SHA-256 dell'id di sessione: chi legge la tabella non può usarla per entrare."""
+
+    __tablename__ = "sessione_accesso"
+    __table_args__ = (Index("ix_sessione_accesso_user_id", "user_id"),)
+
+    impronta: Mapped[str] = mapped_column(Text, primary_key=True)
+    user_id: Mapped[uuid.UUID] = user_id_column()
+    email: Mapped[str] = mapped_column(Text, nullable=False)
+    login_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
