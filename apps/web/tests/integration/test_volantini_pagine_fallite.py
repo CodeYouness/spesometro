@@ -8,11 +8,11 @@ from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.finto import risposta_finta
 from spesometro_db.volantini import riprova_pagine_fallite
 from spesometro_web.storage import ErroreStorage, StorageFinto
+from spesometro_web.volantini import testi
 from spesometro_web.volantini.pulizie import (
     elimina_file_delle_pagine_fallite,
     esegui_pulizie_volantini,
 )
-from spesometro_web.volantini.testi import testo_senza_file
 from sqlalchemy import text
 
 from apps.web.tests.integration.aiuti_volantini import (
@@ -238,7 +238,9 @@ async def test_una_riprova_durante_la_pulizia_non_accoda_una_pagina_senza_file(
 
 
 def test_senza_caricamento_non_si_propone_di_ricaricare() -> None:
-    assert testo_senza_file(1, si_ricarica=False) == "1 pagina non letta: il file non c'è più."
-    acceso = testo_senza_file(2, si_ricarica=True)
+    assert (
+        testi.testo_senza_file(1, si_ricarica=False) == "1 pagina non letta: il file non c'è più."
+    )
+    acceso = testi.testo_senza_file(2, si_ricarica=True)
     assert acceso.startswith("2 pagine non lette: i file non ci sono più.")
     assert "con le offerte già salvate" in acceso

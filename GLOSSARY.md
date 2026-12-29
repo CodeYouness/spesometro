@@ -15,7 +15,7 @@ Il `User` con cui chi non ha un account proprio prova l'app, riconosciuto da `DE
 _Avoid_: utente di test, dati di esempio
 
 **conto bloccato**:
-Un `User` con `bloccato_il` impostato: non entra, le sue sessioni si chiudono entro due minuti, i suoi `Job` non si eseguono e i suoi collegamenti non valgono. Si blocca, sblocca ed elimina con `python -m spesometro_web.conto` (ADR 0045). Nel codice «conto» è il `User` visto dal lato dell'accesso (`conti.py`).
+Un `User` con `bloccato_il` impostato: non entra, le sue sessioni si chiudono entro due minuti, i suoi `Job` non si eseguono e i suoi collegamenti non valgono. Si blocca, sblocca ed elimina con `python -m spesometro_web.conto` (ADR 0046). Nel codice «conto» è il `User` visto dal lato dell'accesso (`conti.py`).
 _Avoid_: utente sospeso, ban
 
 **`collegamento`**:

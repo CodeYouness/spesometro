@@ -22,4 +22,4 @@
 
 **Precisazione del 29/12 (S5-16):** un conto bloccato (`app_user.bloccato_il`) non crea, non usa e non rinnova collegamenti, da subito: la condizione sta nelle query, senza memoria. Un collegamento dura al massimo 180 giorni dal consenso anche se rinnovato; un consenso nuovo riparte da zero, e `/collegamenti` lo dice. Le registrazioni ammesse sono 5 l'ora per indirizzo e 300 l'ora in tutto, al posto delle 30 di prima; l'indirizzo è `X-Real-IP` (ADR 0042), e se manca o non è un indirizzo pubblico il limite per indirizzo non si applica (resta quello comune). L'indirizzo di ritorno si ricontrolla con l'elenco degli ammessi anche a ogni `/authorize`.
 
-**Precisazione del 30/12 (S5-16):** il comando `blocca` cancella i collegamenti del conto: dopo `sblocca` vanno rifatti (ADR 0045).
+**Precisazione del 30/12 (S5-16):** il comando `blocca` cancella i collegamenti del conto: dopo `sblocca` vanno rifatti (ADR 0046).

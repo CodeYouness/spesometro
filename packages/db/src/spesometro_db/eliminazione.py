@@ -1,4 +1,4 @@
-"""Bloccare, sbloccare ed eliminare un conto: la parte sul database (S5-16, ADR 0045).
+"""Bloccare, sbloccare ed eliminare un conto: la parte sul database (S5-16, ADR 0046).
 
 La riga `app_user` porta lo stato (`bloccato_il`, `eliminazione_chiesta_il`) ed è l'ultima a
 sparire: un'eliminazione interrotta si riprende da qui. L'ordine dei passi, con lo Storage e

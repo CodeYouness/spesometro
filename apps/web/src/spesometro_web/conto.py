@@ -1,4 +1,4 @@
-"""Bloccare, sbloccare ed eliminare un conto (S5-16, ADR 0045; procedura in `docs/conti.md`).
+"""Bloccare, sbloccare ed eliminare un conto (S5-16, ADR 0046; procedura in `docs/conti.md`).
 
 Uso, dal Mac con le variabili di Railway:
 

@@ -1,6 +1,6 @@
 # Bloccare ed eliminare un conto
 
-Procedura per togliere l'accesso a una persona o cancellarne il conto (ADR 0045). I comandi girano dalla root del repo, aggiornata a `main`, con `railway run`, che passa le variabili del servizio: mai il `.env` locale.
+Procedura per togliere l'accesso a una persona o cancellarne il conto (ADR 0046). I comandi girano dalla root del repo, aggiornata a `main`, con `railway run`, che passa le variabili del servizio: mai il `.env` locale.
 
 Serve `OWNER_USER_ID` tra le variabili di Railway: l'UUID del conto del proprietario, che così non si può eliminare per errore. `DEMO_USER_ID` e `CATALOGO_USER_ID` sono protetti allo stesso modo.
 

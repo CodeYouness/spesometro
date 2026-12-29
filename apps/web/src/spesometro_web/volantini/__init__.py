@@ -52,8 +52,8 @@ def registra_pagine(
     caricamento_acceso: bool = True,
 ) -> None:
     """Caricamento, preparazione e volantino. `caricamento_acceso` è il kill switch
-    `CARICAMENTO_VOLANTINI`: solo la pagina di caricamento lo legge. `posti`: quelli del processo
-    (`limiti_file`)."""
+    `CARICAMENTO_VOLANTINI`: lo leggono la pagina di caricamento e quella del volantino.
+    `posti`: quelli del processo (`limiti_file`)."""
     # Prima i percorsi fissi (`/volantini`, `/volantini/carica`), poi quelli con l'id.
     pagina_volantini.registra(session_factory=session_factory)
     pagina_caricamento.registra(

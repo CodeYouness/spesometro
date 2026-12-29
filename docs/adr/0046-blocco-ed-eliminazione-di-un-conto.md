@@ -1,4 +1,4 @@
-# 0045 — Bloccare ed eliminare un conto con un comando
+# 0046 — Bloccare ed eliminare un conto con un comando
 
 **Contesto:** `/privacy` promette la cancellazione completa (conto, dati e file), ma non c'era un modo per farla: un `DELETE` lascia gli originali nei bucket, i checkpoint della lista e l'utente di Supabase Auth. E un conto si bloccava solo scrivendo sul database a mano (ADR 0042).
 **Decisione:** `python -m spesometro_web.conto blocca|sblocca|elimina <uuid>` (procedura in [conti.md](../conti.md)).
