@@ -108,7 +108,7 @@ async def test_riprova_delle_offerte_valide_quando_nasce_un_gruppo(
 
     gruppo = await crea_gruppo(fabbrica, "Latte parzialmente scremato")
     async with fabbrica() as session, session.begin():
-        await accoda_riprova_offerte(session, user_id=UID)
+        await accoda_riprova_offerte(session, user_id=UID, controllo=None)
     w, provider = worker(fabbrica, storage_volantini, risposte_testo=[])
     assert await esegui_tutto(w) == 1
 

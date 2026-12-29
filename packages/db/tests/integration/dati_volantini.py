@@ -5,12 +5,16 @@ Si importa col nome dalla radice del repo, `packages.db.tests.integration.dati_v
 """
 
 import uuid
+from collections.abc import Sequence
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from spesometro_core.volantino import OffertaVolantino
+from spesometro_db import JobPreso
 from spesometro_db.models import Flyer, Offer
-from sqlalchemy import insert
+from spesometro_db.volantini import TIPO_PAGINA, completa_pagina
+from sqlalchemy import insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 type Fabbrica = async_sessionmaker[AsyncSession]
@@ -65,3 +69,25 @@ async def offerta(
     } | campi
     async with fabbrica() as session, session.begin():
         return await session.scalar(insert(Offer).values(**valori).returning(Offer.id))
+
+
+async def leggi_pagina(
+    fabbrica: Fabbrica, flyer_id: uuid.UUID, pagina: int, offerte: Sequence[OffertaVolantino]
+) -> None:
+    """La pagina letta come la chiude il worker: il suo `Job`, qualunque sia lo stato, riparte con
+    un tentativo in più e finisce con quelle offerte."""
+    async with fabbrica() as session, session.begin():
+        riga = (
+            await session.execute(
+                text(
+                    "UPDATE job SET stato = 'running', tentativi = tentativi + 1 "
+                    "WHERE tipo = :t AND payload->>'flyer_id' = :f AND payload->>'pagina' = :p "
+                    "RETURNING id, user_id, tipo, payload, tentativi"
+                ),
+                {"t": TIPO_PAGINA, "f": str(flyer_id), "p": str(pagina)},
+            )
+        ).one()
+    job = JobPreso(riga.id, riga.user_id, riga.tipo, riga.payload, riga.tentativi)
+    assert await completa_pagina(
+        fabbrica, job, flyer_id=flyer_id, pagina=pagina, offerte=offerte, risultato={}
+    )

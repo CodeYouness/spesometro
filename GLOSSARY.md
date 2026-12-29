@@ -267,8 +267,16 @@ Catena, insegna, validità e tipo di un `Flyer`, proposti dal modello sulla prim
 _Avoid_: intestazione, copertina
 
 **Tetto di spesa**:
-Spesa massima in modelli in un giorno italiano, contata dal `costo_usd` dei `Job` e dei messaggi della chat creati nel giorno: 0,50 $ per utente, 2 $ per tutti. Raggiunto, l'app rifiuta le nuove azioni che accodano lavoro per i modelli; ciò che è già in coda finisce; vale anche per le domande alla chat (ADR 0030, 0031).
-_Avoid_: budget (è il tetto mensile in console dei provider), kill switch (`CARICAMENTO_*`, spento a mano)
+Spesa massima in modelli di un utente in un giorno italiano: 1 $, contando la spesa pagata e quella prevista. Raggiunto, l'app rifiuta le nuove azioni che accodano lavoro per i modelli e le domande alla chat; ciò che l'utente ha già in coda finisce (ADR 0030, 0031).
+_Avoid_: budget (è il tetto mensile in console dei provider), kill switch (`CARICAMENTO_*`, spento a mano), allarme globale (è di tutti)
+
+**Allarme globale**:
+Spesa pagata da tutti in un giorno italiano oltre la quale l'app non chiama modelli fino al giorno dopo: 5 $. Gli ingressi rifiutano e il worker lascia in coda i `Job` che pagano un modello; il ricalcolo del magazzino continua (ADR 0030).
+_Avoid_: tetto globale, blocco
+
+**Spesa pagata** e **spesa prevista**:
+Pagata: il costo registrato dei `Job` (ultima esecuzione e tentativi precedenti) e dei messaggi della chat, nel giorno in cui si è pagato. Prevista: la stima per tipo dei `Job` ancora `pending` o `running`. Il tetto dell'utente guarda la somma, l'allarme globale solo la pagata (ADR 0030).
+_Avoid_: consumo (comprende anche i conteggi delle quote), costo stimato (è quello mostrato alla conferma di un volantino)
 
 **Offerta non mappata**:
 `Offer` senza gruppo: nessun gruppo dell'utente le corrisponde (o l'utente ha detto «non è questo»); resta visibile sotto «tutte» e si riprova quando nascono gruppi nuovi.

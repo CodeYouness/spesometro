@@ -9,9 +9,13 @@ la risposta campo e pulsanti disabilitati e «Sto cercando…»; nessuno streami
 La risposta (`rispondi`) gira in un task di NiceGUI (`background_tasks`) atteso con
 `asyncio.shield`: se l'utente lascia la pagina, la risposta si calcola e si salva comunque; la
 ritrova alla prossima apertura. Prima del modello i limiti della chat (ADR 0030, 0031: tetti di
-spesa, 40 domande al giorno per la demo): una domanda rifiutata non si salva e il messaggio
-compare come avviso. `CancelledError` sale sempre. Col database giù un messaggio, non
-un errore. Senza provider (manca `MISTRAL_API_KEY`) la pagina dice «Chat non configurata».
+spesa e domande al giorno): una domanda rifiutata non si salva e il messaggio
+compare come avviso. Qui, non in `rispondi` (l'eval fa molte domande di fila), i due limiti in
+memoria (S5-12): al più `DOMANDE_MINUTO` domande al minuto per utente, demo esclusa, e una
+risposta alla volta per utente (per la demo, che più persone usano insieme, per sessione del
+browser), che vale anche riaprendo la pagina. `CancelledError` sale sempre. Col
+database giù un messaggio, non un errore. Senza provider (manca `MISTRAL_API_KEY`)
+la pagina dice «Chat non configurata».
 
 Selettori per i test: `chat-messaggi` (contenitore, figli in ordine), `messaggio-utente`,
 `messaggio-risposta`, `messaggio-errore`, `fonti`, `chat-vuota`, `esempio-0`..`esempio-2`,
@@ -25,9 +29,10 @@ import uuid
 from dataclasses import dataclass
 from datetime import date
 
-from nicegui import background_tasks, ui
+from nicegui import app, background_tasks, ui
 from spesometro_core import RuoloChat
 from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, senza_grassetto
+from spesometro_core.guardrail import DOMANDE_MINUTO, FINESTRA_DOMANDE
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.chat import MessaggioSalvato, archivia_conversazione, messaggi_aperti
@@ -46,6 +51,8 @@ from spesometro_web.chat import testi
 from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
+from spesometro_web.finestra import FinestraScorrevole
+from spesometro_web.guardrail import limiti_di
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import bottone_primario, etichetta, link_azione, titolo
@@ -90,12 +97,17 @@ def registra(
     provider: ProviderChat | None,
     incorporatore: Incorporatore | None,
 ) -> None:
+    al_minuto: FinestraScorrevole[uuid.UUID] = FinestraScorrevole(DOMANDE_MINUTO, FINESTRA_DOMANDE)
+    risposte_in_corso: set[str] = set()
+
     @ui.page(PERCORSO_CHAT)
     async def pagina_chat() -> RedirectResponse | None:
         user_id = utente_corrente_id()
         if user_id is None:
             return RedirectResponse("/login")
         cornice(user_id)
+        demo = e_account_demo(user_id)
+        chi_chiede = str(app.storage.browser["id"] if demo else user_id)
 
         # Le notifiche partono da qui: i bottoni possono sparire col ridisegno.
         avvisi = titolo(testi.TITOLO)
@@ -173,13 +185,22 @@ def registra(
             if len(domanda) > LUNGHEZZA_MASSIMA_DOMANDA:
                 avvisa(testi.TESTO_TROPPO_LUNGA, "warning")
                 return
+            if chi_chiede in risposte_in_corso:
+                avvisa(testi.TESTO_GIA_IN_CORSO, "warning")
+                return
+            if not demo and not al_minuto.ammetti(user_id, orologio()):
+                avvisa(testi.TESTO_TROPPE_AL_MINUTO, "warning")
+                return
             occupato(True)
+            risposte_in_corso.add(chi_chiede)
             oggi = oggi_in_italia(orologio())
             # Un task di NiceGUI, non legato al client: se l'utente lascia la pagina la risposta
             # si salva lo stesso. `shield`: la cancellazione di questo handler non lo ferma.
             lavoro = background_tasks.create(
                 _rispondi(domanda, user_id=user_id, oggi=oggi), name="chat"
             )
+            # Alla fine del task, non dell'handler: la risposta continua anche a pagina lasciata.
+            lavoro.add_done_callback(lambda _: risposte_in_corso.discard(chi_chiede))
             try:
                 esito = await asyncio.shield(lavoro)
             finally:
@@ -208,7 +229,8 @@ def registra(
                     ),
                     orologio=orologio,
                     oggi=oggi,
-                    demo=e_account_demo(user_id),
+                    limiti=limiti_di(user_id),
+                    demo=demo,
                 )
             except DomandaNonValida:
                 return _Avviso(testi.TESTO_TROPPO_LUNGA, "warning")

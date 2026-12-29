@@ -8,18 +8,23 @@ spento (`CARICAMENTO_SCONTRINI`) la pagina lo dice e non accoda nulla; il worker
 i `Job` in coda proseguono. Senza doppione, prima dello Storage, i guardrail (ADR 0030): oltre
 un limite il messaggio dice quale, e nulla va nello Storage né in coda. Con lo Storage o il
 database giù la pagina dice di riprovare e azzera l'uploader, senza dati nel messaggio.
+
+La dimensione si controlla prima di leggere il file. Un file respinto dal browser o dal server
+(413, 401) arriva come evento del componente: un messaggio con tutti i limiti. I file
+si leggono in uno dei `posti` del processo, gli stessi dei volantini (ADR 0044).
 """
 
 import asyncio
 import logging
 
 from nicegui import events, ui
-from spesometro_core.guardrail import messaggio_rifiuto
+from spesometro_core.guardrail import NUOVO_SCONTRINO, messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
+from spesometro_web.guardrail import verifica_ammissione
+from spesometro_web.limiti_file import in_mb
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
@@ -42,6 +47,14 @@ log = logging.getLogger(__name__)
 PERCORSO_CARICAMENTO = "/scontrini/carica"
 MESSAGGIO_SPENTO = "Caricamento momentaneamente non disponibile."
 MESSAGGIO_ERRORE = "Caricamento non riuscito, riprova."
+LIMITI_DEL_FILE = (
+    f"una foto o uno screenshot JPEG, PNG o WEBP fino a {in_mb(DIMENSIONE_MASSIMA_BYTE)}"
+)
+MESSAGGIO_FILE_RESPINTO = f"File non accettato: serve {LIMITI_DEL_FILE}."
+MESSAGGIO_INVIO_FALLITO = (
+    f"Il file non è arrivato. Serve {LIMITI_DEL_FILE}. Se il file va bene, ricarica la pagina e "
+    "riprova: la sessione potrebbe essere scaduta."
+)
 
 
 def messaggio_gia_salvato(salvato: ScontrinoSalvato) -> str:
@@ -56,6 +69,7 @@ def registra(
     *,
     session_factory: FabbricaSessioni,
     storage: Storage,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
     orologio: Orologio = orologio_utc,
 ) -> None:
@@ -71,15 +85,25 @@ def registra(
             esito.set_text(messaggio)
             esito.set_visibility(True)
 
+        def respingi(messaggio: str) -> None:
+            uploader.reset()
+            mostra(messaggio)
+
         async def caricato(evento: events.UploadEventArguments) -> None:
             # Anche qui, non solo nell'uploader disabilitato: è il server a decidere.
             if not caricamento_acceso:
                 return
+            if evento.file.size() > DIMENSIONE_MASSIMA_BYTE:
+                respingi(Rifiuto.TROPPO_GRANDE.messaggio)
+                return
+            async with posti:
+                await leggi_e_accoda(evento)
+
+        async def leggi_e_accoda(evento: events.UploadEventArguments) -> None:
             contenuto = await evento.file.read()
             rifiuto = motivo_rifiuto(contenuto)
             if rifiuto is not None:
-                uploader.reset()
-                mostra(rifiuto.messaggio)
+                respingi(rifiuto.messaggio)
                 return
             try:
                 # Dopo dimensione e formato, prima dello Storage e della coda.
@@ -90,7 +114,10 @@ def registra(
                     None
                     if trovato is not None
                     else await verifica_ammissione(
-                        session_factory, user_id=user_id, richiesta=CARICAMENTO, adesso=orologio()
+                        session_factory,
+                        user_id=user_id,
+                        richiesta=NUOVO_SCONTRINO,
+                        adesso=orologio(),
                     )
                 )
                 nuovo = (
@@ -110,17 +137,14 @@ def registra(
                 # Storage o database giù: nessun `Job` accodato e nessun originale rimasto
                 # (`carica_scontrino`). Solo il tipo nel log, nessun dato nel messaggio.
                 log.warning("Caricamento non riuscito: %s", type(errore).__name__)
-                uploader.reset()
-                mostra(MESSAGGIO_ERRORE)
+                respingi(MESSAGGIO_ERRORE)
                 return
             if rifiutato is not None:
-                uploader.reset()
-                mostra(messaggio_rifiuto(rifiutato))
+                respingi(messaggio_rifiuto(rifiutato))
                 return
             match trovato:
                 case GiaSalvato(salvato):
-                    uploader.reset()
-                    mostra(messaggio_gia_salvato(salvato))
+                    respingi(messaggio_gia_salvato(salvato))
                 case BozzaGiaAperta(job_id):
                     ui.navigate.to(percorso_job(job_id))
             if nuovo is not None:
@@ -129,14 +153,20 @@ def registra(
         titolo_pagina("Carica uno scontrino")
         if not caricamento_acceso:
             ui.label(MESSAGGIO_SPENTO).mark("caricamento-spento")
-        uploader = ui.upload(
-            label="Foto o screenshot dello scontrino (JPEG, PNG o WEBP, massimo 5 MB)",
-            auto_upload=True,
-            # Il limite del browser evita di spedire file enormi; non sostituisce `motivo_rifiuto`.
-            max_file_size=DIMENSIONE_MASSIMA_BYTE,
-            on_upload=caricato,
-            on_rejected=lambda: mostra(Rifiuto.TROPPO_GRANDE.messaggio),
-        ).mark("caricamento")
+        uploader = (
+            ui.upload(
+                label="Foto o screenshot dello scontrino (JPEG, PNG o WEBP, massimo "
+                f"{in_mb(DIMENSIONE_MASSIMA_BYTE)})",
+                auto_upload=True,
+                # Il limite del browser evita di spedire file enormi; non sostituisce
+                # `motivo_rifiuto`.
+                max_file_size=DIMENSIONE_MASSIMA_BYTE,
+                on_upload=caricato,
+                on_rejected=lambda: respingi(MESSAGGIO_FILE_RESPINTO),
+            )
+            .on("failed", lambda: respingi(MESSAGGIO_INVIO_FALLITO), args=[])
+            .mark("caricamento")
+        )
         # Spento: l'uploader resta visibile ma disabilitato, e NiceGUI rifiuta l'invio (403).
         uploader.set_enabled(caricamento_acceso)
         esito = ui.label("").mark("esito-caricamento")

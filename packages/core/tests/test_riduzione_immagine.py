@@ -5,14 +5,17 @@ Le immagini sono generate al volo con Pillow: mai foto reali (ADR 0011).
 
 import io
 import os
+import struct
 import warnings
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 from spesometro_core.riduzione_immagine import (
     LATO_MAX_PX,
     PESO_MAX_BYTE,
     PIXEL_MAX,
+    PIXEL_MAX_DICHIARATI,
+    PIXEL_PER_INTERO,
     ErroreImmagine,
     riduci_immagine,
 )
@@ -131,7 +134,7 @@ def test_formato_non_ammesso_da_errore_di_dominio() -> None:
         riduci_immagine(gif)
 
 
-@pytest.mark.parametrize("lato", [8000, 10000, 20000])  # 64, 100 e 400 Mpx: tutti sopra PIXEL_MAX
+@pytest.mark.parametrize("lato", [6000, 8000, 10000])  # 36, 64 e 100 Mpx: tutti oltre
 def test_numero_di_pixel_abnorme_da_errore_di_dominio_senza_warning(lato: int) -> None:
     # PNG a un solo colore: pesa pochi KB ma dichiara molti più pixel del consentito. Pillow, da
     # solo, avviserebbe (DecompressionBombWarning) o solleverebbe un suo errore: qui nessuno.
@@ -142,7 +145,7 @@ def test_numero_di_pixel_abnorme_da_errore_di_dominio_senza_warning(lato: int) -
         with pytest.raises(ErroreImmagine) as errore:
             riduci_immagine(enorme)
 
-    assert str(errore.value) == f"immagine con troppi pixel (massimo {PIXEL_MAX})"
+    assert str(errore.value) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
 
 
 def test_jpeg_cmyk_in_ingresso_da_jpeg_rgb_valido() -> None:
@@ -170,3 +173,164 @@ def test_webp_animato_da_una_sola_immagine_dal_primo_fotogramma() -> None:
     r, _, b = immagine.getpixel((60, 40))
     assert r > 200
     assert b < 60
+
+
+# --- Foto normali: l'uscita non cambia (S5-13) ------------------------------------------------
+
+
+def _foto(larghezza: int, altezza: int, **opzioni: object) -> bytes:
+    """Un JPEG con particolari a ogni scala, delle dimensioni di una foto da telefono."""
+    grana = Image.effect_noise((larghezza // 16, altezza // 16), 40).resize((larghezza, altezza))
+    return _codifica(grana.convert("RGB"), quality=80, **opzioni)
+
+
+def _ruotata() -> Image.Exif:
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    return exif
+
+
+@pytest.mark.parametrize("opzioni", [{}, {"exif": _ruotata()}], ids=["dritta", "ruotata"])
+def test_una_foto_da_12_mpx_e_decodificata_per_intero(opzioni: dict[str, object]) -> None:
+    foto = _foto(4032, 3024, **opzioni)
+    attesa = ImageOps.exif_transpose(_apri(foto)).convert("RGB")
+    attesa.thumbnail((LATO_MAX_PX, LATO_MAX_PX))
+
+    risultato = riduci_immagine(foto)
+
+    assert {risultato.larghezza, risultato.altezza} == {1540, 1155}
+    assert risultato.jpeg == _codifica(attesa, quality=85)
+
+
+def test_uno_screenshot_opaco_con_canale_alfa_da_la_stessa_immagine_di_uno_senza() -> None:
+    immagine = _apri(_foto(1500, 3000))
+
+    senza = riduci_immagine(_codifica(immagine, "PNG"))
+    con = riduci_immagine(_codifica(immagine.convert("RGBA"), "PNG"))
+
+    assert con == senza
+
+
+def test_oltre_il_limite_di_pillow_lo_stesso_errore_di_dominio_senza_warning() -> None:
+    enorme = _codifica(Image.new("1", (20000, 20000)), "PNG")
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ErroreImmagine, match="troppi pixel"):
+            riduci_immagine(enorme)
+
+
+# --- Foto grandi: conta ciò che si decodifica (S5-13) -----------------------------------------
+
+
+@pytest.mark.parametrize("misure", [(8000, 6000), (12000, 9000)], ids=["48 Mpx", "108 Mpx"])
+def test_un_jpeg_grande_si_decodifica_gia_ridotto(misure: tuple[int, int]) -> None:
+    risultato = riduci_immagine(_codifica(Image.new("RGB", misure, (200, 30, 30))))
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+
+
+def test_un_jpeg_che_resta_oltre_il_tetto_anche_ridotto_e_respinto() -> None:
+    # Lungo e stretto: il lato corto non permette alcuna riduzione in decodifica.
+    lungo = _codifica(Image.new("L", (1600, 40_000)))
+
+    with pytest.raises(ErroreImmagine) as errore:
+        riduci_immagine(lungo)
+
+    assert str(errore.value) == f"immagine con troppi pixel (massimo {PIXEL_MAX})"
+
+
+def _rifiuto(dati: bytes) -> str:
+    with pytest.raises(ErroreImmagine) as errore:
+        riduci_immagine(dati)
+    return str(errore.value)
+
+
+def _un_componente_per_passata(larghezza: int, altezza: int) -> bytes:
+    """Un JPEG non progressivo con Y, Cb e Cr in tre passate distinte: Pillow non lo scrive, e
+    si compone dai segmenti di tre volte lo stesso JPEG in grigio."""
+    grigio = _codifica(Image.new("L", (larghezza, altezza), 128))
+    tabelle, posizione = b"", 2
+    while grigio[posizione + 1] != 0xDA:
+        fine = posizione + 2 + struct.unpack(">H", grigio[posizione + 2 : posizione + 4])[0]
+        if grigio[posizione + 1] in (0xDB, 0xC4):  # quantizzazione e Huffman
+            tabelle += grigio[posizione:fine]
+        posizione = fine
+    dati = grigio[posizione + 10 : -2]  # dopo l'intestazione della passata, senza la fine
+    componenti = b"".join(bytes([c, 0x11, 0]) for c in (1, 2, 3))
+    testata = b"\xff\xc0" + struct.pack(">HBHHB", 17, 8, altezza, larghezza, 3) + componenti
+    passate = b"".join(
+        b"\xff\xda" + struct.pack(">H", 8) + bytes([1, c, 0, 0, 63, 0]) + dati for c in (1, 2, 3)
+    )
+    return b"\xff\xd8" + tabelle + testata + passate + b"\xff\xd9"
+
+
+def test_un_jpeg_progressivo_ha_il_tetto_dei_formati_che_si_decodificano_interi() -> None:
+    # In memoria sta intero anche quando il risultato è ridotto: contano i pixel dichiarati.
+    progressivo = _codifica(Image.new("RGB", (8000, 6000)), progressive=True)
+
+    assert _rifiuto(progressivo) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+
+
+def test_un_jpeg_in_piu_passate_vale_come_un_progressivo() -> None:
+    piccolo = _un_componente_per_passata(320, 200)
+    assert "progressive" not in _apri(piccolo).info
+    assert riduci_immagine(piccolo).larghezza == 320  # si legge
+
+    grande = _un_componente_per_passata(8000, 6000)
+    assert _rifiuto(grande) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+
+
+def test_un_jpeg_progressivo_nei_limiti_si_legge() -> None:
+    foto = _codifica(Image.new("RGB", (4032, 3024), (200, 30, 30)), progressive=True)
+
+    risultato = riduci_immagine(foto)
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+
+
+def test_un_jpeg_ha_un_tetto_anche_sui_pixel_dichiarati() -> None:
+    enorme = _codifica(Image.new("L", (13_000, 12_000)))  # 156 Mpx
+
+    assert _rifiuto(enorme) == f"immagine con troppi pixel (massimo {PIXEL_MAX_DICHIARATI})"
+
+
+@pytest.mark.parametrize("modo", ["CMYK", "L"])
+def test_un_jpeg_da_48_mpx_si_riduce_in_ogni_modalita(modo: str) -> None:
+    risultato = riduci_immagine(_codifica(Image.new(modo, (8000, 6000))))
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+    assert _apri(risultato.jpeg).mode == "RGB"
+
+
+def test_un_webp_oltre_il_tetto_e_respinto() -> None:
+    webp = _codifica(Image.new("RGB", (6000, 5001)), "WEBP", method=0)
+
+    assert _rifiuto(webp) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+
+
+def _a_quadretti(modo: str) -> Image.Image:
+    """Quadretti bianchi e neri di un pixel: ridotti bene danno un grigio uniforme."""
+    immagine = Image.new("L", (3080, 3080))
+    immagine.putdata([255 * ((x + y) % 2) for y in range(3080) for x in range(3080)])
+    return immagine.convert(modo)
+
+
+@pytest.mark.parametrize("modo", ["1", "P", "L"])
+def test_ogni_modalita_si_riduce_mediando_i_pixel(modo: str) -> None:
+    risultato = riduci_immagine(_codifica(_a_quadretti(modo), "PNG"))
+
+    minimo, massimo = _apri(risultato.jpeg).convert("L").crop((20, 20, 1500, 1500)).getextrema()
+    assert 100 < minimo <= massimo < 155
+
+
+@pytest.mark.parametrize("modo", ["RGBA", "LA"])
+def test_il_colore_dei_pixel_trasparenti_non_sporca_i_bordi(modo: str) -> None:
+    # Metà pixel neri ma del tutto trasparenti, metà bianchi: su bianco è tutto bianco.
+    opaco = _a_quadretti("L")
+    immagine = Image.merge("LA", (opaco, opaco)).convert(modo)
+
+    risultato = riduci_immagine(_codifica(immagine, "PNG"))
+
+    minimo, _ = _apri(risultato.jpeg).convert("L").getextrema()
+    assert minimo >= 250

@@ -3,16 +3,20 @@
 import hashlib
 import io
 import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 from PIL import Image
 from spesometro_web.volantini.caricamento import (
+    CARICAMENTO_MASSIMO_BYTE,
     FORMATO_IMMAGINI,
     FORMATO_PDF,
+    IMMAGINE_MASSIMA_BYTE,
     FileCaricato,
     Rifiuto,
     VolantinoCaricato,
     accetta,
+    leggi_volantino,
     payload_preparazione,
 )
 
@@ -106,3 +110,86 @@ def test_immagini_numerate_in_ordine_naturale_dei_nomi() -> None:
     volantino = accetta([FileCaricato(n, _immagine(colore=i)) for i, n in enumerate(nomi)])
     assert isinstance(volantino, VolantinoCaricato)
     assert [f.nome for f in volantino.file] == ["pag1.png", "pag2.png", "Pag3.png", "pag10.png"]
+
+
+# --- Limiti prima della lettura (S5-13) -------------------------------------------------------
+
+
+class _InArrivo:
+    """Un file ricevuto: dice quanto pesa e ricorda se qualcuno lo ha letto."""
+
+    def __init__(self, contenuto: bytes = b"", *, nome: str = "p.png", byte: int | None = None):
+        self.name = nome
+        self._contenuto = contenuto
+        self._byte = len(contenuto) if byte is None else byte
+        self.letto = False
+
+    def size(self) -> int:
+        return self._byte
+
+    async def read(self) -> bytes:
+        self.letto = True
+        return self._contenuto
+
+    async def iterate(self, *, chunk_size: int = 1024 * 1024) -> AsyncIterator[bytes]:
+        for inizio in range(0, len(self._contenuto), chunk_size):
+            yield self._contenuto[inizio : inizio + chunk_size]
+
+
+@pytest.mark.parametrize(
+    ("file", "rifiuto"),
+    [
+        ([_InArrivo(byte=10) for _ in range(61)], Rifiuto.TROPPE_PAGINE),
+        ([_InArrivo(byte=25 * 1024 * 1024 + 1)], Rifiuto.PDF_TROPPO_GRANDE),
+        (
+            [_InArrivo(byte=CARICAMENTO_MASSIMO_BYTE // 10 + 1) for _ in range(10)],
+            Rifiuto.TROPPO_GRANDE_IN_TUTTO,
+        ),
+    ],
+    ids=["numero", "file", "somma"],
+)
+async def test_numero_e_dimensioni_si_controllano_senza_leggere_i_file(
+    file: list[_InArrivo], rifiuto: Rifiuto
+) -> None:
+    assert await leggi_volantino(file) is rifiuto
+    assert not any(f.letto for f in file)
+
+
+@pytest.mark.parametrize("contenuto", [_immagine(), b"testo", b""])
+async def test_oltre_il_limite_delle_immagini_si_legge_per_intero_solo_un_pdf(
+    contenuto: bytes,
+) -> None:
+    grande = _InArrivo(contenuto, byte=IMMAGINE_MASSIMA_BYTE + 1)
+
+    assert await leggi_volantino([grande]) is Rifiuto.IMMAGINE_TROPPO_GRANDE
+    assert not grande.letto
+
+
+@pytest.mark.parametrize("prima", [b"", b"\r\n "], ids=["subito", "dopo spazi"])
+async def test_un_pdf_oltre_il_limite_delle_immagini_si_legge(prima: bytes) -> None:
+    volantino = await leggi_volantino(
+        [_InArrivo(prima + PDF, nome="v.pdf", byte=IMMAGINE_MASSIMA_BYTE + 1)]
+    )
+
+    assert isinstance(volantino, VolantinoCaricato)
+    assert volantino.formato == FORMATO_PDF
+
+
+async def test_la_lettura_si_ferma_al_primo_file_respinto() -> None:
+    file = [_InArrivo(_immagine()), _InArrivo(b"testo"), _InArrivo(_immagine())]
+
+    assert await leggi_volantino(file) is Rifiuto.FORMATO_NON_ACCETTATO
+    assert [f.letto for f in file] == [True, True, False]
+
+
+async def test_i_file_nei_limiti_diventano_un_volantino_nell_ordine_dei_nomi() -> None:
+    file = [_InArrivo(_immagine(colore=1), nome="2.png"), _InArrivo(_immagine(), nome="1.png")]
+
+    volantino = await leggi_volantino(file)
+
+    assert isinstance(volantino, VolantinoCaricato)
+    assert [f.nome for f in volantino.file] == ["1.png", "2.png"]
+
+
+async def test_nessun_file_ricevuto_e_un_rifiuto() -> None:
+    assert await leggi_volantino([]) is Rifiuto.NESSUN_FILE

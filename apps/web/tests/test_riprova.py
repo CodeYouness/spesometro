@@ -84,10 +84,10 @@ def test_ogni_esito_della_riprova_ha_il_suo_messaggio() -> None:
 
 
 def test_un_rifiuto_dei_guardrail_ha_il_messaggio_del_limite() -> None:
-    rifiuto = Rifiutato(Motivo.TETTO_UTENTE, Decimal("0.5"), 1)
+    rifiuto = Rifiutato(Motivo.TETTO_UTENTE, Decimal("1"), 1, limite=Decimal(1))
 
     assert riprova.messaggio_riprova(rifiuto) == (
-        "Hai raggiunto il limite di spesa di oggi (0,50 $). Riprova domani."
+        "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
     )
 
 

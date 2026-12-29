@@ -180,6 +180,21 @@ def test_senza_data_o_senza_ora_la_conferma_e_bloccata(
     assert salvare == Bloccata(messaggio)
 
 
+@pytest.mark.parametrize(("righe", "bloccata"), [(149, False), (150, True)])
+def test_il_massimo_di_righe_conta_anche_gli_sconti(righe: int, bloccata: bool) -> None:
+    # Più lo sconto di scontrino: 150 passano, 151 no.
+    riga = {"testo_grezzo": "PANE", "quantita": "1", "prezzo": "1.00"}
+
+    salvare = _da_salvare({**GREZZA, "righe": [riga] * righe})
+
+    assert isinstance(salvare, Bloccata) is bloccata
+    if bloccata:
+        assert salvare == Bloccata(
+            "Uno scontrino può avere al massimo 150 righe, sconti compresi, e questo ne ha 151: "
+            "togline 1 per confermare."
+        )
+
+
 def test_una_bozza_fuori_dallo_schema_scontrino_e_bloccata() -> None:
     # Una bozza nella pagina non passa per forza dalla validazione: la conferma la ripete.
     fuori = Scontrino.model_validate(GREZZA)

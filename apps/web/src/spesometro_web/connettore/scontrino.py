@@ -17,7 +17,12 @@ from pydantic import ValidationError
 from spesometro_core import StatoJob
 from spesometro_core.errori_estrazione import violazioni_di
 from spesometro_core.estrazione_scontrino import EsitoEstrazione, messaggio_discrepanza
-from spesometro_core.guardrail import Rifiutato, messaggio_rifiuto
+from spesometro_core.guardrail import (
+    NUOVO_SCONTRINO,
+    RIGHE_MASSIME_SCONTRINO,
+    Rifiutato,
+    messaggio_rifiuto,
+)
 from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.redazione import Json, Redatto, redigi
 from spesometro_core.scontrino import Scontrino, discrepanza_somma_totale
@@ -25,7 +30,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Job
 from sqlalchemy import func, insert, select
 
-from spesometro_web.guardrail import CARICAMENTO, verifica_in_sessione
+from spesometro_web.guardrail import verifica_in_sessione
 from spesometro_web.salvataggio.caricamento import CHIAVE_IMPRONTA
 from spesometro_web.salvataggio.conferma import receipt_con_chiave
 from spesometro_web.salvataggio.esecuzione import (
@@ -36,7 +41,6 @@ from spesometro_web.salvataggio.esecuzione import (
 from spesometro_web.salvataggio.letture import condizione_bozza_aperta
 
 VERSIONE_LETTURA = "mcp-v1"
-RIGHE_MASSIME_SCONTRINO = 300
 LUNGHEZZA_TESTO = 200
 
 
@@ -68,7 +72,8 @@ def _valida(dati: dict[str, Any]) -> tuple[Scontrino, Redatto] | NonRegistrato:
     testi += [s.descrizione for s in scontrino.sconti_scontrino]
     if len(testi) > RIGHE_MASSIME_SCONTRINO or any(len(t) > LUNGHEZZA_TESTO for t in testi):
         return NonRegistrato(
-            f"al massimo {RIGHE_MASSIME_SCONTRINO} righe da {LUNGHEZZA_TESTO} caratteri"
+            f"al massimo {RIGHE_MASSIME_SCONTRINO} righe, sconti compresi, da "
+            f"{LUNGHEZZA_TESTO} caratteri"
         )
     return scontrino, redatto
 
@@ -131,7 +136,7 @@ async def registra_scontrino(
         if chiave is not None and await receipt_con_chiave(session, user_id=user_id, chiave=chiave):
             return NonRegistrato("questo scontrino è già salvato")
         rifiuto = await verifica_in_sessione(
-            session, user_id=user_id, richiesta=CARICAMENTO, adesso=adesso
+            session, user_id=user_id, richiesta=NUOVO_SCONTRINO, adesso=adesso
         )
         if isinstance(rifiuto, Rifiutato):
             return NonRegistrato(messaggio_rifiuto(rifiuto))

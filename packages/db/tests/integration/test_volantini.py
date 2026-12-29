@@ -21,12 +21,14 @@ from spesometro_db.volantini import (
     GiaSalvato,
     NonConfermabile,
     accoda_matching_se_finito,
+    completa_pagina,
     conferma_testata,
     elimina_volantino,
-    salva_offerte_pagina,
 )
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from packages.db.tests.integration.dati_volantini import leggi_pagina
 
 Fabbrica = async_sessionmaker[AsyncSession]
 ADESSO = datetime(2026, 12, 4, 10, 0, tzinfo=UTC)
@@ -170,19 +172,16 @@ async def test_salvare_due_volte_la_stessa_pagina_riscrive_solo_quella(
 ) -> None:
     flyer_id = await volantino_confermato(fabbrica, utente)
     for pagina, testi in ((1, ["Latte", "Burro"]), (2, ["Pane"])):
-        await salva_offerte_pagina(
-            fabbrica,
-            user_id=utente,
-            flyer_id=flyer_id,
-            pagina=pagina,
-            offerte=[offerta(t) for t in testi],
-        )
+        await leggi_pagina(fabbrica, flyer_id, pagina, [offerta(t) for t in testi])
 
-    salvate = await salva_offerte_pagina(
-        fabbrica, user_id=utente, flyer_id=flyer_id, pagina=1, offerte=[offerta("Yogurt")]
+    await leggi_pagina(fabbrica, flyer_id, 1, [offerta("Yogurt")])
+
+    [prima] = await _righe(
+        fabbrica,
+        "SELECT risultato FROM job WHERE tipo = :t AND payload->>'pagina' = '1'",
+        t=TIPO_PAGINA,
     )
-
-    assert salvate == 1
+    assert prima["risultato"]["offerte_salvate"] == 1
     righe = await _righe(fabbrica, "SELECT pagina, testo_grezzo FROM offer ORDER BY pagina")
     assert [(r["pagina"], r["testo_grezzo"]) for r in righe] == [(1, "Yogurt"), (2, "Pane")]
 
@@ -191,15 +190,8 @@ async def test_offerte_con_prezzo_unitario_derivato_e_validita_del_volantino(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
     flyer_id = await volantino_confermato(fabbrica, utente)
-    await salva_offerte_pagina(
-        fabbrica,
-        user_id=utente,
-        flyer_id=flyer_id,
-        pagina=1,
-        offerte=[
-            offerta("Riso", "2.40", confezione_quantita=Decimal("1"), confezione_unita=UnitaBase.KG)
-        ],
-    )
+    riso = offerta("Riso", "2.40", confezione_quantita=Decimal("1"), confezione_unita=UnitaBase.KG)
+    await leggi_pagina(fabbrica, flyer_id, 1, [riso])
     [riga] = await _righe(fabbrica, "SELECT * FROM offer")
     assert (riga["prezzo_unitario"], riga["unita"]) == (Decimal("2.4000"), "kg")
     assert (riga["validita_da"], riga["validita_a"]) == (TESTATA.validita_da, TESTATA.validita_a)
@@ -210,13 +202,14 @@ async def test_offerte_di_un_volantino_eliminato_non_si_scrivono(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
     flyer_id = await volantino_confermato(fabbrica, utente)
+    in_lettura = await prendi_prossimo(fabbrica, [TIPO_PAGINA], adesso=ADESSO)
+    assert in_lettura is not None
     assert await elimina_volantino(fabbrica, user_id=utente, flyer_id=flyer_id) is not None
 
-    salvate = await salva_offerte_pagina(
-        fabbrica, user_id=utente, flyer_id=flyer_id, pagina=1, offerte=[offerta()]
+    assert not await completa_pagina(
+        fabbrica, in_lettura, flyer_id=flyer_id, pagina=1, offerte=[offerta()], risultato={}
     )
 
-    assert salvate is None
     assert await _righe(fabbrica, "SELECT id FROM offer") == []
 
 
@@ -239,3 +232,19 @@ async def test_pagina_riprovata_durante_un_matching_in_corso_ne_accoda_un_altro(
         fabbrica, "SELECT stato FROM job WHERE tipo = 'matching_volantino' ORDER BY stato"
     )
     assert [r["stato"] for r in stati] == ["pending", "running"]
+
+
+async def test_un_volantino_sparito_senza_i_suoi_job_chiude_la_pagina_senza_offerte(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    flyer_id = await volantino_confermato(fabbrica, utente, pagine=1)
+    async with fabbrica() as session, session.begin():
+        await session.execute(text("DELETE FROM flyer WHERE id = :id"), {"id": flyer_id})
+
+    await leggi_pagina(fabbrica, flyer_id, 1, [offerta()])
+
+    [pagina] = await _righe(fabbrica, "SELECT * FROM job WHERE tipo = :t", t=TIPO_PAGINA)
+    assert pagina["stato"] == "done"
+    assert pagina["risultato"] == {"offerte_salvate": 0, "volantino_eliminato": True}
+    assert await _righe(fabbrica, "SELECT id FROM offer") == []
+    assert await _righe(fabbrica, "SELECT id FROM job WHERE tipo = 'matching_volantino'") == []

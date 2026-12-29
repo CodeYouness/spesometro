@@ -4,6 +4,7 @@ Selettori: `pipeline`, `passo-<n>`, `grafo-lista`, `guardrail`.
 """
 
 from nicegui import ui
+from spesometro_core.guardrail import Limiti
 from starlette.responses import RedirectResponse
 
 from spesometro_web.come_funziona import testi
@@ -15,8 +16,9 @@ from spesometro_web.stile.componenti import etichetta, titolo, titolo_sezione
 PERCORSO_COME_FUNZIONA = COME_FUNZIONA
 
 
-def registra(*, modelli: testi.ModelliInUso | None = None) -> None:
-    """`modelli`: quelli configurati, nominati nella pipeline; `None`, testi generici."""
+def registra(*, limiti: Limiti, modelli: testi.ModelliInUso | None = None) -> None:
+    """`modelli`: quelli configurati, nominati nella pipeline; `None`, testi generici. `limiti`:
+    quelli in vigore, scritti tra i guardrail."""
     passi = testi.pipeline(modelli or testi.ModelliInUso())
 
     @ui.page(PERCORSO_COME_FUNZIONA)
@@ -43,6 +45,6 @@ def registra(*, modelli: testi.ModelliInUso | None = None) -> None:
 
         titolo_sezione(testi.TITOLO_GUARDRAIL)
         with ui.column().classes("sc-prosa gap-2").mark("guardrail"):
-            for frase in testi.GUARDRAIL:
+            for frase in testi.guardrail(limiti):
                 ui.label(frase)
         return None

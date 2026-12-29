@@ -1,21 +1,21 @@
 """Dai file caricati al `Job` di preparazione accodato (spec del salvataggio dei volantini).
 
-Un volantino è un PDF (fino a 25 MB) oppure una o più immagini di pagina (JPEG, PNG, WEBP;
-fino a 5 MB ciascuna, al più 60), mai le due cose insieme. Il formato si riconosce dal
-contenuto, mai dall'estensione. Le immagini si ordinano per nome del file: è l'ordine delle
-pagine. Nel bucket `flyers` i file vanno così come caricati, ai percorsi
-`<user_id>/<job_id>/originale.pdf` e `<user_id>/<job_id>/pagina-NNN`; il `Job` si accoda solo
-dopo, così un worker non lo prende prima che i file ci siano.
+Un volantino è un PDF (fino a 25 MB) oppure una o più immagini di pagina (JPEG, PNG, WEBP; fino a 5
+MB ciascuna, al più 60), mai le due cose insieme, e 40 MB in tutto. Il formato si riconosce dal
+contenuto, mai dall'estensione. Le immagini si ordinano per nome del file: è l'ordine delle pagine.
+Nel bucket `flyers` i file vanno così come caricati, ai percorsi `<user_id>/<job_id>/originale.pdf`
+e `<user_id>/<job_id>/pagina-NNN`; il `Job` si accoda solo dopo, così un worker non lo prende prima
+che i file ci siano.
 """
 
 import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Protocol
 
 from spesometro_core.offerte_volantino import impronta_immagini, impronta_pdf
 from spesometro_core.riduzione_immagine import formato_ammesso
@@ -33,14 +33,19 @@ from spesometro_db.volantini import (
 )
 from sqlalchemy import select
 
+from spesometro_web.limiti_file import MB, in_mb
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
 
-PDF_MASSIMO_BYTE = 25 * 1024 * 1024
-IMMAGINE_MASSIMA_BYTE = 5 * 1024 * 1024
+PDF_MASSIMO_BYTE = 25 * MB
+IMMAGINE_MASSIMA_BYTE = 5 * MB
+# Tutto un caricamento, su ogni rotta dell'app (`FastAPI(max_body_size=...)`, ADR 0044).
+CARICAMENTO_MASSIMO_BYTE = 40 * MB
 CONTENT_TYPE = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 CONTENT_TYPE_PDF = "application/pdf"
+# L'intestazione di un PDF sta all'inizio del file: basta il primo pezzo per riconoscerlo.
+INIZIO_BYTE = 1024
 FORMATO_PDF = "pdf"
 FORMATO_IMMAGINI = "immagini"
 
@@ -51,6 +56,18 @@ class FileCaricato:
     contenuto: bytes
 
 
+class FileInArrivo(Protocol):
+    """Un file ricevuto e non ancora letto (`ui.upload.FileUpload`)."""
+
+    name: str
+
+    def size(self) -> int: ...
+
+    async def read(self) -> bytes: ...
+
+    def iterate(self, *, chunk_size: int) -> AsyncIterator[bytes]: ...
+
+
 class Rifiuto(Enum):
     """Perché un caricamento è respinto prima dello Storage; `messaggio` è per l'utente."""
 
@@ -58,9 +75,14 @@ class Rifiuto(Enum):
     FORMATO_NON_ACCETTATO = "Formato non accettato: carica un PDF oppure immagini JPEG, PNG o WEBP."
     PDF_E_IMMAGINI = "Carica un solo PDF oppure solo immagini, non entrambi."
     PIU_PDF = "Carica un PDF alla volta."
-    PDF_TROPPO_GRANDE = "PDF troppo grande: il massimo è 25 MB."
-    IMMAGINE_TROPPO_GRANDE = "Immagine troppo grande: il massimo è 5 MB per pagina."
+    PDF_TROPPO_GRANDE = f"PDF troppo grande: il massimo è {in_mb(PDF_MASSIMO_BYTE)}."
+    IMMAGINE_TROPPO_GRANDE = (
+        f"Immagine troppo grande: il massimo è {in_mb(IMMAGINE_MASSIMA_BYTE)} per pagina."
+    )
     TROPPE_PAGINE = f"Troppe pagine: il massimo è {PAGINE_MASSIME} per volantino."
+    TROPPO_GRANDE_IN_TUTTO = (
+        f"Troppi MB in una volta: il massimo è {in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto."
+    )
 
     @property
     def messaggio(self) -> str:
@@ -111,6 +133,43 @@ def accetta(file: Sequence[FileCaricato]) -> VolantinoCaricato | Rifiuto:
     return VolantinoCaricato(
         FORMATO_IMMAGINI, tuple(sorted(file, key=lambda f: ordine_naturale(f.nome)))
     )
+
+
+def rifiuto_dalle_dimensioni(dimensioni: Sequence[int]) -> Rifiuto | None:
+    """Ciò che si può respingere da numero e dimensioni dei file, senza leggerli."""
+    if len(dimensioni) > PAGINE_MASSIME:
+        return Rifiuto.TROPPE_PAGINE
+    if any(d > PDF_MASSIMO_BYTE for d in dimensioni):
+        return Rifiuto.PDF_TROPPO_GRANDE
+    if sum(dimensioni) > CARICAMENTO_MASSIMO_BYTE:
+        return Rifiuto.TROPPO_GRANDE_IN_TUTTO
+    return None
+
+
+async def _inizia_da_pdf(file: FileInArrivo) -> bool:
+    async for inizio in file.iterate(chunk_size=INIZIO_BYTE):
+        return _e_pdf(inizio)
+    return False
+
+
+async def leggi_volantino(file: Sequence[FileInArrivo]) -> VolantinoCaricato | Rifiuto:
+    """I file ricevuti come volantino, o il motivo del rifiuto: prima numero e dimensioni, poi un
+    file alla volta, fermandosi al primo che non va. Un file oltre il limite delle immagini si
+    legge solo se comincia come un PDF. I limiti del componente valgono solo nel browser: qui
+    decide il server."""
+    rifiuto = rifiuto_dalle_dimensioni([f.size() for f in file])
+    if rifiuto is not None:
+        return rifiuto
+    letti: list[FileCaricato] = []
+    for f in file:
+        if f.size() > IMMAGINE_MASSIMA_BYTE and not await _inizia_da_pdf(f):
+            return Rifiuto.IMMAGINE_TROPPO_GRANDE
+        letto = FileCaricato(f.name, await f.read())
+        da_solo = accetta([letto])
+        if isinstance(da_solo, Rifiuto):
+            return da_solo
+        letti.append(letto)
+    return accetta(letti)
 
 
 def ordine_naturale(nome: str) -> tuple[tuple[int, int | str], ...]:

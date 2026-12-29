@@ -14,7 +14,9 @@ from spesometro_core.decisione_matching import Passo
 from spesometro_core.matching_modello import VERSIONE_PROMPT_MATCHING
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import JobPreso
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.matching import EsitoMatching, EsitoRigaMatching
+from spesometro_web.guardrail import limiti_di
 from spesometro_web.matching import TIPO_MATCHING, esecuzione, payload_matching
 from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
 
@@ -56,7 +58,7 @@ def _job() -> JobPreso:
         id=uuid.uuid4(),
         user_id=UTENTE,
         tipo=TIPO_MATCHING,
-        payload=payload_matching(RECEIPT),
+        payload=payload_matching(RECEIPT, 1),
         tentativi=1,
     )
 
@@ -112,6 +114,22 @@ async def _esegui(ricalcola: Ricalcolo, job: JobPreso) -> None:
         orologio=lambda: ADESSO,
         ricalcola=ricalcola,
     )
+
+
+async def test_il_matching_riceve_i_tetti_di_spesa_in_vigore(
+    coda: _Coda, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ricevuti: list[object] = []
+
+    async def abbina_scontrino(*args: object, **kwargs: object) -> EsitoMatching:
+        ricevuti.append(kwargs["controllo"])
+        return _esito(None)
+
+    monkeypatch.setattr(esecuzione, "abbina_scontrino", abbina_scontrino)
+
+    await _esegui(ricalcola_magazzino_dopo, _job())
+
+    assert ricevuti == [ControlloSpesa(limiti_di(UTENTE), ADESSO)]
 
 
 async def test_un_ricalcolo_fallito_non_fa_fallire_il_job_di_matching(

@@ -231,13 +231,27 @@ async def matching_in_corso(
     )
 
 
+async def righe_da_abbinare(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> int:
+    return (
+        await session.scalar(
+            select(func.count())
+            .select_from(ReceiptLine)
+            .where(ReceiptLine.receipt_id == receipt_id, _riga_da_abbinare(user_id))
+        )
+        or 0
+    )
+
+
 async def accoda_matching(
     session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
 ) -> uuid.UUID:
     """Un `Job` di matching per il `Receipt`, nella transazione di chi chiama: esiste solo se
     quella va a buon fine."""
+    righe = await righe_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
     return await accoda_in_sessione(
-        session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+        session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id, righe)
     )
 
 
@@ -273,17 +287,11 @@ async def riprova_matching(
             session, user_id=user_id, receipt_id=receipt_id
         )
         righe = (
-            await session.scalar(
-                select(func.count())
-                .select_from(ReceiptLine)
-                .where(ReceiptLine.receipt_id == receipt_id, _riga_da_abbinare(user_id))
-            )
+            await righe_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
             if trovato
             else 0
         )
-        esito = esito_riprova(
-            trovato=trovato, matching_in_corso=in_corso, righe_da_abbinare=righe or 0
-        )
+        esito = esito_riprova(trovato=trovato, matching_in_corso=in_corso, righe_da_abbinare=righe)
         if esito is EsitoRiprova.ACCODATO:
             rifiutato = await verifica_in_sessione(
                 session, user_id=user_id, richiesta=SENZA_QUOTA, adesso=adesso or orologio_utc()

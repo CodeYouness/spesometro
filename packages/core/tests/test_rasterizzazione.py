@@ -2,6 +2,7 @@
 
 import io
 
+import pypdfium2 as pdfium
 import pytest
 from PIL import Image
 from spesometro_core.rasterizzazione import ErrorePdf, TroppePagine, rasterizza_pdf
@@ -39,3 +40,14 @@ def test_oltre_il_tetto_respinto_senza_disegnare() -> None:
 def test_file_che_non_e_un_pdf_e_errore_pdf() -> None:
     with pytest.raises(ErrorePdf):
         rasterizza_pdf(b"%PDF-1.4\nnon proprio un pdf")
+
+
+def test_pagina_senza_dimensioni_e_errore_pdf() -> None:
+    documento = pdfium.PdfDocument.new()
+    pagina = documento.new_page(200, 300)
+    pagina.set_cropbox(500, 500, 600, 600)  # fuori dalla pagina: non resta nulla da disegnare
+    buffer = io.BytesIO()
+    documento.save(buffer)
+
+    with pytest.raises(ErrorePdf, match="senza dimensioni"):
+        rasterizza_pdf(buffer.getvalue())

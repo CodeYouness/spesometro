@@ -15,9 +15,11 @@ import pytest
 from spesometro_core.guardrail import Consumo
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
+from spesometro_db.coda import completa, misura_esecuzione, prendi_prossimo
 from spesometro_db.guardrail import consumo
 from spesometro_db.models import ChatMessage, Job
-from sqlalchemy import insert
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -45,13 +47,20 @@ async def _job(
     tipo: str = "estrazione_scontrino",
     costo: Any = None,
     risultato: dict[str, Any] | None = None,
+    stato: str = "done",
+    payload: dict[str, Any] | None = None,
 ) -> None:
     if risultato is None and costo is not None:
         risultato = {"costo_usd": costo}
     async with fabbrica() as session, session.begin():
         await session.execute(
             insert(Job).values(
-                user_id=user_id, tipo=tipo, payload={}, risultato=risultato, creato_il=creato_il
+                user_id=user_id,
+                tipo=tipo,
+                payload=payload or {},
+                risultato=risultato,
+                creato_il=creato_il,
+                stato=stato,
             )
         )
 
@@ -247,6 +256,19 @@ async def test_la_finestra_dei_caricamenti_attraversa_la_mezzanotte(fabbrica: Fa
     assert letto.job_quota_oggi == 1
 
 
+async def test_la_spesa_somma_l_ultima_esecuzione_e_i_tentativi_di_prima(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await utente(fabbrica)
+    await _job(fabbrica, io, ADESSO, risultato={"costo_usd": "0.04", "costo_tentativi_usd": "0.03"})
+    await _job(fabbrica, io, ADESSO, stato="pending", risultato={"costo_tentativi_usd": "0.01"})
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.spesa_utente == letto.spesa_globale == D("0.08")
+    assert letto.previsto_utente == D("0.003")  # il prossimo tentativo si stima lo stesso
+
+
 # --- Messaggi della chat (ticket 07): spesa e domande del giorno ------------------------------
 
 
@@ -312,3 +334,148 @@ async def test_messaggi_dell_utente_e_di_tutti(fabbrica: Fabbrica) -> None:
 
     assert (mio.spesa_utente, mio.spesa_globale, mio.domande_oggi) == (D("0.10"), D("1.40"), 1)
     assert (suo.spesa_utente, suo.spesa_globale, suo.domande_oggi) == (D("1.30"), D("1.40"), 2)
+
+
+# --- Giorno del pagamento (S5-12) ---------------------------------------------------------------
+
+
+async def test_un_job_di_ieri_pagato_oggi_conta_oggi(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    ieri = MEZZANOTTE - timedelta(hours=2)
+    await _job(
+        fabbrica, io, ieri, risultato={"costo_usd": "0.20", "pagato_il": "2026-12-06T23:00:00Z"}
+    )
+    await _job(
+        fabbrica, io, ieri, risultato={"costo_usd": "0.40", "pagato_il": "2026-12-06T22:59:59Z"}
+    )
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.spesa_utente, letto.spesa_globale) == (D("0.20"), D("0.20"))
+    assert letto.job_quota_oggi == 0  # le quote contano il giorno di creazione
+
+
+@pytest.mark.parametrize("pagato_il", [None, "", "ieri", "2026-13-45", 12, {"il": 1}])
+async def test_un_istante_di_pagamento_illeggibile_vale_quello_di_creazione(
+    fabbrica: Fabbrica, pagato_il: Any
+) -> None:
+    io = await utente(fabbrica)
+    await _job(fabbrica, io, ADESSO, risultato={"costo_usd": "0.20", "pagato_il": pagato_il})
+
+    assert (await _consumo(fabbrica, io)).spesa_utente == D("0.20")
+
+
+async def test_il_worker_scrive_l_istante_del_pagamento(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    for costo in ("0.01", "0"):
+        await _job(fabbrica, io, MEZZANOTTE - timedelta(hours=1), stato="pending")
+        job = await prendi_prossimo(fabbrica, ["estrazione_scontrino"], adesso=ADESSO)
+        assert job is not None
+        with misura_esecuzione(lambda: ADESSO):
+            await completa(fabbrica, job, {"costo_usd": costo})
+
+    async with fabbrica() as session:
+        scritti = [r.get("pagato_il") for r in await _risultati(session)]
+    # Il lavoro che non ha speso non ha un istante di pagamento.
+    assert sorted(scritti, key=str) == ["2026-12-07T15:00:00Z", None]
+    assert (await _consumo(fabbrica, io)).spesa_utente == D("0.01")
+
+
+async def _risultati(session: AsyncSession) -> list[dict[str, Any]]:
+    return list((await session.scalars(select(Job.risultato))).all())
+
+
+# --- Previsto: i lavori in coda e in corso ------------------------------------------------------
+
+
+async def test_i_lavori_in_coda_e_in_corso_contano_con_la_stima_del_loro_tipo(
+    fabbrica: Fabbrica,
+) -> None:
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    vecchio = ADESSO - timedelta(days=3)
+    await _job(fabbrica, io, vecchio, tipo="estrazione_pagina_volantino", stato="pending")
+    await _job(fabbrica, io, ADESSO, tipo="matching_volantino", stato="running")
+    await _job(
+        fabbrica, io, ADESSO, tipo="matching_scontrino", stato="pending", payload={"righe": 20}
+    )
+    await _job(fabbrica, io, ADESSO, tipo="ricalcolo_magazzino", stato="pending")
+    await _job(fabbrica, io, ADESSO, tipo="estrazione_scontrino", stato="done")
+    await _job(fabbrica, io, ADESSO, tipo="estrazione_scontrino", stato="failed")
+    await _job(fabbrica, altro, ADESSO, tipo="matching_volantino", stato="pending")
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.previsto_utente == D("0.003") + D("0.03") + D("0.015")
+    # Il previsto non è spesa: né dell'utente né di tutti.
+    assert (letto.spesa_utente, letto.spesa_globale) == (D(0), D(0))
+
+
+async def test_un_lavoro_di_nuovo_in_coda_conta_il_costo_gia_pagato_e_la_stima(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await utente(fabbrica)
+    await _job(
+        fabbrica, io, ADESSO, tipo="estrazione_pagina_volantino", stato="pending", costo="0.01"
+    )
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.spesa_utente, letto.previsto_utente) == (D("0.01"), D("0.003"))
+
+
+@pytest.mark.parametrize("righe", [None, "molte", -3, "12345678901234567890"])
+async def test_righe_illeggibili_valgono_la_sola_cifra_fissa(
+    fabbrica: Fabbrica, righe: Any
+) -> None:
+    io = await utente(fabbrica)
+    await _job(
+        fabbrica, io, ADESSO, tipo="matching_scontrino", stato="pending", payload={"righe": righe}
+    )
+
+    assert (await _consumo(fabbrica, io)).previsto_utente == D("0.005")
+
+
+async def test_il_catalogo_comune_non_consuma_il_tetto_di_chi_riceve(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    dal_catalogo = {"flyer_id": "x", "catalogo": True}
+    await _job(fabbrica, io, ADESSO, tipo="matching_volantino", costo="0.04", payload=dal_catalogo)
+    await _job(
+        fabbrica, io, ADESSO, tipo="matching_volantino", stato="pending", payload=dal_catalogo
+    )
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.spesa_utente, letto.previsto_utente) == (D(0), D(0))
+    assert letto.spesa_globale == D("0.04")  # l'allarme di tutti lo vede
+
+
+# --- Quote e lavori aperti ------------------------------------------------------------------------
+
+
+async def test_pagine_e_scontrini_di_oggi(fabbrica: Fabbrica) -> None:
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    for tipo, quanti in (("estrazione_pagina_volantino", 3), ("estrazione_scontrino", 2)):
+        for _ in range(quanti):
+            await _job(fabbrica, io, ADESSO, tipo=tipo)
+        await _job(fabbrica, io, MEZZANOTTE - UN_SECONDO, tipo=tipo)
+        await _job(fabbrica, altro, ADESSO, tipo=tipo)
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.pagine_oggi, letto.scontrini_oggi) == (3, 2)
+
+
+async def test_bozze_e_preparazioni_aperte(fabbrica: Fabbrica) -> None:
+    io, altro = await utente(fabbrica), await utente(fabbrica)
+    giorni_fa = ADESSO - timedelta(days=4)
+    for tipo in ("estrazione_scontrino", "preparazione_volantino"):
+        await _job(fabbrica, io, giorni_fa, tipo=tipo, risultato={"esito": "da_confermare"})
+        await _job(fabbrica, io, giorni_fa, tipo=tipo, stato="pending")
+        await _job(fabbrica, io, ADESSO, tipo=tipo, risultato={"esito": "confermata"})
+        await _job(fabbrica, io, ADESSO, tipo=tipo, stato="failed")
+        await _job(fabbrica, altro, ADESSO, tipo=tipo, stato="pending")
+    await _job(fabbrica, io, ADESSO, tipo="preparazione_volantino", stato="running")
+
+    letto = await _consumo(fabbrica, io)
+
+    assert (letto.bozze_aperte, letto.preparazioni_aperte) == (2, 3)

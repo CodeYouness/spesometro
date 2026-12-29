@@ -49,9 +49,9 @@ def test_il_tipo_del_job_e_matching_scontrino() -> None:
 
 
 def test_il_payload_porta_solo_l_id_del_receipt_e_si_rilegge() -> None:
-    payload = payload_matching(RECEIPT)
+    payload = payload_matching(RECEIPT, 12)
 
-    assert payload == {"receipt_id": str(RECEIPT)}
+    assert payload == {"receipt_id": str(RECEIPT), "righe": 12}
     assert receipt_id_del_payload(payload) == RECEIPT
 
 

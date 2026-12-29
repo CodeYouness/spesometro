@@ -20,6 +20,7 @@ from pathlib import Path
 from pydantic import BaseModel
 from spesometro_core import Fonte, StatoProvenienza
 from spesometro_core.chat import VERSIONE_PROMPT_CHAT
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
 from spesometro_db.chat import archivia_conversazione
 from spesometro_db.chat_risposta import Rifiutata, rispondi
@@ -146,6 +147,7 @@ async def corri(
             strumenti=strumenti,
             orologio=orologio,
             oggi=oggi,
+            limiti=LIMITI_DEFAULT,
         )
         if isinstance(esito, Rifiutata):
             registrata = RispostaRegistrata(

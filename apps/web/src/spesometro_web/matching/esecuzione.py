@@ -1,7 +1,8 @@
 """Esecuzione di un `Job` `matching_scontrino`: abbina le righe di un `Receipt` confermato.
 
 Il `Job` nasce nella stessa transazione della conferma dello scontrino (`conferma_bozza`) con
-payload `{"receipt_id": "<uuid>"}` e gira nello stesso worker della coda, fino a 3 tentativi.
+payload `{"receipt_id": "<uuid>", "righe": <quante>}` e gira nello stesso worker della coda,
+fino a 3 tentativi.
 L'orchestrazione sta in `spesometro_db.matching.abbina_scontrino` (l'eval la rigioca senza
 NiceGUI); qui solo la politica degli errori e il `risultato`.
 
@@ -42,8 +43,10 @@ from spesometro_core.provider.base import Provider
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.guardrail import CHIAVE_RIGHE
 from spesometro_db.matching import EsitoMatching, abbina_scontrino
 
+from spesometro_web.guardrail import controllo_spesa
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
 
@@ -57,9 +60,10 @@ ERRORE_RECEIPT = "Receipt non trovato tra quelli dell'utente"
 ESECUZIONE_TARDIVA = "Job %s: non più running (esecuzione arrivata tardi), nulla scritto"
 
 
-def payload_matching(receipt_id: uuid.UUID) -> dict[str, Any]:
-    """Il payload del `Job` di matching: solo l'id del `Receipt`."""
-    return {CHIAVE_RECEIPT_ID: str(receipt_id)}
+def payload_matching(receipt_id: uuid.UUID, righe: int) -> dict[str, Any]:
+    """Il payload del `Job` di matching: l'id del `Receipt` e quante righe ha da abbinare, per la
+    stima del costo finché è in coda."""
+    return {CHIAVE_RECEIPT_ID: str(receipt_id), CHIAVE_RIGHE: righe}
 
 
 def receipt_id_del_payload(payload: Mapping[str, Any] | None) -> uuid.UUID | None:
@@ -139,7 +143,11 @@ async def esegui_matching(
         return
     try:
         esito = await abbina_scontrino(
-            session_factory, provider, user_id=job.user_id, receipt_id=receipt_id
+            session_factory,
+            provider,
+            user_id=job.user_id,
+            receipt_id=receipt_id,
+            controllo=controllo_spesa(job.user_id, orologio()),
         )
     except asyncio.CancelledError:
         raise

@@ -4,6 +4,7 @@ import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from spesometro_core import StatoJob
@@ -15,10 +16,12 @@ from spesometro_db.coda import (
     completa_in_sessione,
     fallisci,
     libera_lease_scaduti,
+    misura_esecuzione,
     prendi_prossimo,
     riaccoda_all_avvio,
     riaccoda_interrotto,
     rimetti_in_coda,
+    segna_spesa,
     stato_del_job,
 )
 from sqlalchemy import RowMapping, text
@@ -502,3 +505,100 @@ async def test_un_job_interrotto_dalla_cancellazione_torna_pending_subito(
     assert riga["lease_scade_il"] is None
     assert riga["tentativi"] == 1
     assert not await riaccoda_interrotto(fabbrica, job_id)
+
+
+# --- Costo dei tentativi (S5-12): ogni chiamata pagata resta nel `risultato` -------------------
+
+
+async def _tentativo(fabbrica: Fabbrica, adesso: datetime, spesa: str, chiudi) -> None:
+    """Un'esecuzione come nel worker: presa, chiamate pagate, poi `chiudi(job)`."""
+    job = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=adesso)
+    assert job is not None
+    with misura_esecuzione(lambda: adesso):
+        segna_spesa(Decimal(spesa))
+        await chiudi(job)
+
+
+async def test_il_costo_dei_tentativi_si_somma_e_resta_alla_chiusura(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload={})
+    adesso = ADESSO
+    for spesa in ("0.01", "0.02"):
+        await _tentativo(
+            fabbrica,
+            adesso,
+            spesa,
+            lambda job, adesso=adesso: rimetti_in_coda(fabbrica, job, "Rete", adesso=adesso),
+        )
+        adesso += timedelta(hours=1)
+    in_coda = await _job(fabbrica, job_id)
+    assert in_coda["stato"] == "pending"
+    assert in_coda["risultato"] == {
+        "costo_tentativi_usd": "0.03",
+        "pagato_il": "2026-12-04T11:00:00Z",
+    }
+
+    await _tentativo(
+        fabbrica, adesso, "0.04", lambda job: completa(fabbrica, job, {"costo_usd": "0.04"})
+    )
+
+    risultato = (await _job(fabbrica, job_id))["risultato"]
+    assert risultato["costo_usd"] == "0.04"
+    assert risultato["costo_tentativi_usd"] == "0.03"
+    assert risultato["pagato_il"] == "2026-12-04T12:00:00Z"
+
+
+async def test_un_tentativo_senza_spesa_non_sposta_il_giorno_di_quella_gia_fatta(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload={})
+    domani = ADESSO + timedelta(days=1)
+    await _tentativo(
+        fabbrica, ADESSO, "0.01", lambda job: rimetti_in_coda(fabbrica, job, "Rete", adesso=ADESSO)
+    )
+    await _tentativo(
+        fabbrica, domani, "0", lambda job: rimetti_in_coda(fabbrica, job, "Rete", adesso=domani)
+    )
+    await _tentativo(
+        fabbrica,
+        domani + timedelta(hours=1),
+        "0",
+        lambda job: fallisci(fabbrica, job, "Storage", risultato={"tentativi": 0}),
+    )
+
+    risultato = (await _job(fabbrica, job_id))["risultato"]
+    assert risultato["costo_tentativi_usd"] == "0.01"
+    assert risultato["pagato_il"] == "2026-12-04T10:00:00Z"
+    assert risultato["tentativi"] == 0
+    assert "costo_usd" not in risultato
+
+
+async def test_il_terzo_tentativo_non_riuscito_chiude_col_costo_di_tutti(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload={})
+    for ora in range(3):
+        adesso = ADESSO + timedelta(hours=ora)
+        await _tentativo(
+            fabbrica,
+            adesso,
+            "0.01",
+            lambda job, adesso=adesso: rimetti_in_coda(fabbrica, job, "Rete", adesso=adesso),
+        )
+
+    riga = await _job(fabbrica, job_id)
+    assert riga["stato"] == "failed"
+    assert riga["risultato"]["costo_tentativi_usd"] == "0.03"
+
+
+async def test_un_fallimento_senza_risultato_tiene_il_costo_delle_chiamate_riuscite(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload={})
+
+    await _tentativo(fabbrica, ADESSO, "0.01", lambda job: fallisci(fabbrica, job, "ValueError"))
+
+    risultato = (await _job(fabbrica, job_id))["risultato"]
+    assert risultato["costo_usd"] == "0.01"
+    assert risultato["pagato_il"] == "2026-12-04T10:00:00Z"

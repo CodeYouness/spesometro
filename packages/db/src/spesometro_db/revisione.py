@@ -64,6 +64,7 @@ from spesometro_db.catalogo import (
     prodotto_in_uso,
     valori_gruppo,
 )
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.models import (
     Offer,
     Product,
@@ -541,9 +542,16 @@ async def _unita_base_in_revisione(
 
 
 async def cambia_gruppo(
-    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, group_id: uuid.UUID
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    product_id: uuid.UUID,
+    group_id: uuid.UUID,
+    controllo: ControlloSpesa,
 ) -> bool:
     """Sposta il prodotto `auto` dell'utente nel suo gruppo `group_id` e lo porta a `rivisto`.
+
+    `controllo`: i tetti di spesa della riprova delle offerte che ne nasce, mai della correzione.
 
     `False` (nulla scritto) se il prodotto non è suo o non è più `auto`, se il gruppo non è suo,
     o se ha un'altra `unità_base` (ADR 0014 punto 9)."""
@@ -567,17 +575,22 @@ async def cambia_gruppo(
     await _offerte_seguono_il_prodotto(
         session, user_id=user_id, product_id=product_id, group_id=group_id
     )
-    await accoda_riprova_offerte(session, user_id=user_id)
+    await accoda_riprova_offerte(session, user_id=user_id, controllo=controllo)
     return True
 
 
 async def sposta_in_gruppo_nuovo(
-    session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID, gruppo: GruppoNuovo
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    product_id: uuid.UUID,
+    gruppo: GruppoNuovo,
+    controllo: ControlloSpesa,
 ) -> uuid.UUID | None:
     """Crea il gruppo nuovo (`leggi_gruppo_nuovo`) con `unità_base` e formato di riferimento del
     prodotto, ci sposta il prodotto `auto` dell'utente e lo porta a `rivisto`; restituisce l'id
     del gruppo. `None` (nulla scritto) se il prodotto non è suo, non è più `auto` o non ha
-    `unità_base`."""
+    `unità_base`. `controllo` come in `cambia_gruppo`."""
     prodotto = await _unita_base_in_revisione(session, user_id=user_id, product_id=product_id)
     if prodotto is None or prodotto[0] is None:
         return None
@@ -596,7 +609,7 @@ async def sposta_in_gruppo_nuovo(
     await _offerte_seguono_il_prodotto(
         session, user_id=user_id, product_id=product_id, group_id=group_id
     )
-    await accoda_riprova_offerte(session, user_id=user_id)
+    await accoda_riprova_offerte(session, user_id=user_id, controllo=controllo)
     return group_id
 
 

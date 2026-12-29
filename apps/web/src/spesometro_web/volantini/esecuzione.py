@@ -4,11 +4,12 @@
 confermare nel `risultato` (forma in `spesometro_db.volantini`). Il `Flyer` non nasce qui.
 
 **Pagina** (`estrazione_pagina_volantino`): scarica la pagina, `estrai_pagina_volantino` con il
-provider di visione, salva le offerte valide (`salva_offerte_pagina`, idempotente), completa
-con il `risultato` ed elimina il file. Errori: la stessa classificazione dell'estrazione dello
-scontrino (`fallimento_di`): passeggeri di nuovo in coda, quelli senza rimedio `failed` subito;
-una pagina fallita tiene il suo file per la riprova. Quando una pagina si chiude (`done` o
-`failed` definitivo) si accoda il `matching_volantino`, se era l'ultima.
+provider di visione, poi in una sola transazione le offerte valide, il `risultato` e, se era
+l'ultima pagina aperta, il `matching_volantino` (`completa_pagina`); infine elimina il file.
+Errori: la stessa classificazione dell'estrazione dello scontrino (`fallimento_di`), anche per
+quelli del salvataggio: passeggeri di nuovo in coda, quelli senza rimedio `failed` subito; una
+pagina fallita tiene il suo file per la riprova e chiude il volantino allo stesso modo
+(`pagina_non_riuscita`).
 
 `risultato` di una pagina: `modello`, `versione_prompt`, `costo_usd` (stringa decimale),
 `tempo_s`, `offerte_salvate`, `scartate_per_motivo` (motivo → quante).
@@ -20,7 +21,6 @@ import uuid
 from datetime import datetime
 from typing import Any
 
-from spesometro_core import StatoJob
 from spesometro_core.estrazione_pagina_volantino import EsitoPagina, estrai_pagina_volantino
 from spesometro_core.provider.base import Provider
 from spesometro_core.rasterizzazione import ErrorePdf, TroppePagine, rasterizza_pdf
@@ -32,8 +32,8 @@ from spesometro_db.volantini import (
     CHIAVE_FLYER_ID,
     CHIAVE_PAGINE,
     EsitoPreparazione,
-    accoda_matching_se_finito,
-    salva_offerte_pagina,
+    completa_pagina,
+    pagina_non_riuscita,
 )
 
 from spesometro_web.orologio import Orologio
@@ -153,13 +153,12 @@ async def _rasterizza(job: JobPreso, pdf: str, storage: Storage) -> list[str]:
     return percorsi
 
 
-def risultato_pagina(esito: EsitoPagina, salvate: int) -> dict[str, Any]:
+def risultato_pagina(esito: EsitoPagina) -> dict[str, Any]:
     return {
         "modello": esito.modello,
         "versione_prompt": esito.versione_prompt,
         "costo_usd": str(esito.costo_usd),
         "tempo_s": round(esito.tempo_s, 3),
-        "offerte_salvate": salvate,
         "scartate_per_motivo": {m.value: n for m, n in esito.scartate_per_motivo.items()},
     }
 
@@ -179,27 +178,24 @@ async def esegui_pagina(
     try:
         dati = await storage.scarica(percorso)
         esito = await estrai_pagina_volantino(provider, dati)
+        scritto = await completa_pagina(
+            session_factory,
+            job,
+            flyer_id=flyer_id,
+            pagina=int(payload["pagina"]),
+            offerte=esito.pagina.offerte,
+            risultato=risultato_pagina(esito),
+        )
     except asyncio.CancelledError:
         raise
     except Exception as errore:
         await _registra_fallimento(job, errore, flyer_id, session_factory, adesso=orologio())
         return
-    salvate = await salva_offerte_pagina(
-        session_factory,
-        user_id=job.user_id,
-        flyer_id=flyer_id,
-        pagina=int(payload["pagina"]),
-        offerte=esito.pagina.offerte,
-    )
-    risultato = risultato_pagina(esito, salvate or 0)
-    if salvate is None:
-        risultato["volantino_eliminato"] = True
-    if not await completa(session_factory, job, risultato):
+    if not scritto:
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return
-    log.info("Job %s: pagina estratta, %s offerte salvate", job.id, salvate)
+    log.info("Job %s: pagina estratta, %d offerte", job.id, len(esito.pagina.offerte))
     await elimina_file(storage, [percorso], job_id=job.id)
-    await accoda_matching_se_finito(session_factory, user_id=job.user_id, flyer_id=flyer_id)
 
 
 async def _registra_fallimento(
@@ -211,30 +207,33 @@ async def _registra_fallimento(
     adesso: datetime,
 ) -> None:
     fallimento = fallimento_di(errore)
-    stato: StatoJob | None
-    if fallimento.decisione is Decisione.FALLISCI_SUBITO:
-        scritto = await fallisci(
-            session_factory, job, fallimento.errore, risultato=fallimento.risultato
-        )
-        stato = StatoJob.FAILED if scritto else None
-    else:
-        stato = await rimetti_in_coda(session_factory, job, fallimento.errore, adesso=adesso)
+    # Se fallisce tiene il suo file per la riprova.
+    stato = await pagina_non_riuscita(
+        session_factory,
+        job,
+        flyer_id=flyer_id,
+        errore=fallimento.errore,
+        definitivo=fallimento.decisione is Decisione.FALLISCI_SUBITO,
+        adesso=adesso,
+        risultato=fallimento.risultato,
+    )
     if stato is None:
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return
     log.warning("Job %s: pagina non estratta (%s), ora %s", job.id, type(errore).__name__, stato)
-    if stato is StatoJob.FAILED:
-        # La pagina tiene il suo file per la riprova; il volantino può essere finito.
-        await accoda_matching_se_finito(session_factory, user_id=job.user_id, flyer_id=flyer_id)
 
 
-async def pagina_chiusa_dal_lease(job: JobInterrotto, *, session_factory: FabbricaSessioni) -> None:
-    """Una pagina chiusa `failed` dal lease scaduto (fuori da `esegui_pagina`): come per ogni
-    pagina fallita, se era l'ultima aperta si accoda il matching di fine volantino (una volta
-    sola: `accoda_matching_se_finito` blocca il `Flyer`). Tiene il suo file per la riprova."""
-    flyer_id = (job.payload or {}).get(CHIAVE_FLYER_ID)
-    if flyer_id is None:
-        return
-    await accoda_matching_se_finito(
-        session_factory, user_id=job.user_id, flyer_id=uuid.UUID(flyer_id)
+async def chiudi_pagina_interrotta(
+    job: JobInterrotto, *, session_factory: FabbricaSessioni, orologio: Orologio
+) -> None:
+    """Una pagina a tentativi esauriti per il lease scaduto o un riavvio (fuori da
+    `esegui_pagina`): `failed` come ogni pagina non letta, nella stessa transazione del matching
+    se era l'ultima aperta. Tiene il suo file per la riprova."""
+    await pagina_non_riuscita(
+        session_factory,
+        JobPreso(job.id, job.user_id, job.tipo, job.payload, job.tentativi),
+        flyer_id=uuid.UUID((job.payload or {})[CHIAVE_FLYER_ID]),
+        errore=job.errore,
+        definitivo=True,
+        adesso=orologio(),
     )

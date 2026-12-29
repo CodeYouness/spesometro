@@ -19,7 +19,7 @@ from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import crea_profilo
 from spesometro_db.connettore import collegamenti_dell_utente, scollega
 from spesometro_db.lista import ListaApprovata
-from spesometro_db.models import Flyer, Offer, Product, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import Flyer, Job, Offer, Product, ProductGroup, Receipt, ReceiptLine
 from spesometro_web.connettore import Connettore, strumenti
 from spesometro_web.connettore.indirizzi import indirizzo_connettore
 from spesometro_web.connettore.oauth import DURATA_RICHIESTA, MASSIMO_RICHIESTE, REGISTRAZIONI_L_ORA
@@ -510,9 +510,43 @@ async def test_somma_che_non_torna_e_dati_non_validi(fabbrica: Fabbrica) -> None
             _scontrino(righe=[]),
             _scontrino(carta="1234"),
             _scontrino(data="2019-01-01"),
+            _scontrino(
+                totale=151, righe=[{"testo_grezzo": "PANE", "quantita": 1, "prezzo": 1}] * 151
+            ),
             _scontrino(righe=[{"testo_grezzo": "x" * 201, "quantita": 1, "prezzo": 2.5}]),
         ):
             assert (await p.usa(accesso, "registra_scontrino", scontrino=sbagliato))[0]
+
+
+@pytest.mark.parametrize(
+    ("quante", "valori", "atteso"),
+    [
+        (15, {"creato_il": 0, "risultato": None}, "i 15 scontrini di oggi"),
+        (10, {"creato_il": -48, "risultato": {"esito": "da_confermare"}}, "10 scontrini da conf"),
+    ],
+)
+async def test_quota_del_giorno_e_bozze_aperte_come_nel_caricamento(
+    fabbrica: Fabbrica, quante: int, valori: dict[str, Any], atteso: str
+) -> None:
+    io = await _utente(fabbrica)
+    async with Prova(fabbrica).accesa() as p:
+        _, token = await p.collega(io)
+        async with fabbrica() as session, session.begin():
+            for _ in range(quante):
+                await session.execute(
+                    insert(Job).values(
+                        user_id=io,
+                        tipo="estrazione_scontrino",
+                        stato="done",
+                        payload={},
+                        risultato=valori["risultato"],
+                        creato_il=p.orologio() + timedelta(hours=valori["creato_il"]),
+                    )
+                )
+        errore, dati = await p.usa(
+            token["access_token"], "registra_scontrino", scontrino=_scontrino()
+        )
+        assert errore and atteso in dati["errore"]
 
 
 async def test_dieci_bozze_l_ora_come_i_caricamenti(fabbrica: Fabbrica) -> None:

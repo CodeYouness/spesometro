@@ -17,9 +17,9 @@ Lo stato del volantino è derivato dai suoi `Job` di pagina (nessuna colonna su 
 """
 
 import uuid
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any
@@ -34,6 +34,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     cast,
     delete,
     exists,
@@ -47,7 +48,18 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_db.coda import accoda_in_sessione
+from spesometro_db.coda import (
+    CHIAVE_COSTO_TENTATIVI,
+    CHIAVE_PAGATO_IL,
+    JobPreso,
+    accoda_in_sessione,
+    completa_in_sessione,
+    con_secondo_tentativo,
+    condizione_da_chiudere,
+    fallisci_in_sessione,
+    rimetti_in_coda_in_sessione,
+)
+from spesometro_db.guardrail import ControlloSpesa, costo_del_job, oltre_i_tetti
 from spesometro_db.models import Flyer, Job, Offer, ProductGroup
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
@@ -100,6 +112,7 @@ COLONNE_OFFERTA_ESCLUSE = (
 )
 
 IN_CORSO = (StatoJob.PENDING.value, StatoJob.RUNNING.value)
+CHIUSI = (StatoJob.DONE.value, StatoJob.FAILED.value)
 
 
 class EsitoPreparazione(StrEnum):
@@ -122,11 +135,17 @@ def del_volantino(flyer_id: uuid.UUID, tipo: str = TIPO_PAGINA) -> ColumnElement
     return and_(Job.tipo == tipo, Job.payload[CHIAVE_FLYER_ID].astext == str(flyer_id))
 
 
-async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -> bool:
+async def accoda_riprova_offerte(
+    session: AsyncSession, *, user_id: uuid.UUID, controllo: ControlloSpesa | None
+) -> bool:
     """Accoda un `matching_offerte_valide` per l'utente, nella transazione di chi chiama (il
     matching di uno scontrino che ha creato gruppi, la revisione che crea o cambia un gruppo),
     se non ce n'è già uno `pending`: al più uno in attesa per utente. Uno `running` non conta:
     è partito prima del gruppo nuovo e non lo vede. `True` se l'ha accodato.
+
+    Al tetto di spesa non accoda: il lavoro dell'utente si salva comunque, e le offerte si
+    riabbinano al prossimo gruppo o con «Riabbina le offerte». `controllo` `None`: nessun tetto
+    (eval e strumenti da riga di comando).
 
     Un lock consultivo per utente, fino al commit, serializza due transazioni che lo accodano
     insieme."""
@@ -145,6 +164,8 @@ async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -
     )
     if gia is not None:
         return False
+    if controllo is not None and await oltre_i_tetti(session, user_id=user_id, controllo=controllo):
+        return False
     await accoda_in_sessione(
         session, user_id=user_id, tipo=TIPO_MATCHING_OFFERTE_VALIDE, payload={}
     )
@@ -153,14 +174,7 @@ async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -
 
 def preparazione_aperta() -> ColumnElement[bool]:
     """Preparazione aperta: `pending`, `running`, o `done` con la testata da confermare."""
-    return and_(
-        Job.tipo == TIPO_PREPARAZIONE,
-        (Job.stato.in_(IN_CORSO))
-        | (
-            (Job.stato == StatoJob.DONE.value)
-            & (Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value)
-        ),
-    )
+    return condizione_da_chiudere(TIPO_PREPARAZIONE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -468,90 +482,223 @@ def valori_offerta(
     }
 
 
-async def salva_offerte_pagina(
-    session_factory: FabbricaSessioni,
+async def _blocca_volantino(
+    session: AsyncSession, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+) -> tuple[date, date] | None:
+    """La validità del `Flyer`, bloccato fino al commit; `None` se è stato eliminato. Sempre
+    prima dei suoi `Job`, come in `elimina_volantino`: lo stesso ordine evita attese incrociate."""
+    riga = (
+        await session.execute(
+            select(Flyer.validita_da, Flyer.validita_a)
+            .where(Flyer.id == flyer_id, Flyer.user_id == user_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    return None if riga is None else (riga.validita_da, riga.validita_a)
+
+
+async def _riscrivi_offerte(
+    session: AsyncSession,
     *,
     user_id: uuid.UUID,
     flyer_id: uuid.UUID,
     pagina: int,
     offerte: Sequence[OffertaVolantino],
-) -> int | None:
-    """Le offerte valide della pagina come `Offer`; restituisce quante, o `None` se il `Flyer`
-    non c'è più (eliminato mentre la pagina era in estrazione): allora nulla è scritto.
-
-    Idempotente: prima cancella le `Offer` di quel `Flyer` e di quella pagina. Il `Flyer` resta
-    bloccato fino al commit, così un'eliminazione concorrente aspetta o è già avvenuta.
-    """
-    async with session_factory() as session, session.begin():
-        validita = (
-            await session.execute(
-                select(Flyer.validita_da, Flyer.validita_a)
-                .where(Flyer.id == flyer_id, Flyer.user_id == user_id)
-                .with_for_update()
-            )
-        ).one_or_none()
-        if validita is None:
-            return None
-        await session.execute(
-            delete(Offer).where(
-                Offer.user_id == user_id, Offer.flyer_id == flyer_id, Offer.pagina == pagina
-            )
+    validita: tuple[date, date],
+) -> None:
+    """Le offerte della pagina al posto di quelle che ha già: rileggerla non le raddoppia."""
+    await session.execute(
+        delete(Offer).where(
+            Offer.user_id == user_id, Offer.flyer_id == flyer_id, Offer.pagina == pagina
         )
-        if offerte:
-            await session.execute(
-                insert(Offer),
-                [
-                    valori_offerta(
-                        o,
-                        user_id=user_id,
-                        flyer_id=flyer_id,
-                        pagina=pagina,
-                        validita_volantino=(validita.validita_da, validita.validita_a),
-                    )
-                    for o in offerte
-                ],
+    )
+    if offerte:
+        await session.execute(
+            insert(Offer),
+            [
+                valori_offerta(
+                    o,
+                    user_id=user_id,
+                    flyer_id=flyer_id,
+                    pagina=pagina,
+                    validita_volantino=validita,
+                )
+                for o in offerte
+            ],
+        )
+
+
+async def completa_pagina(
+    session_factory: FabbricaSessioni,
+    job: JobPreso,
+    *,
+    flyer_id: uuid.UUID,
+    pagina: int,
+    offerte: Sequence[OffertaVolantino],
+    risultato: dict[str, Any],
+) -> bool:
+    """La pagina letta, in una sola transazione (S5-13): `Job` `done`, le sue offerte e, se era
+    l'ultima aperta, il `matching_volantino`: la chiusura dell'ultima pagina e l'accodamento
+    dell'abbinamento riescono o falliscono insieme.
+
+    `False`, e nulla scritto, se il `Job` non è più di questa esecuzione: chi arriva tardi non
+    riscrive offerte già abbinate. Al `risultato` si aggiunge `offerte_salvate` e, se il `Flyer`
+    non c'è più, `volantino_eliminato`."""
+
+    async def scrivi() -> bool:
+        async with session_factory() as session, session.begin():
+            validita = await _blocca_volantino(session, user_id=job.user_id, flyer_id=flyer_id)
+            esito = (
+                {"offerte_salvate": len(offerte)}
+                if validita is not None
+                else {"offerte_salvate": 0, "volantino_eliminato": True}
             )
-    return len(offerte)
+            if not await completa_in_sessione(session, job, risultato | esito):
+                return False
+            if validita is not None:
+                await _riscrivi_offerte(
+                    session,
+                    user_id=job.user_id,
+                    flyer_id=flyer_id,
+                    pagina=pagina,
+                    offerte=offerte,
+                    validita=validita,
+                )
+                await _accoda_matching_se_finito(session, user_id=job.user_id, flyer_id=flyer_id)
+            return True
+
+    return await con_secondo_tentativo(scrivi)
+
+
+async def pagina_non_riuscita(
+    session_factory: FabbricaSessioni,
+    job: JobPreso,
+    *,
+    flyer_id: uuid.UUID,
+    errore: str,
+    definitivo: bool,
+    adesso: datetime,
+    risultato: dict[str, Any] | None = None,
+) -> StatoJob | None:
+    """La pagina non letta: `failed` subito se `definitivo`, altrimenti di nuovo in coda finché
+    restano tentativi. Se si chiude ed era l'ultima aperta, il `matching_volantino` va nella
+    stessa transazione. Lo stato in cui è finita, o `None` come `rimetti_in_coda`."""
+
+    async def scrivi() -> StatoJob | None:
+        async with session_factory() as session, session.begin():
+            await _blocca_volantino(session, user_id=job.user_id, flyer_id=flyer_id)
+            stato: StatoJob | None
+            if definitivo:
+                scritto = await fallisci_in_sessione(session, job, errore, risultato=risultato)
+                stato = StatoJob.FAILED if scritto else None
+            else:
+                stato = await rimetti_in_coda_in_sessione(session, job, errore, adesso=adesso)
+            if stato is StatoJob.FAILED:
+                await _accoda_matching_se_finito(session, user_id=job.user_id, flyer_id=flyer_id)
+            return stato
+
+    return await con_secondo_tentativo(scrivi)
+
+
+async def volantini_senza_abbinamento(
+    session_factory: FabbricaSessioni, *, oggi: date, esclusi: Collection[uuid.UUID]
+) -> list[tuple[uuid.UUID, uuid.UUID]]:
+    """`(user_id, flyer_id)` dei volantini finiti a cui non è mai partito l'abbinamento: inclusi,
+    non scaduti, con almeno una pagina chiusa, nessuna aperta e nessun `matching_volantino` in
+    qualunque stato; prima quelli che scadono prima. Un volantino senza `Job` di pagina (demo,
+    copie) non c'entra."""
+
+    def con_job(tipo: str, *condizioni: ColumnElement[bool]) -> ColumnElement[bool]:
+        return exists(
+            select(Job.id)
+            .where(
+                Job.user_id == Flyer.user_id,
+                Job.tipo == tipo,
+                Job.payload[CHIAVE_FLYER_ID].astext == cast(Flyer.id, Text),
+                *condizioni,
+            )
+            .correlate(Flyer)
+        )
+
+    async with session_factory() as session:
+        righe = await session.execute(
+            select(Flyer.user_id, Flyer.id)
+            .where(
+                Flyer.incluso.is_(True),
+                Flyer.validita_a >= oggi,
+                Flyer.user_id.not_in(list(esclusi)),
+                con_job(TIPO_PAGINA, Job.stato.in_(CHIUSI)),
+                ~con_job(TIPO_PAGINA, Job.stato.in_(IN_CORSO)),
+                ~con_job(TIPO_MATCHING_VOLANTINO),
+            )
+            .order_by(Flyer.validita_a, Flyer.id)
+        )
+        return [(r[0], r[1]) for r in righe]
 
 
 async def accoda_matching_se_finito(
-    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+    solo_se_mai: bool = False,
+    controllo: ControlloSpesa | None = None,
 ) -> bool:
     """Se nessun `Job` di pagina del volantino è ancora aperto, accoda un `matching_volantino`
     (uno solo: non se ce n'è già uno in attesa; uno in corso ha già letto le offerte e non vede
     quelle di una pagina riprovata). Restituisce `True` se l'ha accodato.
 
     Il `Flyer` resta bloccato fino al commit: due pagine che si chiudono insieme non accodano
-    due matching. Un `Flyer` eliminato non accoda nulla.
+    due matching. Un `Flyer` eliminato non accoda nulla. Con `solo_se_mai` basta un matching
+    precedente, in qualunque stato, per non accodare (il recupero orario). Con `controllo` non
+    accoda ai tetti di spesa, come la riprova delle offerte.
     """
     async with session_factory() as session, session.begin():
-        esiste = await session.scalar(
-            select(Flyer.id)
-            .where(Flyer.id == flyer_id, Flyer.user_id == user_id, Flyer.incluso.is_(True))
-            .with_for_update()
-        )
-        if esiste is None:
-            return False
-        aperti = await session.scalar(
-            select(func.count())
-            .select_from(Job)
-            .where(
-                Job.user_id == user_id,
-                (Job.stato.in_(IN_CORSO) & del_volantino(flyer_id, TIPO_PAGINA))
-                | (
-                    (Job.stato == StatoJob.PENDING.value)
-                    & del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO)
-                ),
-            )
-        )
-        if aperti:
-            return False
-        await accoda_in_sessione(
+        return await _accoda_matching_se_finito(
             session,
             user_id=user_id,
-            tipo=TIPO_MATCHING_VOLANTINO,
-            payload={CHIAVE_FLYER_ID: str(flyer_id)},
+            flyer_id=flyer_id,
+            solo_se_mai=solo_se_mai,
+            controllo=controllo,
         )
+
+
+async def _accoda_matching_se_finito(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+    solo_se_mai: bool = False,
+    controllo: ControlloSpesa | None = None,
+) -> bool:
+    esiste = await session.scalar(
+        select(Flyer.id)
+        .where(Flyer.id == flyer_id, Flyer.user_id == user_id, Flyer.incluso.is_(True))
+        .with_for_update()
+    )
+    if esiste is None:
+        return False
+    matching = del_volantino(flyer_id, TIPO_MATCHING_VOLANTINO)
+    if not solo_se_mai:
+        matching = matching & (Job.stato == StatoJob.PENDING.value)
+    aperti = await session.scalar(
+        select(func.count())
+        .select_from(Job)
+        .where(
+            Job.user_id == user_id,
+            (Job.stato.in_(IN_CORSO) & del_volantino(flyer_id, TIPO_PAGINA)) | matching,
+        )
+    )
+    if aperti:
+        return False
+    if controllo is not None and await oltre_i_tetti(session, user_id=user_id, controllo=controllo):
+        return False
+    await accoda_in_sessione(
+        session,
+        user_id=user_id,
+        tipo=TIPO_MATCHING_VOLANTINO,
+        payload={CHIAVE_FLYER_ID: str(flyer_id)},
+    )
     return True
 
 
@@ -844,7 +991,17 @@ async def riprova_pagine_fallite(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
 ) -> int:
     """Rimette in coda solo i `Job` di pagina `failed` del volantino dell'utente, con i tentativi
-    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`."""
+    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`. Il costo
+    del giro fallito passa tra i tentativi precedenti, nel giorno in cui si è pagato."""
+    costo = costo_del_job()
+    pagato = func.jsonb_strip_nulls(
+        func.jsonb_build_object(
+            CHIAVE_COSTO_TENTATIVI,
+            case((costo > 0, cast(costo, Text))),
+            CHIAVE_PAGATO_IL,
+            Job.risultato[CHIAVE_PAGATO_IL],
+        )
+    )
     async with session_factory() as session, session.begin():
         righe = await session.execute(
             update(Job)
@@ -853,7 +1010,13 @@ async def riprova_pagine_fallite(
                 Job.stato == StatoJob.FAILED.value,
                 del_volantino(flyer_id),
             )
-            .values(stato=StatoJob.PENDING.value, tentativi=0, errore=None, lease_scade_il=None)
+            .values(
+                stato=StatoJob.PENDING.value,
+                tentativi=0,
+                errore=None,
+                lease_scade_il=None,
+                risultato=pagato,
+            )
             .returning(Job.id)
         )
         return len(righe.all())

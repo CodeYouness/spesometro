@@ -1,4 +1,4 @@
-"""Limiti in memoria del connettore (un solo processo, ADR 0009): finestre scorrevoli."""
+"""Finestra scorrevole in memoria (un solo processo, ADR 0009): il connettore e la chat."""
 
 from collections import deque
 from collections.abc import Hashable

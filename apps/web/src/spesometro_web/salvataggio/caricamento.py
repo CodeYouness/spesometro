@@ -22,6 +22,7 @@ from spesometro_db.models import Job, Receipt
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from spesometro_web.limiti_file import MB, in_mb
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE
 from spesometro_web.salvataggio.letture import ScontrinoSalvato, condizione_bozza_aperta
 from spesometro_web.storage import Storage
@@ -31,13 +32,13 @@ log = logging.getLogger(__name__)
 CHIAVE_IMPRONTA = "impronta"  # nel payload del `Job`
 CONTENT_TYPE_IGNOTO = "application/octet-stream"
 # SPEC §8: max 5 MB per foto scontrino, lo stesso limite del bucket `receipts`.
-DIMENSIONE_MASSIMA_BYTE = 5 * 1024 * 1024
+DIMENSIONE_MASSIMA_BYTE = 5 * MB
 
 
 class Rifiuto(Enum):
     """Perché un file è respinto prima di toccare lo Storage; `messaggio` è per l'utente."""
 
-    TROPPO_GRANDE = "File troppo grande: il massimo è 5 MB."
+    TROPPO_GRANDE = f"File troppo grande: il massimo è {in_mb(DIMENSIONE_MASSIMA_BYTE)}."
     FORMATO_NON_ACCETTATO = (
         "Formato non accettato: carica una foto o uno screenshot JPEG, PNG o WEBP."
     )

@@ -60,7 +60,11 @@ async def test_una_copia_per_utente_e_chi_e_al_tetto_non_blocca_gli_altri(
         await _volantino(fabbrica, catalogo, impronta)
 
     async def verifica(_: object, *, user_id: uuid.UUID, **__: object) -> Rifiutato | None:
-        return Rifiutato(Motivo.TETTO_UTENTE, Decimal(1), 0) if user_id == al_tetto else None
+        return (
+            Rifiutato(Motivo.TETTO_UTENTE, Decimal(1), 0, limite=Decimal(1))
+            if user_id == al_tetto
+            else None
+        )
 
     monkeypatch.setattr(catalogo_comune, "verifica_ammissione", verifica)
     monkeypatch.setattr(catalogo_comune, "CONSEGNE_A_PASSATA", 2)

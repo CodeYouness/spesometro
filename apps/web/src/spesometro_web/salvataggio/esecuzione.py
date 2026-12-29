@@ -40,7 +40,7 @@ from spesometro_core.provider.base import Provider
 from spesometro_core.riduzione_immagine import ErroreImmagine
 from spesometro_core.scontrino import Scontrino
 from spesometro_db import JobPreso, completa, fallisci, rimetti_in_coda
-from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.coda import FabbricaSessioni, con_secondo_tentativo
 from spesometro_db.models import Receipt
 from sqlalchemy import select
 
@@ -55,6 +55,9 @@ CHIAVE_RECEIPT_ID = "receipt_id"
 
 # Il tipo di `Job` di questo modulo: chi accoda, chi esegue e chi legge usano questo nome.
 TIPO_ESTRAZIONE = "estrazione_scontrino"
+
+# Le risposte che dipendono dalla richiesta: malformata, troppo grande, non elaborabile.
+_RICHIESTA_SBAGLIATA = frozenset({400, 413, 422})
 
 
 class EsitoBozza(StrEnum):
@@ -91,8 +94,12 @@ def fallimento_di(errore: Exception) -> Fallimento:
     nomi di campo e codici: entra in `errore` dopo il tipo. Il costo di un errore tipizzato va nel
     `risultato`; l'errore d'immagine non ne ha.
 
-    Ogni altro errore (rete, limite di frequenza dopo il backoff dell'SDK, Storage) è passeggero:
-    di nuovo in coda finché restano tentativi. In `errore` solo il tipo: il messaggio di
+    Senza rimedio anche una richiesta sbagliata in sé (`status_code` in `_RICHIESTA_SBAGLIATA`):
+    ripeterla uguale darebbe la stessa risposta. Gli altri 4xx no: un guasto di chiave o di
+    credito vale per tutti i lavori e si ripara fuori, non deve chiuderli al primo colpo.
+
+    Ogni altro errore (rete, limite di frequenza dopo il backoff dell'SDK, Storage, database) è
+    passeggero: di nuovo in coda finché restano tentativi. In `errore` solo il tipo: il messaggio di
     un'eccezione qualunque potrebbe portare dati dello scontrino.
 
     `CancelledError` non è un `Exception` e non arriva qui: non è un errore del `Job`.
@@ -103,6 +110,8 @@ def fallimento_di(errore: Exception) -> Fallimento:
         return Fallimento(Decisione.FALLISCI_SUBITO, f"{tipo}: {errore}", risultato)
     if isinstance(errore, ErroreImmagine):
         return Fallimento(Decisione.FALLISCI_SUBITO, f"{tipo}: {errore}")
+    if getattr(errore, "status_code", None) in _RICHIESTA_SBAGLIATA:
+        return Fallimento(Decisione.FALLISCI_SUBITO, tipo)
     return Fallimento(Decisione.RIMETTI_IN_CODA, tipo)
 
 
@@ -170,9 +179,11 @@ async def esegui_estrazione(
 ) -> None:
     """Scarica l'originale, estrae e completa il `Job` con la bozza `da_confermare`.
 
-    Un'eccezione dell'estrazione non sale al worker: decide `fallimento_di`. `CancelledError`
-    invece sale sempre e il `Job` resta `running` finché il lease scade. Un errore del database
-    sale anch'esso. Nessun dato dello scontrino nei log: solo l'id del `Job` e i tipi.
+    Un'eccezione dell'estrazione o del salvataggio non sale al worker: decide `fallimento_di`, e il
+    `Job` rimesso in coda porta il costo già pagato. `CancelledError` invece sale sempre e il `Job`
+    resta `running` finché il lease scade; lo stesso se il database non risponde neanche per
+    rimettere in coda. La chiamata al modello non si ripete mai qui dentro. Nessun dato dello
+    scontrino nei log: solo l'id del `Job` e i tipi.
 
     Un'esecuzione arrivata tardi (lease scaduto, `Job` liberato e rieseguito, ora non più
     `running`) non scrive nulla (la coda lo garantisce) e non elimina l'originale.
@@ -181,6 +192,15 @@ async def esegui_estrazione(
     try:
         dati = await storage.scarica(payload["percorso"])
         esito = await estrai_scontrino(provider, dati)
+        # Un doppione non è un errore: il lavoro è eseguito e l'esito lo dice.
+        gia_salvato = await _gia_salvato(session_factory, job.user_id, esito.scontrino)
+        scritto = await completa(
+            session_factory,
+            job,
+            risultato_estrazione(esito)
+            if gia_salvato is None
+            else risultato_duplicata(esito, gia_salvato),
+        )
     except asyncio.CancelledError:
         raise
     except Exception as errore:
@@ -188,25 +208,28 @@ async def esegui_estrazione(
             job, errore, session_factory=session_factory, storage=storage, adesso=orologio()
         )
         return
-    # Un doppione non è un errore: il lavoro è eseguito e l'esito lo dice.
-    chiave = chiave_naturale(esito.scontrino)
-    gia_salvato = (
-        None
-        if chiave is None
-        else await _receipt_con_chiave(session_factory, user_id=job.user_id, chiave=chiave)
-    )
-    if gia_salvato is None:
-        if await completa(session_factory, job, risultato_estrazione(esito)):
-            log.info("Job %s: bozza da confermare", job.id)
-        else:
-            log.warning(ESECUZIONE_TARDIVA, job.id)
-        return
-    if not await completa(session_factory, job, risultato_duplicata(esito, gia_salvato)):
+    if not scritto:
         # Il `Job` è di un'altra esecuzione: l'originale potrebbe servirle ancora.
         log.warning(ESECUZIONE_TARDIVA, job.id)
         return
+    if gia_salvato is None:
+        log.info("Job %s: bozza da confermare", job.id)
+        return
     log.info("Job %s: scontrino già salvato (Receipt %s)", job.id, gia_salvato)
     await _elimina_originale(job, storage)
+
+
+async def _gia_salvato(
+    session_factory: FabbricaSessioni, user_id: uuid.UUID, scontrino: Scontrino
+) -> uuid.UUID | None:
+    """Il `Receipt` dell'utente con la stessa chiave naturale, se c'è. Si legge dopo la chiamata
+    pagata: anche questa lettura ha un secondo tentativo."""
+    chiave = chiave_naturale(scontrino)
+    if chiave is None:
+        return None
+    return await con_secondo_tentativo(
+        lambda: _receipt_con_chiave(session_factory, user_id=user_id, chiave=chiave)
+    )
 
 
 async def _receipt_con_chiave(

@@ -23,6 +23,9 @@ Riavvii (rifiniture 04, 9/12): all'avvio del ciclo i `Job` rimasti `running` tor
 (non prima di 90 s: durante un deploy il vecchio processo lavora ancora); col database giù il
 ciclo parte lo stesso. Alla cancellazione il `Job` in corso torna `pending` subito, poi la
 `CancelledError` risale. `priorita`: l'ordine dei tipi in coda, deciso da `crea_worker`.
+
+Allarme globale di spesa (S5-12, ADR 0030): sopra l'allarme il worker lascia in coda i tipi che
+pagano un modello (`TIPI_JOB_LLM`) e continua con gli altri; sotto, li riprende da solo.
 """
 
 import asyncio
@@ -32,6 +35,7 @@ from datetime import date, datetime, time
 from typing import NoReturn, Protocol
 
 from spesometro_core import StatoJob
+from spesometro_core.guardrail import TIPI_JOB_LLM
 from spesometro_core.scontrino import FUSO_DEGLI_SCONTRINI
 from spesometro_db import JobInterrotto, JobPreso, interrompi_lease_scaduti, prendi_prossimo
 from spesometro_db.coda import (
@@ -55,6 +59,7 @@ ORA_PIANIFICAZIONE = time(3, 0)
 
 type Esecutore = Callable[[JobPreso], Awaitable[None]]
 type Chiusura = Callable[[JobInterrotto], Awaitable[None]]
+type AllarmeSuperato = Callable[[], Awaitable[bool]]
 
 
 class Pulizie(Protocol):
@@ -91,17 +96,21 @@ class Worker:
         chiusure: Mapping[str, Chiusura] | None = None,
         pianificazione: Pianificazione | None = None,
         priorita: Sequence[str] = (),
+        allarme: AllarmeSuperato | None = None,
     ) -> None:
         """`esecutori`: tipo di `Job` → funzione che lo esegue; il worker prende solo quei tipi.
 
         `pulizie`: la passata di pulizia, all'avvio e poi ogni ora; `None`, nessuna passata.
 
-        `chiusure`: tipo di `Job` → reazione a un `Job` di quel tipo chiuso `failed` dal lease
-        scaduto o all'avvio (tentativi esauriti), che il suo esecutore non vede: per esempio
-        l'ultima pagina di un volantino, che deve accodare il matching di fine volantino.
+        `chiusure`: tipo di `Job` → come si chiude `failed` un `Job` di quel tipo a tentativi
+        esauriti per il lease scaduto o un riavvio, fuori dal suo esecutore: la coda non lo
+        scrive, lo fa la chiusura con ciò che ne segue (per esempio l'ultima pagina di un
+        volantino, col matching di fine volantino). Gli altri tipi li chiude la coda.
 
         `pianificazione`: il lavoro di ogni giorno italiano, dopo le `ORA_PIANIFICAZIONE` (il
         ricalcolo notturno); `None`, nessuna pianificazione.
+
+        `allarme`: se la spesa di oggi ha raggiunto l'allarme globale; `None`, nessun controllo.
         """
         self._session_factory = session_factory
         self._esecutori = dict(esecutori)
@@ -113,6 +122,8 @@ class Worker:
         self._pianificazione = pianificazione
         self._ultimo_giorno_pianificato: date | None = None
         self._priorita = tuple(priorita)
+        self._allarme = allarme
+        self._in_attesa = False
 
     async def _pulisci_se_tocca(self) -> bool:
         """Esegue la passata di pulizia se tocca a lei; restituisce `True` se l'ha avviata.
@@ -156,6 +167,19 @@ class Worker:
         self._ultimo_giorno_pianificato = giorno
         return True
 
+    async def _tipi_da_prendere(self) -> list[str]:
+        """I tipi con un esecutore, senza quelli a pagamento se l'allarme globale è superato. Il
+        cambio di stato va nei log una volta, all'andata e al ritorno."""
+        in_attesa = self._allarme is not None and await self._allarme()
+        if in_attesa != self._in_attesa:
+            self._in_attesa = in_attesa
+            log.warning(
+                "Allarme globale di spesa raggiunto: i lavori a pagamento aspettano"
+                if in_attesa
+                else "Allarme globale di spesa rientrato: i lavori a pagamento riprendono"
+            )
+        return [t for t in self._esecutori if not (in_attesa and t in TIPI_JOB_LLM)]
+
     async def passo(self) -> bool:
         """Libera i lease scaduti, poi prende ed esegue il prossimo `Job`, se c'è.
 
@@ -165,14 +189,14 @@ class Worker:
         await self._libera_lease_scaduti()
         job = await prendi_prossimo(
             self._session_factory,
-            self._esecutori,
+            await self._tipi_da_prendere(),
             adesso=self._orologio(),
             priorita=self._priorita,
         )
         if job is None:
             return False
         try:
-            with misura_esecuzione():  # `durata_s` nel `risultato` (rifiniture 05)
+            with misura_esecuzione(self._orologio):  # `durata_s` e `pagato_il`
                 await self._esecutori[job.tipo](job)
         except asyncio.CancelledError:
             await self._riaccoda_interrotto(job)
@@ -199,11 +223,15 @@ class Worker:
             )
 
     async def riaccoda_orfani(self) -> None:
-        """All'avvio: i `Job` rimasti `running` tornano in coda; per quelli chiusi `failed` a
-        tentativi esauriti la reazione del loro tipo, come per i lease scaduti. Col database giù
+        """All'avvio: i `Job` rimasti `running` tornano in coda; quelli a tentativi esauriti si
+        chiudono `failed`, con la chiusura del loro tipo come per i lease scaduti. Col database giù
         il ciclo parte lo stesso (gli orfani li libera poi il lease scaduto)."""
         try:
-            orfani = await riaccoda_all_avvio(self._session_factory, adesso=self._orologio())
+            orfani = await riaccoda_all_avvio(
+                self._session_factory,
+                adesso=self._orologio(),
+                chiusi_da_chi_chiama=self._chiusure,
+            )
         except asyncio.CancelledError:
             raise
         except Exception as errore:
@@ -211,17 +239,21 @@ class Worker:
             return
         if orfani:
             log.info("Job orfani rimessi in coda all'avvio: %d", len(orfani))
-        await self._reagisci_alle_chiusure(orfani)
+        await self._chiudi_a_tentativi_esauriti(orfani)
 
     async def _libera_lease_scaduti(self) -> None:
-        """I lease scaduti, poi le reazioni ai `Job` chiusi `failed`."""
-        await self._reagisci_alle_chiusure(
-            await interrompi_lease_scaduti(self._session_factory, adesso=self._orologio())
+        await self._chiudi_a_tentativi_esauriti(
+            await interrompi_lease_scaduti(
+                self._session_factory,
+                adesso=self._orologio(),
+                chiusi_da_chi_chiama=self._chiusure,
+            )
         )
 
-    async def _reagisci_alle_chiusure(self, interrotti: Sequence[JobInterrotto]) -> None:
-        """Per ogni `Job` chiuso `failed` fuori dal suo esecutore la reazione del suo tipo, se
-        c'è. Un errore nella reazione resta qui (nel log id e tipo); `CancelledError` sale."""
+    async def _chiudi_a_tentativi_esauriti(self, interrotti: Sequence[JobInterrotto]) -> None:
+        """La chiusura del suo tipo, se c'è, per ogni `Job` interrotto a tentativi esauriti. Un
+        errore resta qui (nel log id e tipo) e il `Job` torna al giro dopo col lease scaduto;
+        `CancelledError` sale."""
         for job in interrotti:
             chiusura = self._chiusure.get(job.tipo)
             if job.stato is not StatoJob.FAILED or chiusura is None:
@@ -232,7 +264,7 @@ class Worker:
                 raise
             except Exception as errore:
                 log.warning(
-                    "Job %s (%s): reazione alla chiusura non riuscita: %s",
+                    "Job %s (%s): chiusura non riuscita: %s",
                     job.id,
                     job.tipo,
                     type(errore).__name__,

@@ -2,7 +2,8 @@
 altri. Spento di default: si accende solo col via libera descritto nell'ADR.
 
 Una consegna copia il volantino e le sue offerte nell'account dell'utente, come il riuso di ADR
-0036, e accoda il suo `matching_volantino`. `CatalogoConsegna` ricorda i file già consegnati: un
+0036, e accoda il suo `matching_volantino`, segnato nel payload: il suo costo non consuma il tetto
+di chi riceve. `CatalogoConsegna` ricorda i file già consegnati: un
 volantino eliminato dall'utente non rinasce, e il ritiro sa quali copie togliere.
 
 Ritiro da comando, se una catena lo chiede:
@@ -27,6 +28,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_pg
 
 from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
 from spesometro_db.engine import create_engine, create_session_factory
+from spesometro_db.guardrail import CHIAVE_CATALOGO
 from spesometro_db.models import CatalogoConsegna, Flyer, Offer, User
 from spesometro_db.volantini import (
     CHIAVE_FLYER_ID,
@@ -135,7 +137,7 @@ async def consegna(
             session,
             user_id=voce.user_id,
             tipo=TIPO_MATCHING_VOLANTINO,
-            payload={CHIAVE_FLYER_ID: str(flyer_id)},
+            payload={CHIAVE_FLYER_ID: str(flyer_id), CHIAVE_CATALOGO: True},
         )
     return True
 

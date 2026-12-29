@@ -17,6 +17,7 @@ from datetime import UTC, datetime
 from fastapi import FastAPI
 from langgraph.checkpoint.memory import InMemorySaver
 from nicegui import app, ui
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.sessioni import SessioneAperta
 from spesometro_web import ServizioLista, mount_ui
@@ -132,6 +133,8 @@ mount_ui(
     # Lo Storage finto dei volantini dei test `integration`, se c'è; altrimenti uno vuoto.
     storage_volantini=getattr(app.state, "storage_volantini_di_test", None) or StorageFinto(),
     orologio=lambda: ADESSO,
+    # I limiti di default, salvo i test che ne mettono altri in `app.state`.
+    limiti=getattr(app.state, "limiti_di_test", LIMITI_DEFAULT),
     # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
     caricamento_acceso=getattr(app.state, "caricamento_acceso_di_test", True),
     caricamento_volantini_acceso=getattr(app.state, "caricamento_volantini_acceso_di_test", True),

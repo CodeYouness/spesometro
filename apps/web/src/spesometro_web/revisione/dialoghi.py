@@ -48,6 +48,9 @@ from spesometro_db.revisione import (
     sposta_in_gruppo_nuovo,
 )
 
+from spesometro_web.guardrail import controllo_spesa
+from spesometro_web.orologio import Orologio
+
 NOMI_TIPO_DURATA = {
     TipoDurata.DURATA_STIMATA: "Durata stimata",
     TipoDurata.SCADENZA_REALE: "Scadenza reale",
@@ -68,6 +71,7 @@ class ContestoRevisione:
     user_id: uuid.UUID
     aggiorna: Callable[[], Awaitable[None]]
     ricalcola: Callable[[], Awaitable[bool]]
+    orologio: Orologio
 
     async def dopo_la_scrittura(self, *, cambia_gli_acquisti: bool) -> None:
         """Dopo il commit di un'azione: il ricalcolo del magazzino, in una transazione sua, se
@@ -195,7 +199,11 @@ def pulsante_cambia_gruppo(prodotto: ProdottoInRevisione, contesto: ContestoRevi
         dialogo.close()
         async with contesto.session_factory() as session, session.begin():
             spostato = await cambia_gruppo(
-                session, user_id=contesto.user_id, product_id=prodotto.id, group_id=scelto[0].id
+                session,
+                user_id=contesto.user_id,
+                product_id=prodotto.id,
+                group_id=scelto[0].id,
+                controllo=controllo_spesa(contesto.user_id, contesto.orologio()),
             )
         await contesto.dopo_la_scrittura(cambia_gli_acquisti=spostato)
 
@@ -223,7 +231,11 @@ def pulsante_cambia_gruppo(prodotto: ProdottoInRevisione, contesto: ContestoRevi
         dialogo.close()
         async with contesto.session_factory() as session, session.begin():
             nuovo = await sposta_in_gruppo_nuovo(
-                session, user_id=contesto.user_id, product_id=prodotto.id, gruppo=letto
+                session,
+                user_id=contesto.user_id,
+                product_id=prodotto.id,
+                gruppo=letto,
+                controllo=controllo_spesa(contesto.user_id, contesto.orologio()),
             )
         await contesto.dopo_la_scrittura(cambia_gli_acquisti=nuovo is not None)
 

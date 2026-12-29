@@ -35,6 +35,10 @@ def _sotto_tests_integration(item: pytest.Item) -> bool:
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    # `apps/api` prima di tutto, comunque si lanci pytest: la sua app monta NiceGUI una volta,
+    # all'import, e la fixture `user` (`apps/web`) alla fine di ogni test ne azzera la
+    # configurazione globale; da lì in poi quell'app non parte più.
+    items.sort(key=lambda item: "apps/api/tests" not in item.path.as_posix())
     for item in items:
         if _sotto_tests_integration(item):
             item.add_marker(pytest.mark.integration)

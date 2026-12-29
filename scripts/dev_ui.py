@@ -24,6 +24,7 @@ import uuid
 
 from fastapi import FastAPI
 from langgraph.checkpoint.memory import InMemorySaver
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_web import ServizioLista, mount_ui
 from spesometro_web.esiti import CredenzialiErrate, Esito, Riuscito
@@ -57,6 +58,7 @@ mount_ui(
     storage=StorageFinto(),
     storage_volantini=StorageFinto(),
     orologio=orologio_utc,
+    limiti=LIMITI_DEFAULT,
     servizio_lista=_lista,
     demo_user_id=UTENTE,
     privacy_titolare="Titolare di prova",

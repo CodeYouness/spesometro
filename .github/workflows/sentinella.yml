@@ -87,6 +87,8 @@ jobs:
           CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HEALTH_URL: https://spesometro.younesslijassi.com/health
+          # Non è un segreto: lo stesso valore di Railway (default dell'app: 5 $, ADR 0030).
+          ALLARME_GLOBALE_USD: "5.00"
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
           uv run --frozen --no-dev --package spesometro-db

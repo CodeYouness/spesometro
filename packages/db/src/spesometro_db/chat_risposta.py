@@ -6,7 +6,8 @@ conversazione aperta, domanda redatta (ADR 0007); al più `GIRI_DI_TOOL_MASSIMI`
 sequenza, poi la risposta senza tool. Si salvano solo domanda e risposta finale, con fonti,
 token e costo di tutte le chiamate (chat ed embedding della domanda). Un errore del servizio
 (rete, 429 dopo i retry, risposta vuota) salva la domanda e il messaggio d'errore fisso, col
-costo delle chiamate già fatte. `CancelledError` sale sempre, senza salvare.
+costo delle chiamate già fatte; una risposta tagliata dal limite di token, un messaggio suo.
+`CancelledError` sale sempre, senza salvare.
 """
 
 import asyncio
@@ -23,6 +24,7 @@ from spesometro_core.chat import (
     LUNGHEZZA_MASSIMA_DOMANDA,
     MESSAGGI_IN_MEMORIA,
     MESSAGGIO_ERRORE,
+    MESSAGGIO_TRONCATA,
     Fonte,
     fonti_in_json,
     in_json,
@@ -32,10 +34,12 @@ from spesometro_core.chat import (
 from spesometro_core.enumerazioni import RuoloChat
 from spesometro_core.guardrail import (
     DOMANDA_IN_CHAT,
+    Limiti,
     Rifiutato,
     ammissione,
     messaggio_rifiuto,
 )
+from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.chat import (
     MessaggioChat,
     ProviderChat,
@@ -64,18 +68,23 @@ log = logging.getLogger(__name__)
 
 
 async def controlla_ammissione_chat(
-    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, adesso: datetime, demo: bool
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    adesso: datetime,
+    demo: bool,
+    limiti: Limiti,
 ) -> str | None:
     """Il messaggio di rifiuto della domanda, o `None` se è ammessa (ADR 0030, 0031).
 
     Regola pura `ammissione` con la richiesta «domanda in chat»: tetti di spesa del giorno
-    italiano (`Job` più messaggi della chat), poi per la demo `QUOTA_DEMO_DOMANDE` domande al
-    giorno; non conta nei caricamenti né nei `Job` della demo. `log.warning` al primo rifiuto
-    del giorno per tetto, come gli altri ingressi.
+    italiano (`Job` più messaggi della chat), poi le domande del giorno (`DOMANDE_GIORNO`, per
+    la demo `QUOTA_DEMO_DOMANDE`); non conta nei caricamenti né nei `Job` della demo.
+    `log.warning` al primo rifiuto del giorno per tetto, come gli altri ingressi.
     """
     async with session_factory() as session:
         letto = await consumo(session, user_id=user_id, adesso=adesso)
-    esito = ammissione(letto, DOMANDA_IN_CHAT, demo=demo)
+    esito = ammissione(letto, DOMANDA_IN_CHAT, demo=demo, limiti=limiti)
     if isinstance(esito, Rifiutato):
         segnala_rifiuto(esito, user_id=user_id, adesso=adesso)
         return messaggio_rifiuto(esito)
@@ -146,6 +155,7 @@ async def rispondi(
     strumenti: StrumentiChat,
     orologio: Callable[[], datetime],
     oggi: date,
+    limiti: Limiti,
     demo: bool = False,
 ) -> Risposto | Rifiutata:
     """Risponde a `domanda` nella conversazione aperta dell'utente e salva lo scambio. Prima
@@ -153,7 +163,7 @@ async def rispondi(
     domanda rifiutata non chiama il modello e non si salva."""
     testo_domanda = redigi_domanda(domanda)
     rifiuto = await controlla_ammissione_chat(
-        session_factory, user_id=user_id, adesso=orologio(), demo=demo
+        session_factory, user_id=user_id, adesso=orologio(), demo=demo, limiti=limiti
     )
     if rifiuto is not None:
         return Rifiutata(rifiuto)
@@ -172,6 +182,7 @@ async def rispondi(
     fonti: list[Fonte] = []
     chiamati: list[str] = []
     testo: str | None = None
+    messaggio_errore = MESSAGGIO_ERRORE
     try:
         definizioni = strumenti.definizioni()
         for giro in range(GIRI_DI_TOOL_MASSIMI + 1):
@@ -179,6 +190,8 @@ async def rispondi(
             tools = definizioni if giro < GIRI_DI_TOOL_MASSIMI else []
             risposta = await provider.conversa(messaggi, tools)
             conti.aggiungi(risposta)
+            if risposta.motivo_arresto is MotivoArresto.TRONCATA:
+                raise RispostaTroncata
             if not risposta.chiamate_tool or not tools:
                 testo = risposta.testo.strip()
                 break
@@ -204,9 +217,11 @@ async def rispondi(
         # Solo il tipo: il messaggio potrebbe portare dati dell'utente.
         log.warning("Chat: risposta non riuscita (%s)", type(errore).__name__)
         testo = None
+        if isinstance(errore, RispostaTroncata):
+            messaggio_errore = MESSAGGIO_TRONCATA
     errore = testo is None
     da_salvare = Risposta(
-        testo=MESSAGGIO_ERRORE if testo is None else testo,
+        testo=messaggio_errore if testo is None else testo,
         fonti=None if errore else fonti_in_json(unisci_fonti(fonti)),
         errore=errore,
         token_ingresso=conti.token_ingresso,
@@ -247,6 +262,10 @@ async def rispondi(
 
 class RispostaVuota(Exception):
     """Il modello ha chiuso senza testo: per la chat è un errore del servizio."""
+
+
+class RispostaTroncata(Exception):
+    """Il modello si è fermato al limite di token: il testo o le tool call sono a metà."""
 
 
 async def _esegui_tool(strumenti: StrumentiChat, nome: str, argomenti: str) -> EsitoTool:

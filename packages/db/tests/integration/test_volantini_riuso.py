@@ -26,13 +26,13 @@ from spesometro_db.volantini import (
     GiaSalvato,
     conferma_testata,
     riuso_previsto,
-    salva_offerte_pagina,
     stacca_offerta,
     volantini_dell_utente,
 )
 from sqlalchemy import RowMapping, insert, text, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, gruppo, utente
+from packages.db.tests.integration.dati_volantini import leggi_pagina
 from packages.db.tests.integration.dati_volantini import offerta as offerta_diretta
 from packages.db.tests.integration.test_volantini import (
     ADESSO,
@@ -76,12 +76,11 @@ async def donatore_letto(
     """Un volantino di `user_id` letto per intero dalla strada normale: due pagine estratte,
     tre offerte (una senza date, che eredita quelle del `Flyer`)."""
     flyer_id = await volantino_confermato(fabbrica, user_id, pagine=2, impronta=impronta)
-    await salva_offerte_pagina(
+    await leggi_pagina(
         fabbrica,
-        user_id=user_id,
-        flyer_id=flyer_id,
-        pagina=1,
-        offerte=[
+        flyer_id,
+        1,
+        [
             offerta(
                 "Latte UHT",
                 "0.99",
@@ -93,14 +92,12 @@ async def donatore_letto(
             offerta("Burro", "1.79", condizione="carta_fedelta"),
         ],
     )
-    await salva_offerte_pagina(
+    await leggi_pagina(
         fabbrica,
-        user_id=user_id,
-        flyer_id=flyer_id,
-        pagina=2,
-        offerte=[offerta("Acqua 6x1,5 L", "1.50", condizione="multi_acquisto", quantita_minima=2)],
+        flyer_id,
+        2,
+        [offerta("Acqua 6x1,5 L", "1.50", condizione="multi_acquisto", quantita_minima=2)],
     )
-    await _chiudi_pagine(fabbrica)
     return flyer_id
 
 

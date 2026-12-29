@@ -59,6 +59,7 @@ Dettagli in `docs/adr/`.
 - **Peso sgocciolato**: con due pesi stampati la confezione è quella a cui si riferisce il prezzo al kg (`volantino-v3`); il validatore dell'ADR 0018 non cambia. → `0041-peso-sgocciolato.md`
 - **Sessione che regge ai deploy**: `app.storage.user` resta la sessione in uso, la tabella `sessione_accesso` la ricrea in un container nuovo; 30 giorni dal login; per chiudere le sessioni di un utente si cancellano le sue righe e si fa un deploy. → `0042-sessione-su-postgres.md`
 - **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
+- **Limiti dei caricamenti sul server, e salvataggio della coda**: 40 MB per richiesta (`FastAPI(max_body_size=...)`), 401 senza sessione, due caricamenti in memoria per processo, JPEG oltre 30 Mpx decodificati già ridotti (progressivi respinti); dopo una chiamata pagata le scritture della coda hanno un secondo tentativo, la chiamata mai; fine pagina e `matching_volantino` in una transazione. → `0044-limiti-dei-caricamenti.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

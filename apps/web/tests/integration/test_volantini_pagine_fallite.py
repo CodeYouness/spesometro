@@ -51,6 +51,11 @@ async def test_una_pagina_rifiutata_fallisce_tiene_il_file_e_si_riprova(
 
     [ripresa] = [p for p in await righe(fabbrica, PAGINE) if p["id"] == fallita["id"]]
     assert (ripresa["stato"], ripresa["tentativi"], ripresa["errore"]) == ("pending", 0, None)
+    # Il costo del giro fallito non si perde: passa tra i tentativi, nel giorno in cui si è pagato.
+    assert ripresa["risultato"] == {
+        "costo_tentativi_usd": fallita["risultato"]["costo_usd"],
+        "pagato_il": "2026-11-25T12:00:00Z",
+    }
     [ancora_fatta] = [p for p in await righe(fabbrica, PAGINE) if p["id"] == fatta["id"]]
     assert ancora_fatta["stato"] == "done"
 

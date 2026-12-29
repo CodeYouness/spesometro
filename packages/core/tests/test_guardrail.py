@@ -1,32 +1,56 @@
 """Regole di ammissione dei guardrail (spec guardrail S4, ADR 0030): funzioni pure, ai bordi."""
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
+from spesometro_core import guardrail
 from spesometro_core.guardrail import (
+    BOZZE_APERTE_MASSIME,
     CARICAMENTI_ORA,
     DOMANDA_IN_CHAT,
+    DOMANDE_GIORNO,
+    DOMANDE_MINUTO,
     FINESTRA_CARICAMENTI,
     FUORI_QUOTA,
+    LIMITI_DEFAULT,
+    NUOVO_SCONTRINO,
+    NUOVO_VOLANTINO,
+    PREPARAZIONI_APERTE_MASSIME,
     QUOTA_DEMO_DOMANDE,
     QUOTA_DEMO_JOB,
-    TETTO_GLOBALE_USD,
-    TETTO_UTENTE_USD,
+    RIGHE_MASSIME_SCONTRINO,
+    STIME_JOB_USD,
     TIPI_CARICAMENTO,
     TIPI_JOB_LLM,
     TIPI_JOB_QUOTA,
     Ammesso,
+    Ammissione,
     Consumo,
+    Limiti,
     Motivo,
     Richiesta,
     Rifiutato,
-    ammissione,
+    allarme_da_ambiente,
+    conferma_scontrino,
+    conferma_volantino,
     giorno_italiano,
+    limiti_da_ambiente,
     messaggio_rifiuto,
+    stima_matching,
 )
 
 D = Decimal
+
+
+def ammissione(
+    consumo: Consumo, richiesta: Richiesta, *, demo: bool, limiti: Limiti = LIMITI_DEFAULT
+) -> Ammissione:
+    return guardrail.ammissione(consumo, richiesta, demo=demo, limiti=limiti)
+
+
 ADESSO = datetime(2026, 12, 7, 15, 0, tzinfo=UTC)
 CARICAMENTO = Richiesta(job_llm=1, caricamento=True)
 RIPROVA = Richiesta(job_llm=1)
@@ -40,6 +64,7 @@ def _consumo(
     caricamenti: int = 0,
     primo_caricamento: datetime | None = None,
     domande: int = 0,
+    **altri: Any,
 ) -> Consumo:
     return Consumo(
         spesa_utente=D(spesa_utente),
@@ -48,12 +73,17 @@ def _consumo(
         caricamenti_ultima_ora=caricamenti,
         primo_caricamento=primo_caricamento,
         domande_oggi=domande,
+        **altri,
     )
 
 
 def test_i_limiti_sono_quelli_della_spec() -> None:
-    assert D("0.50") == TETTO_UTENTE_USD
-    assert D("2.00") == TETTO_GLOBALE_USD
+    assert Limiti() == LIMITI_DEFAULT
+    assert (LIMITI_DEFAULT.tetto_utente_usd, LIMITI_DEFAULT.allarme_globale_usd) == (D(1), D(5))
+    assert (LIMITI_DEFAULT.pagine_giorno, LIMITI_DEFAULT.scontrini_giorno) == (180, 15)
+    assert (DOMANDE_MINUTO, DOMANDE_GIORNO) == (6, 60)
+    assert (BOZZE_APERTE_MASSIME, PREPARAZIONI_APERTE_MASSIME) == (10, 3)
+    assert RIGHE_MASSIME_SCONTRINO == 150
     assert QUOTA_DEMO_JOB == 30
     assert QUOTA_DEMO_DOMANDE == 40
     assert CARICAMENTI_ORA == 10
@@ -88,7 +118,7 @@ def test_riprova_e_riabbina_passano_anche_a_quota_piena() -> None:
 
 
 def test_riprova_e_riabbina_restano_sotto_i_tetti_di_spesa() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.50"), FUORI_QUOTA, demo=True)
+    esito = ammissione(_consumo(spesa_utente="1.00"), FUORI_QUOTA, demo=True)
 
     assert isinstance(esito, Rifiutato)
     assert esito.motivo is Motivo.TETTO_UTENTE
@@ -101,7 +131,7 @@ def test_senza_consumo_si_e_ammessi() -> None:
 # --- Tetti di spesa: valgono quando la spesa ha già raggiunto il tetto ------------------------
 
 
-@pytest.mark.parametrize(("spesa", "ammesso"), [("0.4999", True), ("0.50", False), ("0.51", False)])
+@pytest.mark.parametrize(("spesa", "ammesso"), [("0.9999", True), ("1.00", False), ("1.01", False)])
 def test_tetto_utente_al_bordo(spesa: str, ammesso: bool) -> None:
     esito = ammissione(_consumo(spesa_utente=spesa, spesa_globale=spesa), RIPROVA, demo=False)
 
@@ -111,27 +141,27 @@ def test_tetto_utente_al_bordo(spesa: str, ammesso: bool) -> None:
         assert esito.motivo is Motivo.TETTO_UTENTE
 
 
-@pytest.mark.parametrize(("spesa", "ammesso"), [("1.99", True), ("2.00", False)])
-def test_tetto_globale_al_bordo(spesa: str, ammesso: bool) -> None:
+@pytest.mark.parametrize(("spesa", "ammesso"), [("4.99", True), ("5.00", False)])
+def test_allarme_globale_al_bordo(spesa: str, ammesso: bool) -> None:
     esito = ammissione(_consumo(spesa_globale=spesa), RIPROVA, demo=False)
 
     assert (esito == Ammesso()) is ammesso
     if not ammesso:
         assert isinstance(esito, Rifiutato)
-        assert esito.motivo is Motivo.TETTO_GLOBALE
+        assert esito.motivo is Motivo.ALLARME_GLOBALE
 
 
-def test_il_tetto_globale_viene_prima_di_quello_dell_utente() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.50", spesa_globale="2.00"), RIPROVA, demo=False)
+def test_l_allarme_globale_viene_prima_di_quello_dell_utente() -> None:
+    esito = ammissione(_consumo(spesa_utente="1.00", spesa_globale="5.00"), RIPROVA, demo=False)
 
     assert isinstance(esito, Rifiutato)
-    assert esito.motivo is Motivo.TETTO_GLOBALE
+    assert esito.motivo is Motivo.ALLARME_GLOBALE
 
 
 def test_il_rifiuto_per_spesa_porta_la_spesa() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.62", spesa_globale="1.10"), RIPROVA, demo=False)
+    esito = ammissione(_consumo(spesa_utente="1.12", spesa_globale="1.60"), RIPROVA, demo=False)
 
-    assert esito == Rifiutato(Motivo.TETTO_UTENTE, spesa=D("0.62"), job_richiesti=1)
+    assert esito == Rifiutato(Motivo.TETTO_UTENTE, spesa=D("1.12"), job_richiesti=1, limite=D(1))
 
 
 # --- Quota demo: Job di oggi + Job dell'azione > 30 -------------------------------------------
@@ -146,7 +176,7 @@ def test_quota_demo_al_bordo(oggi: int, richiesti: int, ammesso: bool) -> None:
 
     assert (esito == Ammesso()) is ammesso
     if not ammesso:
-        assert esito == Rifiutato(Motivo.QUOTA_DEMO, spesa=D(0), job_richiesti=richiesti)
+        assert esito == Rifiutato(Motivo.QUOTA_DEMO, spesa=D(0), job_richiesti=richiesti, limite=30)
 
 
 def test_la_quota_demo_non_vale_per_gli_altri_utenti() -> None:
@@ -154,7 +184,7 @@ def test_la_quota_demo_non_vale_per_gli_altri_utenti() -> None:
 
 
 def test_la_demo_e_soggetta_anche_ai_tetti_di_spesa_prima_della_quota() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.50", job_quota_oggi=30), RIPROVA, demo=True)
+    esito = ammissione(_consumo(spesa_utente="1.00", job_quota_oggi=30), RIPROVA, demo=True)
 
     assert isinstance(esito, Rifiutato)
     assert esito.motivo is Motivo.TETTO_UTENTE
@@ -185,6 +215,7 @@ def test_caricamenti_all_ora_al_bordo(caricamenti: int, ammesso: bool) -> None:
             Motivo.CARICAMENTI,
             spesa=D(0),
             job_richiesti=1,
+            limite=10,
             riprova_alle=primo + timedelta(minutes=60),
         )
 
@@ -223,11 +254,11 @@ def test_quota_demo_delle_domande_al_bordo(domande: int, ammesso: bool) -> None:
 
     assert (esito == Ammesso()) is ammesso
     if not ammesso:
-        assert esito == Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0)
+        assert esito == Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0, limite=40)
 
 
-def test_la_quota_delle_domande_non_vale_per_gli_altri_utenti() -> None:
-    assert ammissione(_consumo(domande=400), DOMANDA_IN_CHAT, demo=False) == Ammesso()
+def test_la_quota_delle_domande_della_demo_non_vale_per_gli_altri_utenti() -> None:
+    assert ammissione(_consumo(domande=59), DOMANDA_IN_CHAT, demo=False) == Ammesso()
 
 
 @pytest.mark.parametrize("demo", [False, True])
@@ -246,7 +277,7 @@ def test_le_domande_della_demo_non_consumano_la_quota_dei_job() -> None:
 
 @pytest.mark.parametrize(
     ("spesa_utente", "spesa_globale", "motivo"),
-    [("0.50", "0.50", Motivo.TETTO_UTENTE), ("0.10", "2.00", Motivo.TETTO_GLOBALE)],
+    [("1.00", "1.00", Motivo.TETTO_UTENTE), ("0.10", "5.00", Motivo.ALLARME_GLOBALE)],
 )
 def test_la_domanda_rispetta_i_tetti_di_spesa(
     spesa_utente: str, spesa_globale: str, motivo: Motivo
@@ -260,17 +291,216 @@ def test_la_domanda_rispetta_i_tetti_di_spesa(
 
 
 def test_per_la_demo_i_tetti_vengono_prima_della_quota_delle_domande() -> None:
-    esito = ammissione(_consumo(spesa_utente="0.50", domande=40), DOMANDA_IN_CHAT, demo=True)
+    esito = ammissione(_consumo(spesa_utente="1.00", domande=40), DOMANDA_IN_CHAT, demo=True)
 
     assert isinstance(esito, Rifiutato)
     assert esito.motivo is Motivo.TETTO_UTENTE
 
 
+# --- Previsto della coda: entra nel tetto dell'utente, mai nell'allarme di tutti --------------
+
+
+def test_il_previsto_della_coda_conta_nel_tetto_dell_utente() -> None:
+    esito = ammissione(
+        _consumo(spesa_utente="0.40", previsto_utente=D("0.60")), FUORI_QUOTA, demo=False
+    )
+
+    assert isinstance(esito, Rifiutato)
+    assert (esito.motivo, esito.spesa) == (Motivo.TETTO_UTENTE, D("1.00"))
+
+
+def test_l_allarme_globale_guarda_solo_il_pagato() -> None:
+    consumo = _consumo(spesa_globale="4.99", previsto_utente=D("0.90"))
+
+    assert ammissione(consumo, FUORI_QUOTA, demo=False) == Ammesso()
+
+
+@pytest.mark.parametrize(("speso", "ammesso"), [("0.82", True), ("0.8201", False)])
+def test_la_conferma_di_un_volantino_aggiunge_la_stima_delle_pagine(
+    speso: str, ammesso: bool
+) -> None:
+    # 60 pagine a 0,003 $: 0,18 $.
+    esito = ammissione(_consumo(spesa_utente=speso), conferma_volantino(60), demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+
+
+def test_la_conferma_di_uno_scontrino_aggiunge_la_stima_del_matching() -> None:
+    assert stima_matching(20) == D("0.015")
+    assert conferma_scontrino(20) == Richiesta(job_llm=0, spesa_stimata=D("0.015"))
+
+
+def test_ogni_tipo_che_chiama_un_modello_ha_la_sua_stima() -> None:
+    assert set(STIME_JOB_USD) == TIPI_JOB_LLM
+    assert STIME_JOB_USD["estrazione_pagina_volantino"] == D("0.003")
+
+
+# --- Quote degli utenti: pagine, scontrini e domande al giorno --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("oggi", "pagine", "ammesso", "rimaste"),
+    [(120, 60, True, 0), (121, 60, False, 59), (180, 1, False, 0), (190, 1, False, 0)],
+)
+def test_quota_delle_pagine_al_bordo(oggi: int, pagine: int, ammesso: bool, rimaste: int) -> None:
+    esito = ammissione(_consumo(pagine_oggi=oggi), conferma_volantino(pagine), demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert isinstance(esito, Rifiutato)
+        assert (esito.motivo, esito.limite, esito.rimasti) == (Motivo.QUOTA_PAGINE, 180, rimaste)
+
+
+@pytest.mark.parametrize(("oggi", "ammesso"), [(14, True), (15, False), (16, False)])
+def test_quota_degli_scontrini_al_bordo(oggi: int, ammesso: bool) -> None:
+    esito = ammissione(_consumo(scontrini_oggi=oggi), NUOVO_SCONTRINO, demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert isinstance(esito, Rifiutato)
+        assert (esito.motivo, esito.limite) == (Motivo.QUOTA_SCONTRINI, 15)
+
+
+@pytest.mark.parametrize(("oggi", "ammesso"), [(59, True), (60, False)])
+def test_quota_delle_domande_al_bordo(oggi: int, ammesso: bool) -> None:
+    esito = ammissione(_consumo(domande=oggi), DOMANDA_IN_CHAT, demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert isinstance(esito, Rifiutato)
+        assert (esito.motivo, esito.limite) == (Motivo.QUOTA_DOMANDE, 60)
+
+
+def test_la_quota_degli_scontrini_non_ferma_un_volantino_ne_una_conferma() -> None:
+    consumo = _consumo(scontrini_oggi=15, bozze_aperte=10)
+
+    assert ammissione(consumo, NUOVO_VOLANTINO, demo=False) == Ammesso()
+    assert ammissione(consumo, conferma_scontrino(10), demo=False) == Ammesso()
+
+
+# --- Bozze e preparazioni aperte ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("aperte", "ammesso"), [(9, True), (10, False)])
+def test_bozze_aperte_al_bordo(aperte: int, ammesso: bool) -> None:
+    esito = ammissione(_consumo(bozze_aperte=aperte), NUOVO_SCONTRINO, demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert isinstance(esito, Rifiutato)
+        assert esito.motivo is Motivo.BOZZE_APERTE
+
+
+@pytest.mark.parametrize(("aperte", "ammesso"), [(2, True), (3, False)])
+def test_preparazioni_aperte_al_bordo(aperte: int, ammesso: bool) -> None:
+    esito = ammissione(_consumo(preparazioni_aperte=aperte), NUOVO_VOLANTINO, demo=False)
+
+    assert (esito == Ammesso()) is ammesso
+    if not ammesso:
+        assert isinstance(esito, Rifiutato)
+        assert esito.motivo is Motivo.PREPARAZIONI_APERTE
+
+
+@pytest.mark.parametrize("richiesta", [NUOVO_SCONTRINO, NUOVO_VOLANTINO])
+def test_la_demo_ha_la_sua_quota_e_nessun_limite_sulle_bozze_aperte(richiesta: Richiesta) -> None:
+    consumo = _consumo(scontrini_oggi=20, pagine_oggi=200, bozze_aperte=12, preparazioni_aperte=5)
+
+    assert ammissione(consumo, richiesta, demo=True) == Ammesso()
+
+
+def test_ordine_dei_controlli() -> None:
+    """Togliendo ogni volta il limite che ha fermato l'azione, si ferma al successivo."""
+    pieno = _consumo(
+        spesa_utente="1",
+        spesa_globale="5",
+        caricamenti=10,
+        scontrini_oggi=15,
+        bozze_aperte=10,
+    )
+    motivi = []
+    for libera in (
+        {"spesa_globale": D(1)},
+        {"spesa_utente": D(0)},
+        {"scontrini_oggi": 0},
+        {"bozze_aperte": 0},
+        {"caricamenti_ultima_ora": 0},
+    ):
+        esito = ammissione(pieno, NUOVO_SCONTRINO, demo=False)
+        assert isinstance(esito, Rifiutato)
+        motivi.append(esito.motivo)
+        pieno = replace(pieno, **libera)
+
+    assert motivi == [
+        Motivo.ALLARME_GLOBALE,
+        Motivo.TETTO_UTENTE,
+        Motivo.QUOTA_SCONTRINI,
+        Motivo.BOZZE_APERTE,
+        Motivo.CARICAMENTI,
+    ]
+    assert ammissione(pieno, NUOVO_SCONTRINO, demo=False) == Ammesso()
+
+
+# --- Limiti dalle variabili d'ambiente ----------------------------------------------------------
+
+
+def test_senza_variabili_valgono_i_default() -> None:
+    assert limiti_da_ambiente({}) == LIMITI_DEFAULT
+    assert limiti_da_ambiente({"TETTO_UTENTE_USD": " "}) == LIMITI_DEFAULT
+
+
+def test_i_limiti_si_leggono_dalle_variabili() -> None:
+    limiti = limiti_da_ambiente(
+        {
+            "TETTO_UTENTE_USD": "0.75",
+            "ALLARME_GLOBALE_USD": "8",
+            "QUOTA_PAGINE_GIORNO": "90",
+            "QUOTA_SCONTRINI_GIORNO": "4",
+            "QUOTA_PAGINE_CATALOGO": "240",
+        }
+    )
+
+    assert limiti == Limiti(D("0.75"), D(8), 90, 4, 240)
+    esito = ammissione(_consumo(spesa_utente="0.75"), FUORI_QUOTA, demo=False, limiti=limiti)
+    assert isinstance(esito, Rifiutato)
+    assert messaggio_rifiuto(esito) == (
+        "Hai raggiunto il limite di spesa di oggi (0,75 $). Riprova domani."
+    )
+
+
+@pytest.mark.parametrize(
+    "variabile",
+    [
+        "TETTO_UTENTE_USD",
+        "ALLARME_GLOBALE_USD",
+        "QUOTA_PAGINE_GIORNO",
+        "QUOTA_SCONTRINI_GIORNO",
+        "QUOTA_PAGINE_CATALOGO",
+    ],
+)
+@pytest.mark.parametrize("valore", ["0", "-1", "dieci", "NaN", "Infinity", "1,5"])
+def test_un_valore_non_valido_e_un_errore_che_nomina_la_variabile(
+    variabile: str, valore: str
+) -> None:
+    with pytest.raises(ValueError, match=variabile):
+        limiti_da_ambiente({variabile: valore})
+
+
+def test_il_tetto_dell_utente_non_supera_l_allarme() -> None:
+    with pytest.raises(ValueError, match="TETTO_UTENTE_USD"):
+        limiti_da_ambiente({"TETTO_UTENTE_USD": "6"})
+    with pytest.raises(ValueError):
+        Limiti(tetto_utente_usd=D(6))
+
+
+def test_la_sentinella_legge_il_solo_allarme() -> None:
+    assert allarme_da_ambiente({"ALLARME_GLOBALE_USD": "0.5"}) == D("0.5")
+
+
 # --- Messaggi ---------------------------------------------------------------------------------
 
 
-def test_messaggio_del_tetto_globale() -> None:
-    rifiuto = Rifiutato(Motivo.TETTO_GLOBALE, spesa=D("2.10"), job_richiesti=1)
+def test_messaggio_dell_allarme_globale() -> None:
+    rifiuto = Rifiutato(Motivo.ALLARME_GLOBALE, spesa=D("5.10"), job_richiesti=1, limite=D(5))
 
     assert messaggio_rifiuto(rifiuto) == (
         "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
@@ -278,15 +508,40 @@ def test_messaggio_del_tetto_globale() -> None:
 
 
 def test_messaggio_del_tetto_utente() -> None:
-    rifiuto = Rifiutato(Motivo.TETTO_UTENTE, spesa=D("0.51"), job_richiesti=1)
+    rifiuto = Rifiutato(Motivo.TETTO_UTENTE, spesa=D("1.51"), job_richiesti=1, limite=D("1.5"))
 
     assert messaggio_rifiuto(rifiuto) == (
-        "Hai raggiunto il limite di spesa di oggi (0,50 $). Riprova domani."
+        "Hai raggiunto il limite di spesa di oggi (1,50 $). Riprova domani."
+    )
+
+
+@pytest.mark.parametrize(
+    ("pagato", "previsto", "pagine", "per_la_coda"),
+    [
+        ("0.40", "0.60", 0, True),
+        ("0.90", "0.05", 20, True),  # senza la coda le 20 pagine (0,06 $) ci starebbero
+        ("0.95", "0.01", 20, False),  # le 20 pagine non ci stanno comunque
+        ("1.00", "0.60", 0, False),
+    ],
+)
+def test_il_tetto_raggiunto_dalla_coda_chiede_di_aspettare_non_di_tornare_domani(
+    pagato: str, previsto: str, pagine: int, per_la_coda: bool
+) -> None:
+    consumo = _consumo(spesa_utente=pagato, previsto_utente=D(previsto))
+    esito = ammissione(consumo, conferma_volantino(pagine), demo=False)
+
+    assert isinstance(esito, Rifiutato)
+    assert esito.motivo is Motivo.TETTO_UTENTE
+    assert messaggio_rifiuto(esito) == (
+        "Coi lavori che hai in coda arrivi al limite di spesa di oggi (1,00 $). "
+        "Aspetta che finiscano e riprova."
+        if per_la_coda
+        else "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
     )
 
 
 def test_messaggio_della_quota_demo_con_i_lavori_chiesti() -> None:
-    rifiuto = Rifiutato(Motivo.QUOTA_DEMO, spesa=D(0), job_richiesti=12)
+    rifiuto = Rifiutato(Motivo.QUOTA_DEMO, spesa=D(0), job_richiesti=12, limite=30)
 
     assert messaggio_rifiuto(rifiuto) == (
         "L'account demo ha usato i 30 lavori di oggi (questo ne chiede 12). Riprova domani."
@@ -294,11 +549,53 @@ def test_messaggio_della_quota_demo_con_i_lavori_chiesti() -> None:
 
 
 def test_messaggio_della_quota_delle_domande() -> None:
-    rifiuto = Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0)
+    rifiuto = Rifiutato(Motivo.QUOTA_DEMO_DOMANDE, spesa=D(0), job_richiesti=0, limite=40)
 
     assert messaggio_rifiuto(rifiuto) == (
         "L'account demo ha fatto le 40 domande di oggi. Riprova domani."
     )
+
+
+@pytest.mark.parametrize(
+    ("motivo", "limite", "rimasti", "atteso"),
+    [
+        (
+            Motivo.QUOTA_PAGINE,
+            180,
+            12,
+            "Oggi puoi ancora leggere 12 pagine di volantino (questo ne ha 40). "
+            "Riprova domani o carica meno pagine.",
+        ),
+        (
+            Motivo.QUOTA_PAGINE,
+            180,
+            1,
+            "Oggi puoi ancora leggere 1 pagina di volantino (questo ne ha 40). "
+            "Riprova domani o carica meno pagine.",
+        ),
+        (Motivo.QUOTA_SCONTRINI, 15, 0, "Hai caricato i 15 scontrini di oggi. Riprova domani."),
+        (Motivo.QUOTA_DOMANDE, 60, 0, "Hai fatto le 60 domande di oggi. Riprova domani."),
+        (
+            Motivo.BOZZE_APERTE,
+            10,
+            0,
+            "Hai già 10 scontrini da confermare: conferma o scarta quelli prima di caricarne "
+            "altri.",
+        ),
+        (
+            Motivo.PREPARAZIONI_APERTE,
+            3,
+            0,
+            "Hai già 3 volantini da confermare: conferma o scarta quelli prima di caricarne altri.",
+        ),
+    ],
+)
+def test_messaggi_delle_quote_e_degli_aperti(
+    motivo: Motivo, limite: int, rimasti: int, atteso: str
+) -> None:
+    rifiuto = Rifiutato(motivo, spesa=D(0), job_richiesti=40, limite=limite, rimasti=rimasti)
+
+    assert messaggio_rifiuto(rifiuto) == atteso
 
 
 @pytest.mark.parametrize(
@@ -315,7 +612,9 @@ def test_messaggio_della_quota_delle_domande() -> None:
 def test_messaggio_dei_caricamenti_con_l_orario_italiano(
     riprova_alle: datetime, orario: str
 ) -> None:
-    rifiuto = Rifiutato(Motivo.CARICAMENTI, spesa=D(0), job_richiesti=1, riprova_alle=riprova_alle)
+    rifiuto = Rifiutato(
+        Motivo.CARICAMENTI, spesa=D(0), job_richiesti=1, limite=10, riprova_alle=riprova_alle
+    )
 
     assert messaggio_rifiuto(rifiuto) == (
         f"Hai caricato 10 file nell'ultima ora. Puoi riprovare alle {orario}."
@@ -323,7 +622,7 @@ def test_messaggio_dei_caricamenti_con_l_orario_italiano(
 
 
 def test_senza_orario_i_caricamenti_dicono_riprova_piu_tardi() -> None:
-    rifiuto = Rifiutato(Motivo.CARICAMENTI, spesa=D(0), job_richiesti=1)
+    rifiuto = Rifiutato(Motivo.CARICAMENTI, spesa=D(0), job_richiesti=1, limite=10)
 
     assert messaggio_rifiuto(rifiuto) == (
         "Hai caricato 10 file nell'ultima ora. Riprova più tardi."

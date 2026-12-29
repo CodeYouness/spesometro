@@ -3,7 +3,7 @@ punto 7)."""
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -11,12 +11,17 @@ import pytest
 from spesometro_core import Fonte
 from spesometro_core.categorie import Categoria
 from spesometro_core.enumerazioni import TipoDurata
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_db import crea_profilo, create_engine, create_session_factory
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.models import Flyer, Offer, Product, ProductAlias, ProductGroup
 from spesometro_db.revisione import cambia_gruppo, sposta_in_gruppo_nuovo
 from sqlalchemy import RowMapping, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+# Le correzioni qui non arrivano ai tetti: quelli li prova `test_riprova_offerte`.
+CONTROLLO = ControlloSpesa(LIMITI_DEFAULT, datetime(2026, 11, 25, 12, 0, tzinfo=UTC))
 
 type Fabbrica = async_sessionmaker[AsyncSession]
 VALIDA = (date(2026, 12, 1), date(2026, 12, 7))
@@ -183,7 +188,9 @@ async def test_cambia_gruppo_porta_le_offerte_del_prodotto_nel_gruppo_nuovo(
     sua, suo_gruppo = await _altro_utente(fabbrica)
 
     async with fabbrica() as session, session.begin():
-        assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=nuovo)
+        assert await cambia_gruppo(
+            session, user_id=io, product_id=latte, group_id=nuovo, controllo=CONTROLLO
+        )
 
     offerte = await _offerte(
         fabbrica,
@@ -229,7 +236,9 @@ async def test_cambia_gruppo_rifiutato_non_tocca_le_offerte(fabbrica: Fabbrica) 
 
     # Gruppo di un altro utente: nulla scritto, nemmeno sulle offerte.
     async with fabbrica() as session, session.begin():
-        assert not await cambia_gruppo(session, user_id=io, product_id=latte, group_id=suo_gruppo)
+        assert not await cambia_gruppo(
+            session, user_id=io, product_id=latte, group_id=suo_gruppo, controllo=CONTROLLO
+        )
     assert (await _offerte(fabbrica, offerta))[offerta]["group_id"] == vecchio
 
 
@@ -252,6 +261,7 @@ async def test_sposta_in_gruppo_nuovo_porta_le_offerte_del_prodotto(fabbrica: Fa
             user_id=io,
             product_id=latte,
             gruppo=GruppoNuovo("Latte UHT", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 7),
+            controllo=CONTROLLO,
         )
     assert nuovo is not None
 

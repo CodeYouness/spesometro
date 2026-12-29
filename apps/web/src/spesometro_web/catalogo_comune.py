@@ -1,7 +1,7 @@
 """Consegna del catalogo comune (ADR 0039), dalla passata oraria del worker.
 
-Eccezione dichiarata ad ADR 0030 («il worker non legge i limiti»): una consegna accoda un
-abbinamento pagato da noi senza che l'utente l'abbia chiesto, quindi si ferma ai tetti di spesa.
+Una consegna accoda un abbinamento pagato da noi senza un'azione dell'utente: non ha un ingresso
+dove controllare, quindi i tetti di spesa (ADR 0030) li legge qui il worker.
 """
 
 import logging

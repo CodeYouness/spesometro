@@ -19,6 +19,7 @@ from spesometro_db.sessioni import pulisci_sessioni
 from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
 from spesometro_web.catalogo_comune import consegna_catalogo
+from spesometro_web.guardrail import LetturaAllarme
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo_notturno import (
@@ -31,6 +32,7 @@ from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estraz
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.sessione import DURATA_SESSIONE
+from spesometro_web.spesa_modelli import IncorporatoreContato, ProviderContato
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -53,9 +55,10 @@ def registra_pagine(
     session_factory: FabbricaSessioni,
     storage: Storage,
     orologio: Orologio,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
 ) -> None:
-    """Caricamento e pagina del `Job`.
+    """Caricamento e pagina del `Job`. `posti`: quelli del processo (`limiti_file`).
 
     `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alla pagina di
     caricamento: il worker non lo legge.
@@ -63,6 +66,7 @@ def registra_pagine(
     pagina_caricamento.registra(
         session_factory=session_factory,
         storage=storage,
+        posti=posti,
         caricamento_acceso=caricamento_acceso,
         orologio=orologio,
     )
@@ -103,6 +107,11 @@ def crea_worker(
     `catalogo_user_id` (ADR 0039): l'account del catalogo comune; con lui la passata oraria
     consegna i suoi volantini agli altri account, demo esclusa. `None`, catalogo spento.
     """
+    provider = ProviderContato(provider)
+    if provider_testo is not None:
+        provider_testo = ProviderContato(provider_testo)
+    if incorporatore is not None:
+        incorporatore = IncorporatoreContato(incorporatore)
     esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
             esegui_estrazione,
@@ -134,7 +143,7 @@ def crea_worker(
             orologio=orologio,
             incorporatore=incorporatore,
         )
-        chiusure = volantini.chiusure(session_factory=session_factory)
+        chiusure = volantini.chiusure(session_factory=session_factory, orologio=orologio)
     else:
         chiusure = {}
     return Worker(
@@ -143,6 +152,7 @@ def crea_worker(
         orologio=orologio,
         chiusure=chiusure,
         priorita=PRIORITA_JOB,
+        allarme=LetturaAllarme(session_factory, orologio),
         pulizie=partial(
             _pulizie,
             session_factory=session_factory,
@@ -182,7 +192,8 @@ async def _pulizie(
     demo_user_id: uuid.UUID | None = None,
 ) -> None:
     """La passata oraria: scontrini, connettore, sessioni scadute, catalogo comune se è
-    acceso, poi volantini. Un errore in un passo non salta i successivi
+    acceso, poi volantini: l'abbinamento dei volantini finiti che non ne hanno mai avuto uno
+    (`recupera_abbinamenti`), poi scadenze e file. Un errore in un passo non salta i successivi
     (`CancelledError` sale)."""
     try:
         await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)
@@ -215,8 +226,21 @@ async def _pulizie(
         except Exception as errore:
             log.warning("Consegna del catalogo non riuscita: %s", type(errore).__name__)
     if storage_volantini is not None:
-        from spesometro_web.volantini.pulizie import esegui_pulizie_volantini
+        from spesometro_web.volantini.pulizie import (
+            esegui_pulizie_volantini,
+            recupera_abbinamenti,
+        )
 
+        try:
+            await recupera_abbinamenti(
+                session_factory,
+                adesso=adesso,
+                esclusi=() if demo_user_id is None else (demo_user_id,),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Recupero degli abbinamenti non riuscito: %s", type(errore).__name__)
         await esegui_pulizie_volantini(
             session_factory=session_factory, storage=storage_volantini, adesso=adesso
         )

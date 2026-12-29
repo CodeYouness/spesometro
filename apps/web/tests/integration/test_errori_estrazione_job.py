@@ -267,3 +267,32 @@ async def test_un_esecuzione_arrivata_tardi_non_tocca_la_bozza_ne_il_suo_origina
 
     assert await _job(fabbrica, job_id) == prima
     assert percorso in storage.oggetti
+
+
+async def test_un_tentativo_interrotto_dalla_rete_lascia_il_costo_delle_chiamate_riuscite(
+    fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    """La prima lettura non quadra e si paga, la correzione cade per la rete: il `Job` torna in
+    coda col suo costo, e l'esecuzione riuscita dopo aggiunge il proprio."""
+    job_id, _ = await _carica(fabbrica, storage)
+    non_quadra = risposta_finta({**SCONTRINO, "totale": "99.99"})
+    provider = ProviderFinto(
+        [non_quadra, httpx2.ConnectError("rete", request=RICHIESTA), risposta_finta(SCONTRINO)]
+    )
+    orologio = _Orologio()
+    worker = crea_worker(
+        session_factory=fabbrica, storage=storage, provider=provider, orologio=orologio
+    )
+
+    assert await worker.passo() is True
+    job = await _job(fabbrica, job_id)
+    assert job["stato"] == "pending"
+    speso = Decimal(job["risultato"]["costo_tentativi_usd"])
+    assert speso > 0
+
+    orologio.avanza(timedelta(minutes=5))
+    assert await worker.passo() is True
+    job = await _job(fabbrica, job_id)
+    assert job["stato"] == "done"
+    assert Decimal(job["risultato"]["costo_tentativi_usd"]) == speso
+    assert Decimal(job["risultato"]["costo_usd"]) == speso  # una chiamata, stessi token

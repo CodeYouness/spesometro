@@ -1,6 +1,8 @@
 """Pagina «Come funziona» (rifiniture 06): il grafo vero della lista in Mermaid, la pipeline, i
 guardrail; dietro il login; link nel piè di pagina e nel menu."""
 
+from decimal import Decimal
+
 import pytest
 from nicegui import ui
 from nicegui.testing import User
@@ -88,6 +90,17 @@ async def test_i_link_nel_piede_e_nel_menu(user: User, marker: str) -> None:
     await user.open("/lista")
 
     await user.should_see(marker=marker)
+
+
+def test_i_guardrail_dicono_i_limiti_in_vigore() -> None:
+    from spesometro_core.guardrail import Limiti
+    from spesometro_web.come_funziona.testi import guardrail
+
+    limiti = Limiti(Decimal("0.75"), Decimal(8), pagine_giorno=90, scontrini_giorno=4)
+    testo = " ".join(guardrail(limiti))
+
+    assert "0,75 $ al giorno per utente" in testo and "Oltre 8,00 $" in testo
+    assert "90 pagine di volantino, 4 scontrini e 60 domande" in testo
 
 
 def test_i_modelli_della_pipeline_vengono_dalla_configurazione() -> None:

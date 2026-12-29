@@ -4,11 +4,15 @@ from dataclasses import dataclass
 
 from spesometro_core.guardrail import (
     CARICAMENTI_ORA,
+    DOMANDE_GIORNO,
     QUOTA_DEMO_DOMANDE,
     QUOTA_DEMO_JOB,
-    TETTO_GLOBALE_USD,
-    TETTO_UTENTE_USD,
+    Limiti,
 )
+
+from spesometro_web.limiti_file import in_mb
+from spesometro_web.salvataggio.caricamento import DIMENSIONE_MASSIMA_BYTE
+from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE, PDF_MASSIMO_BYTE
 
 TITOLO = "Come funziona"
 INTRO = (
@@ -99,11 +103,25 @@ def _dollari(valore: object) -> str:
 
 
 TITOLO_GUARDRAIL = "Guardrail"
-GUARDRAIL = (
-    f"Tetto di spesa: {_dollari(TETTO_UTENTE_USD)} $ al giorno per utente, "
-    f"{_dollari(TETTO_GLOBALE_USD)} $ per tutti; oltre, l'app non chiama modelli fino a domani.",
-    f"Al massimo {CARICAMENTI_ORA} caricamenti all'ora; l'account demo ha {QUOTA_DEMO_JOB} "
-    f"lavori e {QUOTA_DEMO_DOMANDE} domande al giorno.",
+
+
+def guardrail(limiti: Limiti) -> tuple[str, ...]:
+    return (
+        f"Tetto di spesa: {_dollari(limiti.tetto_utente_usd)} $ al giorno per utente, contando "
+        f"anche i lavori in coda. Oltre {_dollari(limiti.allarme_globale_usd)} $ spesi da tutti "
+        "nello stesso giorno, l'app non chiama modelli fino a domani e i lavori in coda "
+        "aspettano.",
+        f"Ogni giorno: {limiti.pagine_giorno} pagine di volantino, {limiti.scontrini_giorno} "
+        f"scontrini e {DOMANDE_GIORNO} domande in chat; al massimo {CARICAMENTI_ORA} caricamenti "
+        f"all'ora. L'account demo ha {QUOTA_DEMO_JOB} lavori e {QUOTA_DEMO_DOMANDE} domande al "
+        "giorno.",
+        *_ALTRI_GUARDRAIL,
+    )
+
+
+_ALTRI_GUARDRAIL = (
+    f"Un caricamento pesa al massimo {in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto: "
+    f"{in_mb(DIMENSIONE_MASSIMA_BYTE)} per foto, {in_mb(PDF_MASSIMO_BYTE)} per un PDF.",
     "Lo schema dell'estrazione non chiede dati di pagamento; codici fiscali e numeri di carta "
     "letti per sbaglio sono cancellati prima di salvare o tracciare.",
     "Le tracce delle chiamate ai modelli non contengono input né output.",
