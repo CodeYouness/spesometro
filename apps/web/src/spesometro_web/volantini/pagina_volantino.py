@@ -31,9 +31,10 @@ from starlette.responses import RedirectResponse
 from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import (
-    INTERVALLO_IN_ATTESA_S,
     SENZA_QUOTA,
+    TESTO_ESTRAZIONE_IN_ATTESA,
     LetturaAllarme,
+    intervallo_di_rilettura,
     verifica_ammissione,
 )
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
@@ -55,7 +56,6 @@ from spesometro_web.volantini.testi import (
 
 log = logging.getLogger(__name__)
 
-INTERVALLO_AGGIORNAMENTO_S = 1.0
 PERCORSO_VOLANTINI = "/volantini"
 
 
@@ -85,7 +85,7 @@ def mostra_volantino(
     stato = stato_di(volantino)
     ui.label(testo_stato(stato, volantino.pagine.fallite)).mark("volantino-stato")
     if attende:
-        ui.label("Estrazione in attesa: limite di spesa di oggi raggiunto").mark("volantino-attesa")
+        ui.label(TESTO_ESTRAZIONE_IN_ATTESA).mark("volantino-attesa")
     if volantino.incluso:
         if volantino.riusate is not None:
             ui.label(testo_riusate(volantino.riusate)).mark("volantino-riusate")
@@ -125,9 +125,6 @@ def registra(
 
     async def in_attesa(volantino: VolantinoLetto) -> bool:
         return stato_di(volantino) is StatoVolantino.IN_LAVORAZIONE and await allarme()
-
-    def intervallo(attende: bool) -> float:
-        return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
 
     @ui.page(PREFISSO_VOLANTINO + "{flyer_id}")
     async def pagina_volantino(flyer_id: str) -> RedirectResponse | None:
@@ -216,11 +213,11 @@ def registra(
                 timer.cancel()
                 timer = None
             elif timer is not None:
-                timer.interval = intervallo(attende)
+                timer.interval = intervallo_di_rilettura(attende)
             elif in_corso:
-                timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
+                timer = ui.timer(intervallo_di_rilettura(attende), aggiorna, immediate=False)
 
         disegna(letto, attende)
         if stato_di(letto) is StatoVolantino.IN_LAVORAZIONE:
-            timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
+            timer = ui.timer(intervallo_di_rilettura(attende), aggiorna, immediate=False)
         return None

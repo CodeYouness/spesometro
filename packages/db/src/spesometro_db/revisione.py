@@ -547,7 +547,7 @@ async def cambia_gruppo(
     user_id: uuid.UUID,
     product_id: uuid.UUID,
     group_id: uuid.UUID,
-    controllo: ControlloSpesa | None = None,
+    controllo: ControlloSpesa,
 ) -> bool:
     """Sposta il prodotto `auto` dell'utente nel suo gruppo `group_id` e lo porta a `rivisto`.
 
@@ -585,7 +585,7 @@ async def sposta_in_gruppo_nuovo(
     user_id: uuid.UUID,
     product_id: uuid.UUID,
     gruppo: GruppoNuovo,
-    controllo: ControlloSpesa | None = None,
+    controllo: ControlloSpesa,
 ) -> uuid.UUID | None:
     """Crea il gruppo nuovo (`leggi_gruppo_nuovo`) con `unità_base` e formato di riferimento del
     prodotto, ci sposta il prodotto `auto` dell'utente e lo porta a `rivisto`; restituisce l'id

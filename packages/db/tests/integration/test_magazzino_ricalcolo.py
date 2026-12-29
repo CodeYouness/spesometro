@@ -6,13 +6,15 @@ Postgres usa e getta; gruppi, prodotti e scontrini sintetici inseriti direttamen
 
 import uuid
 from collections.abc import AsyncIterator
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
 import pytest
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.magazzino import Acquisto
 from spesometro_db import create_engine, create_session_factory
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.magazzino import acquisti_dei_gruppi, ricalcola_magazzino
 from spesometro_db.models import InventoryItem, ProductAlias
 from spesometro_db.revisione import cambia_gruppo, rifiuta_abbinamento
@@ -28,6 +30,9 @@ from packages.db.tests.integration.dati_magazzino import (
     scontrino,
     utente,
 )
+
+# Le correzioni qui non arrivano ai tetti: quelli li prova `test_riprova_offerte`.
+CONTROLLO = ControlloSpesa(LIMITI_DEFAULT, datetime(2026, 11, 25, 12, 0, tzinfo=UTC))
 
 
 @pytest.fixture
@@ -283,7 +288,9 @@ async def test_il_gruppo_che_perde_tutte_le_righe_perde_la_sua_voce_e_quello_d_a
 
     async with fabbrica() as session, session.begin():
         assert await rifiuta_abbinamento(session, user_id=io, alias_id=alias_id) is True
-        assert await cambia_gruppo(session, user_id=io, product_id=bianco, group_id=dessert)
+        assert await cambia_gruppo(
+            session, user_id=io, product_id=bianco, group_id=dessert, controllo=CONTROLLO
+        )
     await _ricalcola(fabbrica, io)
 
     assert set(await _inventario(fabbrica, io)) == {dessert}

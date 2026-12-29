@@ -17,6 +17,7 @@ from spesometro_db import accoda, crea_profilo
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from spesometro_web.matching import TIPO_MATCHING, payload_matching
 from spesometro_web.revisione import messe_da_parte
+from spesometro_web.revisione.messe_da_parte import EsitoRimessa
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert, select, update
@@ -94,7 +95,7 @@ async def test_e_un_prodotto_rimette_la_riga_e_accoda_il_matching_del_suo_scontr
         await messe_da_parte.rimetti_da_abbinare(
             fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
         )
-        is True
+        is EsitoRimessa.RIMESSA
     )
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
@@ -116,7 +117,7 @@ async def test_con_un_matching_gia_in_corso_non_si_accoda_un_secondo_job(
         await messe_da_parte.rimetti_da_abbinare(
             fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
         )
-        is True
+        is EsitoRimessa.RIMESSA
     )
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
@@ -137,7 +138,7 @@ async def test_un_matching_fallito_non_impedisce_di_accodarne_uno_nuovo(
         await messe_da_parte.rimetti_da_abbinare(
             fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
         )
-        is True
+        is EsitoRimessa.RIMESSA
     )
 
     assert [j[0] for j in await _jobs(fabbrica)] == ["failed", "pending"]
@@ -153,7 +154,7 @@ async def test_la_riga_di_un_altro_utente_non_si_tocca_e_non_si_accoda_nulla(
         await messe_da_parte.rimetti_da_abbinare(
             fabbrica, user_id=UID, receipt_line_id=sua, adesso=ADESSO
         )
-        is False
+        is EsitoRimessa.NON_DA_PARTE
     )
 
     assert tuple(await _riga(fabbrica, sua)) == (None, True, False)

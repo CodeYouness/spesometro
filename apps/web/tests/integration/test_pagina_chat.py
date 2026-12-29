@@ -367,6 +367,54 @@ async def test_una_risposta_alla_volta_anche_riaprendo_la_pagina(
     assert len(lento.chiamate) == 2
 
 
+async def test_dopo_un_errore_imprevisto_si_puo_chiedere_di_nuovo(
+    provider: ProviderChatFinto,
+    user: User,
+    fabbrica: Fabbrica,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    async def guasto(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("guasto imprevisto")
+
+    await entra(user)
+    await user.open(PERCORSO)
+    with monkeypatch.context() as finto:
+        finto.setattr("spesometro_web.chat.pagina.rispondi", guasto)
+        await _chiedi(user, "Prima domanda")
+        for _ in range(ATTESA):
+            if "guasto imprevisto" in caplog.text:
+                break
+            await asyncio.sleep(0.1)
+    assert "guasto imprevisto" in caplog.text
+    await user.should_not_see(marker="sto-cercando", retries=ATTESA)
+    caplog.clear()  # l'errore è atteso: il controllo del `user` di NiceGUI non deve vederlo
+    _programma(provider, risposta_testo("Seconda risposta."))
+
+    await _chiedi(user, "Seconda domanda")
+
+    await user.should_see("Seconda risposta.", retries=ATTESA)
+
+
+async def test_dopo_una_risposta_cancellata_si_puo_chiedere_di_nuovo(
+    lento: ProviderLento, user: User, fabbrica: Fabbrica
+) -> None:
+    _programma(lento, risposta_testo("Prima risposta."), risposta_testo("Seconda risposta."))
+    await entra(user)
+    await user.open(PERCORSO)
+    await _chiedi(user, "Prima domanda")
+    await user.should_see(marker="sto-cercando", retries=ATTESA)
+
+    [risposta] = [t for t in asyncio.all_tasks() if t.get_name() == "chat"]
+    risposta.cancel()
+    await user.should_not_see(marker="sto-cercando", retries=ATTESA)
+    lento.via.set()
+    await _chiedi(user, "Seconda domanda")
+
+    await user.should_see("Seconda risposta.", retries=ATTESA)
+    assert await _messaggi(fabbrica) == 2
+
+
 async def test_la_sessantunesima_domanda_del_giorno_e_rifiutata(
     provider: ProviderChatFinto, user: User, fabbrica: Fabbrica
 ) -> None:

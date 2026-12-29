@@ -5,7 +5,7 @@ import uuid
 from fastapi import FastAPI
 from nicegui import app as nicegui_app
 from nicegui import ui
-from spesometro_core.guardrail import LIMITI_DEFAULT, Limiti
+from spesometro_core.guardrail import Limiti
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
 from spesometro_db.coda import FabbricaSessioni
 
@@ -59,6 +59,7 @@ def mount_ui(
     session_factory: FabbricaSessioni,
     storage: Storage,
     storage_volantini: Storage,
+    limiti: Limiti,
     orologio: Orologio = orologio_utc,
     caricamento_acceso: bool = True,
     caricamento_volantini_acceso: bool = True,
@@ -77,7 +78,6 @@ def mount_ui(
     connettore_mcp: Connettore | None = None,
     archivio_sessioni: ArchivioSessioni | None = None,
     solo_https: bool = False,
-    limiti: Limiti = LIMITI_DEFAULT,
     catalogo_user_id: uuid.UUID | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
@@ -103,7 +103,8 @@ def mount_ui(
     percorsi danno 404 e il menu non ne parla. `archivio_sessioni` (ADR 0042) tiene le sessioni
     aperte oltre il container: di default su Postgres. `solo_https`: il cookie di sessione non
     viaggia mai in chiaro (in produzione). `limiti` (ADR 0030) vale per ogni ingresso e per il
-    worker; `catalogo_user_id` è l'account del catalogo comune, con la sua quota di pagine.
+    worker, senza default; `catalogo_user_id` è l'account del catalogo comune, con la sua quota
+    di pagine.
     """
     imposta_limiti(limiti, catalogo_user_id=catalogo_user_id)
     imposta_account_demo(

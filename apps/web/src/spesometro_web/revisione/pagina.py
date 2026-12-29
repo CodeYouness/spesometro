@@ -73,7 +73,7 @@ from spesometro_web.revisione.dialoghi import (
     pulsante_cambia_prodotto,
     pulsante_correggi,
 )
-from spesometro_web.revisione.messe_da_parte import rimetti_da_abbinare
+from spesometro_web.revisione.messe_da_parte import EsitoRimessa, rimetti_da_abbinare
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
 from spesometro_web.sessione import utente_corrente_id
@@ -257,7 +257,7 @@ def _mostra_messa_da_parte(riga: RigaMessaDaParte, contesto: ContestoRevisione) 
 
     async def e_un_prodotto() -> None:
         try:
-            rimessa = await rimetti_da_abbinare(
+            esito = await rimetti_da_abbinare(
                 contesto.session_factory,
                 user_id=contesto.user_id,
                 receipt_line_id=riga.id,
@@ -267,10 +267,10 @@ def _mostra_messa_da_parte(riga: RigaMessaDaParte, contesto: ContestoRevisione) 
             log.warning("«È un prodotto» non riuscito: %s", type(errore).__name__)
             ui.notify(MESSAGGIO_ERRORE_RIMESSA, type="negative")
             return
-        if isinstance(rimessa, Rifiutato):
-            ui.notify(messaggio_rifiuto(rimessa))
+        if isinstance(esito, Rifiutato):
+            ui.notify(messaggio_rifiuto(esito))
             return
-        if rimessa:
+        if esito is EsitoRimessa.RIMESSA:
             ui.notify(MESSAGGIO_RIMESSA)
         await contesto.aggiorna()
 

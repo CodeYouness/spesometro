@@ -43,6 +43,18 @@ def test_un_guasto_avvisa_una_volta_e_di_nuovo_se_torna():
     assert da_avvisare([FALLITO], stato)[0] == [FALLITO]
 
 
+def test_la_spesa_di_un_giorno_avvisa_una_volta_anche_se_poi_arriva_all_allarme():
+    vicina, raggiunto = Guasto("spesa:2026-12-25", "80%"), Guasto("allarme:2026-12-25", "100%")
+    nuovi, stato = da_avvisare([vicina], set())
+    assert nuovi == [vicina]
+    nuovi, stato = da_avvisare([raggiunto], stato)
+    assert (nuovi, stato) == ([], {raggiunto.chiave})
+    assert da_avvisare([vicina], stato)[0] == []  # allarme alzato nella giornata
+    domani = Guasto("allarme:2026-12-26", "100%")
+    assert da_avvisare([domani], stato)[0] == [domani]
+    assert da_avvisare([raggiunto], set())[0] == [raggiunto]
+
+
 def test_col_database_giu_i_guasti_gia_avvisati_restano():
     giu = Guasto("database", "Database non leggibile")
     nuovi, stato = da_avvisare([giu], {FALLITO.chiave, "sito"}, database_letto=False)

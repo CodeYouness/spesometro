@@ -34,9 +34,11 @@ from spesometro_web.demo import e_account_demo
 SENZA_QUOTA = FUORI_QUOTA
 # Ogni quanto si rilegge se la spesa di oggi ha raggiunto l'allarme globale.
 VALIDITA_ALLARME = timedelta(minutes=1)
-# Ogni quanto una pagina di stato rilegge il suo lavoro mentre la coda aspetta l'allarme: può
+# Ogni quanto una pagina di stato rilegge il suo lavoro; mentre la coda aspetta l'allarme, che può
 # durare ore, un secondo sarebbe sprecato.
+INTERVALLO_AGGIORNAMENTO_S = 1.0
 INTERVALLO_IN_ATTESA_S = 30.0
+TESTO_ESTRAZIONE_IN_ATTESA = "Estrazione in attesa: limite di spesa di oggi raggiunto"
 
 _limiti = LIMITI_DEFAULT
 _catalogo_user_id: uuid.UUID | None = None
@@ -55,6 +57,11 @@ def limiti_di(user_id: uuid.UUID) -> Limiti:
     if user_id == _catalogo_user_id:
         return replace(_limiti, pagine_giorno=_limiti.pagine_catalogo)
     return _limiti
+
+
+def intervallo_di_rilettura(attende: bool) -> float:
+    """In secondi; `attende`: il lavoro aspetta che rientri l'allarme globale di spesa."""
+    return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
 
 
 def controllo_spesa(user_id: uuid.UUID, adesso: datetime) -> ControlloSpesa:

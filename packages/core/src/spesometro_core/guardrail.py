@@ -126,7 +126,7 @@ class Consumo:
     preparazioni_aperte: int = 0
 
     @property
-    def spesa_prevista_utente(self) -> Decimal:
+    def spesa_per_il_tetto(self) -> Decimal:
         """Pagato di oggi più previsto della coda: ciò che guarda il tetto dell'utente."""
         return self.spesa_utente + self.previsto_utente
 
@@ -169,7 +169,7 @@ def conferma_scontrino(righe: int) -> Richiesta:
 
 
 class Motivo(StrEnum):
-    TETTO_GLOBALE = "tetto_globale"
+    ALLARME_GLOBALE = "allarme_globale"
     TETTO_UTENTE = "tetto_utente"
     QUOTA_DEMO = "quota_demo"
     QUOTA_DEMO_DOMANDE = "quota_demo_domande"
@@ -190,7 +190,9 @@ class Ammesso:
 class Rifiutato:
     """L'azione è rifiutata: `spesa` è quella del tetto in causa (pagata da tutti per l'allarme
     globale, dell'utente col previsto altrimenti), `limite` il valore del limite in causa,
-    `rimasti` quanto ne resta oggi, `riprova_alle` l'istante in cui si libera un caricamento."""
+    `rimasti` quanto ne resta oggi, `riprova_alle` l'istante in cui si libera un caricamento.
+    `per_la_coda`: a passare il tetto dell'utente è il previsto dei suoi lavori in coda, e senza
+    quelli l'azione ci starebbe."""
 
     motivo: Motivo
     spesa: Decimal
@@ -198,10 +200,11 @@ class Rifiutato:
     limite: Decimal | int
     rimasti: int = 0
     riprova_alle: datetime | None = None
+    per_la_coda: bool = False
 
     @property
     def per_spesa(self) -> bool:
-        return self.motivo in (Motivo.TETTO_GLOBALE, Motivo.TETTO_UTENTE)
+        return self.motivo in (Motivo.ALLARME_GLOBALE, Motivo.TETTO_UTENTE)
 
 
 type Ammissione = Ammesso | Rifiutato
@@ -221,22 +224,30 @@ def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool, limiti: Li
         *,
         rimasti: int = 0,
         riprova_alle: datetime | None = None,
+        per_la_coda: bool = False,
     ) -> Rifiutato:
         spesa = (
             consumo.spesa_globale
-            if motivo is Motivo.TETTO_GLOBALE
-            else consumo.spesa_prevista_utente
+            if motivo is Motivo.ALLARME_GLOBALE
+            else consumo.spesa_per_il_tetto
         )
-        return Rifiutato(motivo, spesa, richiesta.job_llm, limite, rimasti, riprova_alle)
+        return Rifiutato(
+            motivo, spesa, richiesta.job_llm, limite, rimasti, riprova_alle, per_la_coda
+        )
 
     if consumo.spesa_globale >= limiti.allarme_globale_usd:
-        return rifiutato(Motivo.TETTO_GLOBALE, limiti.allarme_globale_usd)
-    prevista = consumo.spesa_prevista_utente
-    if (
-        prevista >= limiti.tetto_utente_usd
-        or prevista + richiesta.spesa_stimata > limiti.tetto_utente_usd
-    ):
-        return rifiutato(Motivo.TETTO_UTENTE, limiti.tetto_utente_usd)
+        return rifiutato(Motivo.ALLARME_GLOBALE, limiti.allarme_globale_usd)
+
+    def oltre_il_tetto(spesa: Decimal) -> bool:
+        tetto = limiti.tetto_utente_usd
+        return spesa >= tetto or spesa + richiesta.spesa_stimata > tetto
+
+    if oltre_il_tetto(consumo.spesa_per_il_tetto):
+        return rifiutato(
+            Motivo.TETTO_UTENTE,
+            limiti.tetto_utente_usd,
+            per_la_coda=not oltre_il_tetto(consumo.spesa_utente),
+        )
     if demo:
         if richiesta.domanda_chat and consumo.domande_oggi >= QUOTA_DEMO_DOMANDE:
             return rifiutato(Motivo.QUOTA_DEMO_DOMANDE, QUOTA_DEMO_DOMANDE)
@@ -274,8 +285,13 @@ def _dollari(importo: Decimal | int) -> str:
 def messaggio_rifiuto(rifiuto: Rifiutato) -> str:
     """Il messaggio per l'utente: quale limite e quando riprovare (ora italiana)."""
     match rifiuto.motivo:
-        case Motivo.TETTO_GLOBALE:
+        case Motivo.ALLARME_GLOBALE:
             return "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
+        case Motivo.TETTO_UTENTE if rifiuto.per_la_coda:
+            return (
+                "Coi lavori che hai in coda arrivi al limite di spesa di oggi "
+                f"({_dollari(rifiuto.limite)} $). Aspetta che finiscano e riprova."
+            )
         case Motivo.TETTO_UTENTE:
             return (
                 f"Hai raggiunto il limite di spesa di oggi ({_dollari(rifiuto.limite)} $). "

@@ -261,7 +261,8 @@ async def abbina_scontrino(
     `provider` è il modello di testo (`TEXT_PROVIDER`), chiamato senza immagini con le sole
     righe: mai data, ora o totale. Un blocco con output non valido, rifiuto o risposta troncata
     si richiede diviso in due, poi lascia da abbinare le sue righe; gli altri proseguono.
-    `controllo`: i tetti di spesa per la riprova delle offerte che un gruppo nuovo accoda.
+    `controllo`: i tetti di spesa per la riprova delle offerte che un gruppo nuovo accoda. `None`
+    significa nessun controllo, solo per eval e strumenti: l'app lo passa sempre.
     """
     async with session_factory() as session:
         scontrino = await scontrino_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)

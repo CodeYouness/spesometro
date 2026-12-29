@@ -51,7 +51,7 @@ Qui sotto gli stessi 42 file raggruppati per tema. Per un primo giro bastano 000
 | [0008](0008-login-lato-server.md) | Login lato server, niente JWKS |
 | [0042](0042-sessione-su-postgres.md) | Le sessioni aperte anche su Postgres, così reggono ai deploy |
 | [0038](0038-connettore-mcp.md) | Connettore MCP con OAuth proprio: l'assistente dell'utente legge i suoi dati e crea bozze di scontrini |
-| [0030](0030-guardrail-contati-dai-job.md) | Guardrail contati dai `Job`: tetti di spesa, quota demo e caricamenti all'ora controllati solo agli ingressi |
+| [0030](0030-guardrail-contati-dai-job.md) | Guardrail contati dai `Job`: tetti di spesa, quote e caricamenti all'ora controllati agli ingressi; sopra l'allarme globale anche il worker aspetta (precisazione del 29/12) |
 | [0028](0028-account-demo-sintetico.md) | Account demo con storico sintetico generato da script |
 
 ## Dati e schema

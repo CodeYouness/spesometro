@@ -142,20 +142,20 @@ def test_tetto_utente_al_bordo(spesa: str, ammesso: bool) -> None:
 
 
 @pytest.mark.parametrize(("spesa", "ammesso"), [("4.99", True), ("5.00", False)])
-def test_tetto_globale_al_bordo(spesa: str, ammesso: bool) -> None:
+def test_allarme_globale_al_bordo(spesa: str, ammesso: bool) -> None:
     esito = ammissione(_consumo(spesa_globale=spesa), RIPROVA, demo=False)
 
     assert (esito == Ammesso()) is ammesso
     if not ammesso:
         assert isinstance(esito, Rifiutato)
-        assert esito.motivo is Motivo.TETTO_GLOBALE
+        assert esito.motivo is Motivo.ALLARME_GLOBALE
 
 
-def test_il_tetto_globale_viene_prima_di_quello_dell_utente() -> None:
+def test_l_allarme_globale_viene_prima_di_quello_dell_utente() -> None:
     esito = ammissione(_consumo(spesa_utente="1.00", spesa_globale="5.00"), RIPROVA, demo=False)
 
     assert isinstance(esito, Rifiutato)
-    assert esito.motivo is Motivo.TETTO_GLOBALE
+    assert esito.motivo is Motivo.ALLARME_GLOBALE
 
 
 def test_il_rifiuto_per_spesa_porta_la_spesa() -> None:
@@ -277,7 +277,7 @@ def test_le_domande_della_demo_non_consumano_la_quota_dei_job() -> None:
 
 @pytest.mark.parametrize(
     ("spesa_utente", "spesa_globale", "motivo"),
-    [("1.00", "1.00", Motivo.TETTO_UTENTE), ("0.10", "5.00", Motivo.TETTO_GLOBALE)],
+    [("1.00", "1.00", Motivo.TETTO_UTENTE), ("0.10", "5.00", Motivo.ALLARME_GLOBALE)],
 )
 def test_la_domanda_rispetta_i_tetti_di_spesa(
     spesa_utente: str, spesa_globale: str, motivo: Motivo
@@ -431,7 +431,7 @@ def test_ordine_dei_controlli() -> None:
         pieno = replace(pieno, **libera)
 
     assert motivi == [
-        Motivo.TETTO_GLOBALE,
+        Motivo.ALLARME_GLOBALE,
         Motivo.TETTO_UTENTE,
         Motivo.QUOTA_SCONTRINI,
         Motivo.BOZZE_APERTE,
@@ -499,8 +499,8 @@ def test_la_sentinella_legge_il_solo_allarme() -> None:
 # --- Messaggi ---------------------------------------------------------------------------------
 
 
-def test_messaggio_del_tetto_globale() -> None:
-    rifiuto = Rifiutato(Motivo.TETTO_GLOBALE, spesa=D("5.10"), job_richiesti=1, limite=D(5))
+def test_messaggio_dell_allarme_globale() -> None:
+    rifiuto = Rifiutato(Motivo.ALLARME_GLOBALE, spesa=D("5.10"), job_richiesti=1, limite=D(5))
 
     assert messaggio_rifiuto(rifiuto) == (
         "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
@@ -512,6 +512,31 @@ def test_messaggio_del_tetto_utente() -> None:
 
     assert messaggio_rifiuto(rifiuto) == (
         "Hai raggiunto il limite di spesa di oggi (1,50 $). Riprova domani."
+    )
+
+
+@pytest.mark.parametrize(
+    ("pagato", "previsto", "pagine", "per_la_coda"),
+    [
+        ("0.40", "0.60", 0, True),
+        ("0.90", "0.05", 20, True),  # senza la coda le 20 pagine (0,06 $) ci starebbero
+        ("0.95", "0.01", 20, False),  # le 20 pagine non ci stanno comunque
+        ("1.00", "0.60", 0, False),
+    ],
+)
+def test_il_tetto_raggiunto_dalla_coda_chiede_di_aspettare_non_di_tornare_domani(
+    pagato: str, previsto: str, pagine: int, per_la_coda: bool
+) -> None:
+    consumo = _consumo(spesa_utente=pagato, previsto_utente=D(previsto))
+    esito = ammissione(consumo, conferma_volantino(pagine), demo=False)
+
+    assert isinstance(esito, Rifiutato)
+    assert esito.motivo is Motivo.TETTO_UTENTE
+    assert messaggio_rifiuto(esito) == (
+        "Coi lavori che hai in coda arrivi al limite di spesa di oggi (1,00 $). "
+        "Aspetta che finiscano e riprova."
+        if per_la_coda
+        else "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
     )
 
 

@@ -9,7 +9,7 @@ come li scrive il matching (`stato` `auto`). Dati sintetici.
 import itertools
 import uuid
 from collections.abc import AsyncIterator
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -17,10 +17,12 @@ import pytest
 from spesometro_core import Catena, TipoDurata
 from spesometro_core.categorie import Categoria
 from spesometro_core.decisione_matching import Passo
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.matching_modello import GruppoNuovo
 from spesometro_core.provider.finto import ProviderFinto
 from spesometro_db import crea_profilo, create_engine, create_session_factory
 from spesometro_db.catalogo import candidati_simili, scontrino_da_abbinare
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.matching import abbina_scontrino
 from spesometro_db.models import Job, Product, ProductAlias, ProductGroup, Receipt, ReceiptLine
 from spesometro_db.revisione import (
@@ -48,6 +50,9 @@ from spesometro_db.revisione import (
 )
 from sqlalchemy import func, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+# Le correzioni qui non arrivano ai tetti: quelli li prova `test_riprova_offerte`.
+CONTROLLO = ControlloSpesa(LIMITI_DEFAULT, datetime(2026, 11, 25, 12, 0, tzinfo=UTC))
 
 type Fabbrica = async_sessionmaker[AsyncSession]
 
@@ -585,11 +590,21 @@ async def test_spostare_un_prodotto_in_un_gruppo_con_la_stessa_unita_base_lo_por
     latte = await _prodotto(fabbrica, io, vecchio, dimensione_stimata=True)
 
     async with fabbrica() as session, session.begin():
-        assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=al_kg) is False
+        assert (
+            await cambia_gruppo(
+                session, user_id=io, product_id=latte, group_id=al_kg, controllo=CONTROLLO
+            )
+            is False
+        )
     assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("auto", vecchio, True)
 
     async with fabbrica() as session, session.begin():
-        assert await cambia_gruppo(session, user_id=io, product_id=latte, group_id=nuovo) is True
+        assert (
+            await cambia_gruppo(
+                session, user_id=io, product_id=latte, group_id=nuovo, controllo=CONTROLLO
+            )
+            is True
+        )
     # Rivisto, ma il formato stimato non è stato mostrato: resta stimato e da completare.
     assert tuple(await _gruppo_del_prodotto(fabbrica, latte)) == ("rivisto", nuovo, True)
     assert latte not in [e.id for e in await _elenco(fabbrica, io)]
@@ -640,9 +655,11 @@ async def test_un_gruppo_nuovo_prende_la_durata_della_categoria_o_quella_scelta(
 
     async with fabbrica() as session, session.begin():
         primo = await sposta_in_gruppo_nuovo(
-            session, user_id=io, product_id=latte, gruppo=di_default
+            session, user_id=io, product_id=latte, gruppo=di_default, controllo=CONTROLLO
         )
-        secondo = await sposta_in_gruppo_nuovo(session, user_id=io, product_id=panna, gruppo=scelta)
+        secondo = await sposta_in_gruppo_nuovo(
+            session, user_id=io, product_id=panna, gruppo=scelta, controllo=CONTROLLO
+        )
 
     assert primo is not None and secondo is not None
     gruppo = await _gruppo_letto(fabbrica, primo)
@@ -664,13 +681,22 @@ async def test_gruppi_e_prodotti_dell_altro_utente_non_si_toccano(fabbrica: Fabb
 
     async with fabbrica() as session, session.begin():
         assert (
-            await cambia_gruppo(session, user_id=io, product_id=mio, group_id=suo_gruppo) is False
+            await cambia_gruppo(
+                session, user_id=io, product_id=mio, group_id=suo_gruppo, controllo=CONTROLLO
+            )
+            is False
         )
         assert (
-            await cambia_gruppo(session, user_id=io, product_id=suo, group_id=mio_gruppo) is False
+            await cambia_gruppo(
+                session, user_id=io, product_id=suo, group_id=mio_gruppo, controllo=CONTROLLO
+            )
+            is False
         )
         assert (
-            await sposta_in_gruppo_nuovo(session, user_id=io, product_id=suo, gruppo=gruppo) is None
+            await sposta_in_gruppo_nuovo(
+                session, user_id=io, product_id=suo, gruppo=gruppo, controllo=CONTROLLO
+            )
+            is None
         )
 
     assert tuple(await _gruppo_del_prodotto(fabbrica, mio)) == ("auto", mio_gruppo, False)

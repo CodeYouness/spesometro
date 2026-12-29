@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from spesometro_core.chat import MESSAGGIO_TRONCATA
 from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
@@ -111,7 +112,7 @@ async def test_spesa_oltre_l_ottanta_per_cento(fabbrica, user_id):
 
 
 async def test_due_errori_della_chat_nel_giorno(fabbrica, user_id):
-    async def errore():
+    async def errore(testo="testo sintetico"):
         async with fabbrica() as session, session.begin():
             conversazione = await apri_conversazione(session, user_id=user_id)
             await session.execute(
@@ -119,13 +120,15 @@ async def test_due_errori_della_chat_nel_giorno(fabbrica, user_id):
                     user_id=user_id,
                     conversation_id=conversazione,
                     ruolo="assistente",
-                    testo="testo sintetico",
+                    testo=testo,
                     errore=True,
                     creato_il=ADESSO,
                 )
             )
 
     await errore()
+    # Una risposta troncata l'utente la vede già spiegata: non è un guasto del servizio.
+    await errore(MESSAGGIO_TRONCATA)
     assert await _chiavi(fabbrica) == []
     await errore()
     assert await _chiavi(fabbrica) == ["chat:2026-12-25"]
@@ -141,10 +144,64 @@ async def test_sopra_l_allarme_una_chiave_sola_e_l_attesa_non_e_un_guasto(fabbri
     assert await _chiavi(fabbrica) == ["fermo:ricalcolo_magazzino", "allarme:2026-12-25"]
 
 
-async def test_dopo_un_giorno_sopra_l_allarme_la_coda_ha_due_ore_per_ripartire(fabbrica, user_id):
-    sera = datetime(2026, 12, 25, 20, 0, tzinfo=UTC)
-    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "5.00"}, creato_il=sera)
-    await _job(fabbrica, user_id, stato="pending", creato_il=sera)
-    mezzanotte = datetime(2026, 12, 25, 23, 0, tzinfo=UTC)  # in Italia
-    assert await _chiavi(fabbrica, mezzanotte + timedelta(minutes=119)) == []
-    assert await _chiavi(fabbrica, mezzanotte + timedelta(hours=2)) == ["fermo:matching_scontrino"]
+async def test_sopra_l_allarme_un_lavoro_interrotto_resta_un_guasto(fabbrica, user_id):
+    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "5.00"})
+    await _job(fabbrica, user_id, stato="pending", creato_il=ADESSO - timedelta(hours=3))
+    await _job(
+        fabbrica,
+        user_id,
+        tipo="matching_volantino",
+        stato="running",
+        lease_scade_il=ADESSO - timedelta(hours=1),
+    )
+    assert await _chiavi(fabbrica) == ["fermo:matching_volantino", "allarme:2026-12-25"]
+
+
+SERA = datetime(2026, 12, 25, 20, 0, tzinfo=UTC)
+NOTTE = datetime(2026, 12, 26, 2, 30, tzinfo=UTC)  # le 3:30 in Italia, il giorno dopo
+
+
+async def _coda_dalla_sera_dell_allarme(fabbrica: Fabbrica, user_id: uuid.UUID) -> None:
+    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "5.00"}, creato_il=SERA)
+    for tipo in ("matching_scontrino", "matching_volantino", "estrazione_pagina_volantino"):
+        await _job(fabbrica, user_id, tipo=tipo, stato="pending", creato_il=SERA)
+
+
+def _pagato(quando: datetime) -> dict[str, str]:
+    return {"costo_usd": "0.01", "pagato_il": quando.strftime("%Y-%m-%dT%H:%M:%SZ")}
+
+
+@pytest.mark.parametrize(
+    "in_moto",
+    [
+        {"stato": "done", "risultato": _pagato(NOTTE - timedelta(minutes=119))},
+        {"stato": "running", "lease_scade_il": NOTTE + timedelta(minutes=4)},
+    ],
+    ids=["chiuso_da_poco", "in_esecuzione"],
+)
+async def test_il_giorno_dopo_l_allarme_una_coda_lunga_che_avanza_non_e_un_guasto(
+    fabbrica, user_id, in_moto
+):
+    await _coda_dalla_sera_dell_allarme(fabbrica, user_id)
+    await _job(fabbrica, user_id, tipo="estrazione_pagina_volantino", creato_il=SERA, **in_moto)
+    assert await _chiavi(fabbrica, NOTTE) == []
+
+
+async def test_dopo_un_giorno_sopra_l_allarme_la_coda_che_non_riparte_e_un_guasto(
+    fabbrica, user_id
+):
+    await _coda_dalla_sera_dell_allarme(fabbrica, user_id)
+    # Né un lavoro chiuso prima della soglia né il ricalcolo dicono che la coda avanza.
+    await _job(
+        fabbrica,
+        user_id,
+        stato="done",
+        creato_il=SERA,
+        risultato=_pagato(NOTTE - timedelta(minutes=121)),
+    )
+    await _job(fabbrica, user_id, tipo="ricalcolo_magazzino", stato="done", creato_il=NOTTE)
+    assert await _chiavi(fabbrica, NOTTE) == [
+        "fermo:estrazione_pagina_volantino",
+        "fermo:matching_scontrino",
+        "fermo:matching_volantino",
+    ]

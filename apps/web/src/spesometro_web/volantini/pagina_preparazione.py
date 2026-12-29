@@ -41,9 +41,9 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import (
-    INTERVALLO_IN_ATTESA_S,
     SENZA_QUOTA,
     LetturaAllarme,
+    intervallo_di_rilettura,
     verifica_ammissione,
 )
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
@@ -65,7 +65,6 @@ from spesometro_web.volantini.testi import (
 log = logging.getLogger(__name__)
 
 PREFISSO_VOLANTINO = "/volantini/"
-INTERVALLO_AGGIORNAMENTO_S = 1.0
 IN_CORSO = frozenset({StatoJob.PENDING.value, StatoJob.RUNNING.value})
 
 MESSAGGI_STATO = {
@@ -147,9 +146,9 @@ def registra(
     allarme = LetturaAllarme(session_factory, orologio)
 
     async def intervallo(preparazione: PreparazioneLetta) -> float:
-        """Ogni quanto rileggere: di rado mentre la coda aspetta l'allarme di spesa."""
-        attende = preparazione.stato == StatoJob.PENDING.value and await allarme()
-        return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
+        return intervallo_di_rilettura(
+            preparazione.stato == StatoJob.PENDING.value and await allarme()
+        )
 
     @ui.page(PREFISSO_PREPARAZIONE + "{job_id}")
     async def pagina_preparazione(job_id: str) -> RedirectResponse | None:
@@ -164,7 +163,7 @@ def registra(
             return None
         try:
             letta = await preparazione_letta(session_factory, user_id=user_id, job_id=id_job)
-            ogni_s = INTERVALLO_AGGIORNAMENTO_S if letta is None else await intervallo(letta)
+            ogni_s = await intervallo(letta) if letta else intervallo_di_rilettura(False)
         except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
             log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
             pagina_non_disponibile()

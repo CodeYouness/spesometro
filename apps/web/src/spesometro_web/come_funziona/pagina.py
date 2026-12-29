@@ -4,7 +4,7 @@ Selettori: `pipeline`, `passo-<n>`, `grafo-lista`, `guardrail`.
 """
 
 from nicegui import ui
-from spesometro_core.guardrail import LIMITI_DEFAULT, Limiti
+from spesometro_core.guardrail import Limiti
 from starlette.responses import RedirectResponse
 
 from spesometro_web.come_funziona import testi
@@ -16,7 +16,7 @@ from spesometro_web.stile.componenti import etichetta, titolo, titolo_sezione
 PERCORSO_COME_FUNZIONA = COME_FUNZIONA
 
 
-def registra(*, modelli: testi.ModelliInUso | None = None, limiti: Limiti = LIMITI_DEFAULT) -> None:
+def registra(*, limiti: Limiti, modelli: testi.ModelliInUso | None = None) -> None:
     """`modelli`: quelli configurati, nominati nella pipeline; `None`, testi generici. `limiti`:
     quelli in vigore, scritti tra i guardrail."""
     passi = testi.pipeline(modelli or testi.ModelliInUso())

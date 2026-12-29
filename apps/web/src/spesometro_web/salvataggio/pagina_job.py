@@ -20,7 +20,11 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.consumo_modello import consumo_da_risultato, riga_consumo
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import INTERVALLO_IN_ATTESA_S, LetturaAllarme
+from spesometro_web.guardrail import (
+    TESTO_ESTRAZIONE_IN_ATTESA,
+    LetturaAllarme,
+    intervallo_di_rilettura,
+)
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
@@ -37,7 +41,6 @@ from spesometro_web.storage import Storage
 log = logging.getLogger(__name__)
 
 PREFISSO_JOB = "/scontrini/job/"
-INTERVALLO_AGGIORNAMENTO_S = 1.0
 IN_CORSO = frozenset({StatoJob.PENDING.value, StatoJob.RUNNING.value})
 
 MESSAGGI_STATO = {
@@ -45,7 +48,6 @@ MESSAGGI_STATO = {
     StatoJob.RUNNING.value: "Estrazione in corso",
     StatoJob.FAILED.value: "Estrazione non riuscita: riprova con un'altra foto.",
 }
-MESSAGGIO_IN_ATTESA = "Estrazione in attesa: limite di spesa di oggi raggiunto"
 MESSAGGI_ESITO = {
     EsitoBozza.CONFERMATA.value: "Scontrino confermato e salvato.",
     EsitoBozza.SCARTATA.value: "Bozza scartata.",
@@ -56,11 +58,6 @@ MESSAGGI_ESITO = {
 
 def percorso_job(job_id: uuid.UUID) -> str:
     return f"{PREFISSO_JOB}{job_id}"
-
-
-def intervallo(attende: bool) -> float:
-    """Ogni quanto rileggere il `Job`: di rado mentre aspetta l'allarme di spesa."""
-    return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
 
 
 def messaggio_job(
@@ -130,7 +127,9 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             area.clear()
             with area:
                 messaggio = (
-                    MESSAGGIO_IN_ATTESA if attende else messaggio_job(job.stato, job.esito, salvato)
+                    TESTO_ESTRAZIONE_IN_ATTESA
+                    if attende
+                    else messaggio_job(job.stato, job.esito, salvato)
                 )
                 if messaggio is None:
                     mostra_bozza(job.risultato or {}, contesto)
@@ -150,7 +149,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
                 mostrato = (letto, attende)
                 await disegna(letto, attende)
             if timer is not None:
-                timer.interval = intervallo(attende)
+                timer.interval = intervallo_di_rilettura(attende)
                 if letto.stato not in IN_CORSO:
                     timer.cancel()
 
@@ -164,5 +163,5 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
         )
         await disegna(job, attende)
         if job.stato in IN_CORSO:
-            timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
+            timer = ui.timer(intervallo_di_rilettura(attende), aggiorna, immediate=False)
         return None

@@ -21,6 +21,7 @@ from nicegui.testing import User
 from spesometro_db import accoda, completa, crea_profilo, prendi_prossimo
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from spesometro_db.volantini import TIPO_PREPARAZIONE
+from spesometro_web.config import Impostazioni
 from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert, update
@@ -37,12 +38,13 @@ from apps.web.tests.integration.aiuti_volantini import (
     invia,
     righe,
 )
+from apps.web.tests.test_config import COMPLETE
 
 SINTETICI = Path(__file__).parents[4] / "packages" / "core" / "tests" / "sintetici"
 ALTRO = uuid.UUID("99999999-8888-7777-6666-555555555555")
 
 TETTO_UTENTE = "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
-TETTO_GLOBALE = "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
+ALLARME_GLOBALE = "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
 
 
 @pytest.fixture
@@ -95,8 +97,13 @@ async def _carica_scontrino(user: User) -> None:
 
 
 async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_job(
-    user: User, fabbrica: Fabbrica, storage: StorageFinto, caplog: pytest.LogCaptureFixture
+    user: User,
+    fabbrica: Fabbrica,
+    storage: StorageFinto,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
+    monkeypatch.setattr("spesometro_db.guardrail._segnalati", set())  # un avviso al giorno
     await _job(fabbrica, costo="1.00")
     await entra(user)
 
@@ -111,7 +118,7 @@ async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_jo
     )
 
 
-async def test_oltre_il_tetto_globale_lo_scontrino_e_respinto(
+async def test_all_allarme_globale_lo_scontrino_e_respinto(
     user: User, fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
     await _job(fabbrica, user_id=ALTRO, costo="5.00")
@@ -119,7 +126,7 @@ async def test_oltre_il_tetto_globale_lo_scontrino_e_respinto(
 
     await _carica_scontrino(user)
 
-    await user.should_see(TETTO_GLOBALE, retries=ATTESA)
+    await user.should_see(ALLARME_GLOBALE, retries=ATTESA)
     assert storage.oggetti == {}
     assert await _numero_job(fabbrica) == 1
 
@@ -360,6 +367,50 @@ async def test_oltre_la_quota_di_pagine_la_conferma_dice_quante_ne_restano(
     assert await righe(fabbrica, "SELECT id FROM flyer") == []
 
 
+# --- I limiti dalle variabili d'ambiente valgono negli ingressi e nelle pagine -----------------
+
+
+@pytest.fixture
+def limiti_da_variabili() -> Iterator[None]:
+    """Gli stessi passaggi dell'app: variabili → `Impostazioni` → `mount_ui`."""
+    nicegui_app.state.limiti_di_test = Impostazioni.da_ambiente(
+        COMPLETE
+        | {"QUOTA_PAGINE_GIORNO": "3", "TETTO_UTENTE_USD": "0.50", "ALLARME_GLOBALE_USD": "2"}
+    ).limiti
+    yield
+    del nicegui_app.state.limiti_di_test
+
+
+async def test_la_quota_di_pagine_dalla_variabile_vale_alla_conferma(
+    limiti_da_variabili: None, user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    job_id = await _preparazione_da_confermare(fabbrica, storage_volantini, pagine=4)
+    await entra(user)
+
+    await _conferma(user, job_id)
+
+    await user.should_see("Oggi puoi ancora leggere 3 pagine di volantino", retries=ATTESA)
+    assert await righe(fabbrica, "SELECT id FROM flyer") == []
+
+
+@pytest.mark.parametrize(("pagato", "attende"), [("1.99", False), ("2.00", True)])
+async def test_l_allarme_dalla_variabile_vale_nella_lettura_delle_pagine(
+    limiti_da_variabili: None, user: User, fabbrica: Fabbrica, pagato: str, attende: bool
+) -> None:
+    await _job(fabbrica, user_id=ALTRO, costo=pagato)
+    job_id = await accoda(fabbrica, user_id=UID, tipo="estrazione_scontrino", payload={})
+    await entra(user)
+
+    await user.open(f"/scontrini/job/{job_id}")
+
+    await user.should_see(marker="stato-job", retries=ATTESA)
+    testo = "Estrazione in attesa: limite di spesa di oggi raggiunto"
+    if attende:
+        await user.should_see(testo)
+    else:
+        await user.should_not_see(testo)
+
+
 async def test_la_conferma_di_un_volantino_conta_il_costo_previsto_delle_pagine(
     user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
 ) -> None:
@@ -448,7 +499,7 @@ async def test_all_allarme_globale_la_conferma_di_uno_scontrino_e_respinta(
 
     await _conferma_scontrino(user, job_id)
 
-    await user.should_see(TETTO_GLOBALE, retries=ATTESA)
+    await user.should_see(ALLARME_GLOBALE, retries=ATTESA)
     assert await righe(fabbrica, "SELECT id FROM receipt") == []
 
 
@@ -537,6 +588,20 @@ async def test_demo_a_quota_piena_riprova_accoda_lo_stesso(
     assert len(await righe(fabbrica, MATCHING)) == 1
 
 
+async def test_con_la_coda_fino_al_tetto_riprova_chiede_di_aspettare(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    receipt_id = await _scontrino_da_abbinare(fabbrica)
+    await _job(fabbrica, tipo="matching_volantino", stato="pending", quanti=34)  # 1,02 $ previsti
+    await entra(user)
+    await user.open("/")
+
+    user.find(marker=f"riprova-{receipt_id}").click()
+
+    await user.should_see("Aspetta che finiscano e riprova.", retries=ATTESA)
+    assert await righe(fabbrica, MATCHING) == []
+
+
 async def test_al_tetto_e_un_prodotto_lascia_la_riga_messa_da_parte(
     user: User, fabbrica: Fabbrica
 ) -> None:
@@ -582,7 +647,7 @@ async def test_oltre_il_tetto_riabbina_non_accoda_nulla(user: User, fabbrica: Fa
 
     user.find(marker="riabbina-offerte").click()
 
-    await user.should_see(TETTO_GLOBALE, retries=ATTESA)
+    await user.should_see(ALLARME_GLOBALE, retries=ATTESA)
     assert await righe(fabbrica, "SELECT id FROM job WHERE tipo = 'matching_volantino'") == []
 
 
@@ -642,7 +707,7 @@ async def test_oltre_il_tetto_le_pagine_fallite_restano_fallite(
 
     user.find(marker="riprova-pagine").click()
 
-    await user.should_see(TETTO_GLOBALE, retries=ATTESA)
+    await user.should_see(ALLARME_GLOBALE, retries=ATTESA)
     assert await _stati_delle_pagine(fabbrica) == ["failed"]
 
 

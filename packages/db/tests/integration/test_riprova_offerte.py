@@ -200,6 +200,7 @@ async def test_la_revisione_che_cambia_o_crea_un_gruppo_accoda_la_riprova(
             user_id=utente,
             product_id=prodotto,
             gruppo=GruppoNuovo("Latte UHT", Categoria.LATTE_E_PANNA, TipoDurata.DURATA_STIMATA, 7),
+            controllo=CONTROLLO,
         )
     assert nuovo is not None
     assert await _riprove(fabbrica, utente) == ["pending"]
@@ -208,7 +209,9 @@ async def test_la_revisione_che_cambia_o_crea_un_gruppo_accoda_la_riprova(
         await session.execute(text("DELETE FROM job WHERE user_id = :u"), {"u": utente})
     altro, gruppo = await _prodotto_auto(fabbrica, utente)
     async with fabbrica() as session, session.begin():
-        assert await cambia_gruppo(session, user_id=utente, product_id=altro, group_id=nuovo)
+        assert await cambia_gruppo(
+            session, user_id=utente, product_id=altro, group_id=nuovo, controllo=CONTROLLO
+        )
     assert await _riprove(fabbrica, utente) == ["pending"]
     assert gruppo != nuovo
 

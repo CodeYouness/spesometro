@@ -79,7 +79,7 @@ def costo_del_job() -> ColumnElement[Decimal]:
     return _importo(CHIAVE_COSTO) + _importo(CHIAVE_COSTO_TENTATIVI)
 
 
-def _pagato_tra(inizio: datetime, fine: datetime) -> ColumnElement[bool]:
+def pagato_tra(inizio: datetime, fine: datetime) -> ColumnElement[bool]:
     """Il `Job` è stato pagato in [inizio, fine). `pagato_il` si confronta come testo, solo se ha
     la forma che scrive la coda: un valore rovinato vale come mancante."""
     testo = Job.risultato[CHIAVE_PAGATO_IL].astext.collate("C")
@@ -110,7 +110,7 @@ async def spesa_pagata(session: AsyncSession, *, adesso: datetime) -> Decimal:
     non rientrerebbe a mezzanotte."""
     inizio, fine = giorno_italiano(adesso)
     dei_job = await session.scalar(
-        select(func.coalesce(func.sum(costo_del_job()), 0)).where(_pagato_tra(inizio, fine))
+        select(func.coalesce(func.sum(costo_del_job()), 0)).where(pagato_tra(inizio, fine))
     )
     della_chat = await session.scalar(
         select(func.coalesce(func.sum(ChatMessage.costo_usd), 0)).where(
@@ -131,7 +131,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
     suo = Job.user_id == user_id
     a_suo_carico = and_(suo, func.coalesce(Job.payload[CHIAVE_CATALOGO].astext, "") != "true")
     creato_oggi = and_(Job.creato_il >= inizio, Job.creato_il < fine)
-    pagato_oggi = _pagato_tra(inizio, fine)
+    pagato_oggi = pagato_tra(inizio, fine)
     da_pagare = and_(
         Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
         Job.tipo.in_(TIPI_JOB_LLM),
@@ -217,11 +217,11 @@ _segnalati: set[tuple[Motivo, uuid.UUID | None, date]] = set()
 
 def segnala_rifiuto(rifiuto: Rifiutato, *, user_id: uuid.UUID, adesso: datetime) -> None:
     """`log.warning` al primo rifiuto del giorno per tetto di spesa: tipo di limite, utente e
-    spesa, nessun dato degli scontrini né delle domande. Il tetto globale una volta per tutti."""
+    spesa, nessun dato degli scontrini né delle domande. L'allarme globale una volta per tutti."""
     if not rifiuto.per_spesa:
         return
     giorno = adesso.astimezone(FUSO_DEI_LIMITI).date()
-    chiave = (rifiuto.motivo, None if rifiuto.motivo is Motivo.TETTO_GLOBALE else user_id, giorno)
+    chiave = (rifiuto.motivo, None if rifiuto.motivo is Motivo.ALLARME_GLOBALE else user_id, giorno)
     if chiave in _segnalati:
         return
     if any(vecchia[2] != giorno for vecchia in _segnalati):
