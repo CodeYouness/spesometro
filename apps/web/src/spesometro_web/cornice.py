@@ -3,22 +3,24 @@
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, I tuoi prezzi, Revisione, Preferenze, Assistenti collegati se il
-  connettore è acceso, Come funziona, Privacy, Esci);
+  menu (I tuoi scontrini, Volantini, I tuoi prezzi, Revisione, Preferenze, Assistenti
+  collegati se il connettore è acceso, Icona sul telefono, Come funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
-  con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
+  con Offerte, Lista, «Foto» (apre la fotocamera), Casa (magazzino) e Chat.
 La voce attiva si ricava dal percorso della richiesta. Il login ha il suo link alla privacy,
 senza cornice. I percorsi sono scritti qui per non importare le pagine (che importano la cornice);
 un test controlla che coincidano con le costanti delle pagine.
 
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
 `link-chat`, `link-prezzi`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`,
-`link-preferenze`, `link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`,
-`esci`, `barra-<voce>`, `barra-foto`.
+`link-preferenze`, `link-collegamenti`, `link-scontrini`, `link-icona`, `link-privacy`,
+`link-come-funziona`, `menu-come-funziona`, `esci`, `barra-<voce>`, `barra-foto` (con dentro
+`barra-foto-input`), `caricamento-barra`.
 """
 
 import uuid
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from nicegui import app, ui
 
@@ -26,6 +28,9 @@ from spesometro_web.controllo_sessioni import ControlloSessioni, StatoSessione
 from spesometro_web.privacy.testi import PERCORSO_PRIVACY
 from spesometro_web.schede import chiudi_schede
 from spesometro_web.sessione import CHIAVE_EMAIL, sessione_presente
+
+if TYPE_CHECKING:
+    from spesometro_web.salvataggio.foto import Ricezione
 
 HOME = "/"
 OFFERTE = "/offerte"
@@ -39,11 +44,14 @@ REVISIONE = "/revisione"
 PREFERENZE = "/preferenze"
 COME_FUNZIONA = "/come-funziona"
 COLLEGAMENTI = "/collegamenti"
+SCONTRINI = "/scontrini"
+ICONA = "/icona"
 
 INTERVALLO_RICONTROLLO_S = 60.0
 TESTO_USCITA_NON_RIUSCITA = "Non riesco a farti uscire ora: riprova tra poco."
 
 _connettore_acceso = False
+_ricevi: "Ricezione | None" = None  # `None`: caricamento spento
 _controllo: ControlloSessioni | None = None
 
 
@@ -57,6 +65,13 @@ def imposta_connettore(*, acceso: bool) -> None:
     """Lo chiama `mount_ui`: la voce «Assistenti collegati» c'è solo col connettore (ADR 0038)."""
     global _connettore_acceso
     _connettore_acceso = acceso
+
+
+def imposta_caricamento(*, ricevi: "Ricezione", acceso: bool) -> None:
+    """Lo chiama `mount_ui`: con il caricamento acceso «Foto» apre la fotocamera da ogni pagina;
+    spento, è un link alla pagina di caricamento, che lo dice."""
+    global _ricevi
+    _ricevi = ricevi if acceso else None
 
 
 @dataclass(frozen=True)
@@ -105,7 +120,32 @@ def _classi_voce(base: str, attiva: bool) -> str:
     return f"{base} sc-voce-attiva" if attiva else base
 
 
-def piede_di_pagina(percorso: str) -> None:
+def _tasto_foto(user_id: uuid.UUID) -> ui.element:
+    """«Foto» al centro della barra: un tocco e si apre la fotocamera (S6-2)."""
+    if _ricevi is None:
+        return (
+            ui.link(target=CARICAMENTO)
+            .props('aria-label="Fotografa uno scontrino"')
+            .mark("barra-foto")
+        )
+    # Import qui: i tasti importano la pagina del `Job`, che importa la cornice.
+    from spesometro_web.salvataggio.foto import ingresso_foto
+
+    ingresso = ingresso_foto(
+        user_id,
+        ricevi=_ricevi,
+        # Resta finché non si chiude: chi ha scattato può non guardare lo schermo.
+        mostra=lambda messaggio: ui.notify(
+            messaggio, type="negative", timeout=0, close_button="Chiudi", multi_line=True
+        ),
+        marker="caricamento-barra",
+    )
+    return ingresso.tasto_fotocamera(
+        marker="barra-foto-input", etichetta="Fotografa uno scontrino"
+    ).mark("barra-foto")
+
+
+def piede_di_pagina(percorso: str, user_id: uuid.UUID) -> None:
     with ui.footer(fixed=False).classes("sc-barra-basso"):
         with ui.row().classes("sc-solo-desktop sc-piede w-full"):
             ui.link("Come funziona", COME_FUNZIONA).mark("link-come-funziona")
@@ -118,12 +158,7 @@ def piede_di_pagina(percorso: str) -> None:
                 ui.link(voce.testo, voce.percorso).classes(
                     _classi_voce("sc-voce-basso", voce_attiva(percorso, voce.percorso))
                 ).mark(voce.marker)
-            with (
-                ui.link(target=CARICAMENTO)
-                .classes("sc-foto")
-                .props('aria-label="Fotografa uno scontrino"')
-                .mark("barra-foto")
-            ):
+            with _tasto_foto(user_id).classes("sc-foto"):
                 ui.html(ICONA_FOTO, sanitize=False)
             for voce in VOCI_TELEFONO[2:]:
                 ui.link(voce.testo, voce.percorso).classes(
@@ -166,6 +201,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
             ).mark("email-utente")
             ui.separator()
             for testo, destinazione, marker in (
+                ("I tuoi scontrini", SCONTRINI, "link-scontrini"),
                 ("Volantini", VOLANTINI, "menu-volantini"),
                 ("I tuoi prezzi", PREZZI, "link-prezzi"),
                 ("Revisione", REVISIONE, "link-revisione"),
@@ -175,6 +211,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
                     if _connettore_acceso
                     else []
                 ),
+                ("Icona sul telefono", ICONA, "link-icona"),
                 ("Come funziona", COME_FUNZIONA, "menu-come-funziona"),
                 ("Privacy", PERCORSO_PRIVACY, "menu-privacy"),
             ):
@@ -210,5 +247,5 @@ def cornice(user_id: uuid.UUID) -> None:
     della sessione."""
     percorso = _percorso_corrente()
     testata(percorso, user_id)
-    piede_di_pagina(percorso)
+    piede_di_pagina(percorso, user_id)
     _ricontrolla_la_sessione()

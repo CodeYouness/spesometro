@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.consumo_modello import consumo_da_risultato, riga_consumo
-from spesometro_web.cornice import cornice
+from spesometro_web.cornice import SCONTRINI, cornice
 from spesometro_web.guardrail import (
     TESTO_ESTRAZIONE_IN_ATTESA,
     LetturaAllarme,
@@ -34,7 +34,12 @@ from spesometro_web.salvataggio.letture import (
     job_di_estrazione,
     scontrino_salvato,
 )
-from spesometro_web.salvataggio.vista_bozza import ContestoBozza, euro, mostra_bozza
+from spesometro_web.salvataggio.vista_bozza import (
+    ContestoBozza,
+    euro,
+    mostra_bozza,
+    percorso_riepilogo,
+)
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import Storage
 
@@ -77,14 +82,19 @@ def messaggio_job(
     return MESSAGGI_ESITO.get(esito or "", "Estrazione completata.")
 
 
+def _receipt_id(job: JobDiEstrazione) -> uuid.UUID | None:
+    """Lo scontrino nato dalla bozza, o già salvato per un doppione."""
+    try:
+        return uuid.UUID(str((job.risultato or {}).get(CHIAVE_RECEIPT_ID)))
+    except ValueError:
+        return None
+
+
 async def _salvato_del_doppione(
     session_factory: FabbricaSessioni, user_id: uuid.UUID, job: JobDiEstrazione
 ) -> ScontrinoSalvato | None:
-    if job.esito != EsitoBozza.DUPLICATA.value:
-        return None
-    try:
-        receipt_id = uuid.UUID(str((job.risultato or {}).get(CHIAVE_RECEIPT_ID)))
-    except ValueError:
+    receipt_id = _receipt_id(job)
+    if job.esito != EsitoBozza.DUPLICATA.value or receipt_id is None:
         return None
     return await scontrino_salvato(session_factory, user_id=user_id, receipt_id=receipt_id)
 
@@ -118,7 +128,8 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             pagina_inesistente()
             return None
 
-        area = ui.column().mark("contenuto-job")
+        area = ui.column().classes("w-full").mark("contenuto-job")
+        ui.link("Tutti i tuoi scontrini", SCONTRINI).mark("link-tutti-gli-scontrini")
         mostrato = (job, attende)
         timer: ui.timer | None = None
 
@@ -135,6 +146,11 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
                     mostra_bozza(job.risultato or {}, contesto)
                 else:
                     ui.label(messaggio).mark("stato-job")
+                receipt_id = _receipt_id(job)
+                if job.esito == EsitoBozza.CONFERMATA.value and receipt_id is not None:
+                    ui.link("Vedi il riepilogo", percorso_riepilogo(receipt_id)).mark(
+                        "link-riepilogo"
+                    )
                 riga_consumo(*consumo_da_risultato(job.risultato), marker="consumo-job")
 
         async def aggiorna() -> None:

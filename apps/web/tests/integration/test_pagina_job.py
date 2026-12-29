@@ -23,6 +23,8 @@ from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
+
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 SINTETICI = Path(__file__).parents[4] / "packages" / "core" / "tests" / "sintetici"
@@ -83,7 +85,7 @@ async def test_dopo_il_caricamento_la_pagina_attende_e_mostra_la_bozza_da_sola(
     await _passo(fabbrica, storage, _json("semplice.json"))
 
     # Nessuna riapertura: è il timer della pagina a mostrare la bozza.
-    await user.should_see(marker="bozza", retries=ATTESA_TIMER)
+    await user.should_see(marker="bozza-breve", retries=ATTESA_TIMER)
     await user.should_not_see("Estrazione in attesa")
 
 
@@ -94,6 +96,7 @@ async def test_la_bozza_mostra_catena_data_ora_totale_righe_e_sconti(
     await _entra(user)
 
     await user.open(f"{PREFISSO_JOB}{job_id}")
+    await vista_completa(user)
 
     await user.should_see("Catena: Lidl")
     await user.should_see("Data: 02/11/2026")
@@ -142,12 +145,12 @@ async def test_riaprendo_la_pagina_piu_tardi_si_ritrova_la_bozza(
     job_id = await _job_con_bozza(fabbrica, storage, _json("semplice.json"))
     await _entra(user)
     await user.open(f"{PREFISSO_JOB}{job_id}")
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
 
     await user.open("/")
     await user.open(f"{PREFISSO_JOB}{job_id}")
 
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     await user.should_see("Totale: 11,40 €")
 
 

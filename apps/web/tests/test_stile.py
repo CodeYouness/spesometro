@@ -1,11 +1,13 @@
 """Forma del verdetto, tacche e percorsi della cornice (DESIGN.md, ADR 0032)."""
 
+import hashlib
 from decimal import Decimal
 
 import pytest
 from spesometro_core.verdetto import Etichetta, Verdetto
 from spesometro_web import cornice
 from spesometro_web.chat.pagina import PERCORSO_CHAT
+from spesometro_web.icona import PERCORSO_ICONA
 from spesometro_web.lista.pagina import PERCORSO_LISTA
 from spesometro_web.magazzino.pagina_magazzino import PERCORSO_MAGAZZINO
 from spesometro_web.pagine import HOME
@@ -13,6 +15,7 @@ from spesometro_web.preferenze.pagina import PERCORSO_PREFERENZE
 from spesometro_web.prezzi.pagina import PERCORSO_PREZZI
 from spesometro_web.revisione.pagina import PERCORSO_REVISIONE
 from spesometro_web.salvataggio.pagina_caricamento import PERCORSO_CARICAMENTO
+from spesometro_web.salvataggio.pagina_elenco import PERCORSO_SCONTRINI
 from spesometro_web.stile.verdetto import Segno, Variante, forma_verdetto, tacche
 from spesometro_web.volantini.pagina_offerte import PERCORSO_OFFERTE
 from spesometro_web.volantini.pagina_volantino import PERCORSO_VOLANTINI
@@ -84,6 +87,8 @@ def test_i_percorsi_della_cornice_sono_quelli_delle_pagine() -> None:
     assert cornice.REVISIONE == PERCORSO_REVISIONE
     assert cornice.PREFERENZE == PERCORSO_PREFERENZE
     assert cornice.PREZZI == PERCORSO_PREZZI
+    assert cornice.SCONTRINI == PERCORSO_SCONTRINI
+    assert cornice.ICONA == PERCORSO_ICONA
 
 
 @pytest.mark.parametrize(
@@ -109,9 +114,9 @@ def test_il_tema_e_i_font_sono_pubblici_anche_al_login() -> None:
     assert not percorso_pubblico("/stilefinto")
 
 
-def test_l_indirizzo_del_css_cambia_col_contenuto() -> None:
-    from spesometro_web.stile.tema import versione_css
+def test_gli_indirizzi_di_css_e_js_portano_l_impronta_del_contenuto() -> None:
+    from spesometro_web.stile.tema import CARTELLA_STATICA, PERCORSO_STATICO, indirizzo
 
-    versione = versione_css()
-    assert len(versione) == 12
-    assert versione == versione_css()
+    for file in ("scaffale.css", "foto.js"):
+        impronta = hashlib.sha256((CARTELLA_STATICA / file).read_bytes()).hexdigest()[:12]
+        assert indirizzo(file) == f"{PERCORSO_STATICO}/{file}?v={impronta}"

@@ -32,6 +32,8 @@ from spesometro_web.storage import ErroreStorage, StorageFinto
 from sqlalchemy import RowMapping, insert, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
+
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")
 ALTRO = uuid.UUID("66666666-7777-8888-9999-000000000000")
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -385,7 +387,7 @@ async def _apri_bozza(user: User, job_id: uuid.UUID) -> None:
     user.find(marker="accedi").click()
     await user.should_see(marker="email-utente")
     await user.open(f"{PREFISSO_JOB}{job_id}")
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
 
 
 async def test_dopo_la_conferma_la_pagina_mostra_lo_scontrino_confermato(
@@ -396,7 +398,7 @@ async def test_dopo_la_conferma_la_pagina_mostra_lo_scontrino_confermato(
 
     user.find(marker="conferma").click()
 
-    await user.should_see("Scontrino confermato e salvato.", retries=ATTESA)
+    await user.should_see("Scontrino salvato.", retries=ATTESA)
     await user.should_not_see(marker="bozza")
     assert len(await _righe(fabbrica, "SELECT id FROM receipt")) == 1
 
@@ -410,7 +412,7 @@ async def test_senza_ora_la_pagina_dice_che_la_conferma_e_bloccata(
     user.find(marker="conferma").click()
 
     await user.should_see("Per confermare servono data e ora: manca l'ora.", retries=ATTESA)
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     assert await _righe(fabbrica, "SELECT id FROM receipt") == []
 
 
@@ -428,7 +430,7 @@ async def test_con_una_discrepanza_la_pagina_avvisa_e_la_conferma_riesce(
     )
     user.find(marker="conferma").click()
 
-    await user.should_see("Scontrino confermato e salvato.", retries=ATTESA)
+    await user.should_see("Scontrino salvato.", retries=ATTESA)
     (receipt,) = await _righe(fabbrica, "SELECT totale FROM receipt")
     assert receipt["totale"] == Decimal("11.09")
 
@@ -457,7 +459,7 @@ async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_resta
     user.find(marker="conferma").click()
 
     await user.should_see(DOPPIONE, retries=ATTESA)
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     assert _campo(user, "campo-ora").value == "18:45"
     assert _campo(user, "riga-1-testo").value == "LATTE INTERO UHT 1L"
     assert [r["id"] for r in await _righe(fabbrica, "SELECT id FROM receipt")] == [gia_salvato]
@@ -469,7 +471,7 @@ async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_resta
     _scrivi(user, "campo-totale", "10,19")
     user.find(marker="conferma").click()
 
-    await user.should_see("Scontrino confermato e salvato.", retries=ATTESA)
+    await user.should_see("Scontrino salvato.", retries=ATTESA)
     (nuovo,) = await _righe(fabbrica, "SELECT * FROM receipt WHERE id != :id", id=gia_salvato)
     assert (nuovo["data_ora"], nuovo["totale"]) == (datetime(2026, 11, 2, 18, 45), Decimal("10.19"))
     testi = await _righe(fabbrica, "SELECT testo_grezzo FROM receipt_line")
@@ -479,8 +481,8 @@ async def test_il_doppione_alla_conferma_lo_dice_la_pagina_e_le_correzioni_resta
 async def test_se_la_conferma_solleva_il_pulsante_torna_attivo_e_il_log_non_ha_dati(
     user: User, fabbrica: Fabbrica, storage: StorageFinto, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # Un errore del database a metà conferma: l'utente deve poter riprovare, e l'errore che
-    # NiceGUI registra non porta righe, prezzi o data dello scontrino.
+    # Un errore del database a metà conferma: l'utente lo legge e può riprovare; nel log va solo
+    # il tipo dell'errore, mai righe, prezzi o data dello scontrino.
     job_id = await _bozza(fabbrica, storage, _json("con_sconto.json"))
     await _apri_bozza(user, job_id)
     async with fabbrica() as session, session.begin():
@@ -488,18 +490,13 @@ async def test_se_la_conferma_solleva_il_pulsante_torna_attivo_e_il_log_non_ha_d
 
     user.find(marker="conferma").click()
 
-    for _ in range(ATTESA):
-        await asyncio.sleep(0.1)
-        if _campo(user, "conferma").enabled:
-            break
+    await user.should_see("Non riesco a salvare adesso. Riprova tra poco.", retries=ATTESA)
+    await asyncio.sleep(0.1)
     assert _campo(user, "conferma").enabled
-    await user.should_see(marker="bozza")
     assert await _righe(fabbrica, "SELECT id FROM receipt") == []
-    (errore,) = [r for r in caplog.get_records("call") if r.levelname == "ERROR"]
-    assert "receipt_line" in errore.getMessage()
+    assert "Conferma non riuscita: ProgrammingError" in caplog.text
     for valore in ("LATTE PS UHT 1L", "2.58", "2026-11-02"):
         assert valore not in caplog.text
-    caplog.clear()  # l'errore è atteso: il controllo del `user` di NiceGUI non deve vederlo
 
 
 # --- Bozza scaduta prima della passata di pulizia ---------------------------------------------

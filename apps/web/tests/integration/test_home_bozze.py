@@ -16,6 +16,8 @@ from spesometro_db.models import Job
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
+
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
 SINTETICI = Path(__file__).parents[4] / "packages" / "core" / "tests" / "sintetici"
 PREFISSO_JOB = "/scontrini/job/"
@@ -134,5 +136,6 @@ async def test_dal_link_si_arriva_alla_pagina_del_job(user: User, fabbrica: Fabb
 
     user.find(marker="bozza-aperta").click()
 
-    await user.should_see(marker="bozza")
+    await user.should_see(marker="bozza-breve", retries=20)
+    await vista_completa(user)
     await user.should_see("Totale: 11,40 €")

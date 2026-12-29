@@ -1,4 +1,9 @@
-"""La bozza di uno scontrino: ciò che il modello ha letto, da correggere e confermare.
+"""La bozza di uno scontrino: ciò che il modello ha letto, da confermare o correggere.
+
+Due viste. Se la somma torna e data e ora ci sono (`conferma_rapida`), quella breve: le righe in
+sola lettura e «Conferma»; «Correggi qualcosa» apre al suo posto quella completa, senza ritorno.
+Altrimenti subito la completa, con in cima ciò che manca. Tutte e due confermano da
+`conferma_dalla_pagina` e portano al riepilogo.
 
 Catena, data, ora, totale, righe (testo, quantità, prezzo, sconto) e sconti di scontrino, dalla
 `estrazione_grezza` del `risultato` (già redatta) passata per lo schema `Scontrino` del dominio.
@@ -16,13 +21,15 @@ Punti di aggancio: `mostra_bozza` riceve un `ContestoBozza` con le dipendenze de
 Selettori per i test: `campo-catena|data|ora|totale`, `riga-<n>-testo|quantita|prezzo|sconto`,
 `togli-riga-<n>`, `aggiungi-riga`, `sconto-<n>-descrizione|importo`, `togli-sconto-<n>`,
 `aggiungi-sconto`, `conferma`, `conferma-bloccata`, `scarta`, `dialogo-scarto`,
-`scarta-conferma`, `scarta-annulla` (`<n>` è la posizione, da 1).
+`scarta-conferma`, `scarta-annulla` (`<n>` è la posizione, da 1); `bozza-manca`, `data-oggi`.
+Vista breve: `bozza-breve`, `riga-letta`, `conferma-rapida`, `apri-correzione`.
 """
 
+import logging
 import uuid
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -38,13 +45,28 @@ from spesometro_core import (
     StatoProvenienza,
     discrepanza_somma_totale,
 )
+from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
+from sqlalchemy.exc import SQLAlchemyError
 
 from spesometro_web.orologio import Orologio
-from spesometro_web.salvataggio.conferma import Bloccata, conferma_bozza, scarta_bozza
-from spesometro_web.stile.componenti import titolo_sezione
+from spesometro_web.salvataggio.conferma import (
+    Bloccata,
+    Confermata,
+    conferma_bozza,
+    scarta_bozza,
+)
+from spesometro_web.stile.componenti import bottone_primario, link_azione, titolo_sezione
 from spesometro_web.storage import Storage
 
+log = logging.getLogger(__name__)
+
+PREFISSO_RIEPILOGO = "/scontrini/salvato/"
+MESSAGGIO_NON_SALVATO = "Non riesco a salvare adesso. Riprova tra poco."
+MESSAGGIO_NON_LETTO = "Non riesco a leggere i dati: riprova tra poco."
+TESTO_SOMMA_TORNA = "La somma delle righe torna con il totale."
+TESTO_MANCA_DATA = "Manca la data: scrivila com'è sullo scontrino."
+TESTO_MANCA_ORA = "Manca l'ora."
 MANCANTE = "mancante"
 AVVISO_CONFERMA_CON_DISCREPANZA = (
     "La somma non torna: confermando, lo scontrino si salva con la discrepanza."
@@ -73,6 +95,21 @@ class ContestoBozza:
     job_id: uuid.UUID
     # Rilegge il `Job` e ridisegna la pagina con il suo stato ed esito.
     aggiorna: Callable[[], Awaitable[None]]
+
+
+def percorso_riepilogo(receipt_id: uuid.UUID) -> str:
+    return f"{PREFISSO_RIEPILOGO}{receipt_id}"
+
+
+def conferma_rapida(scontrino: Scontrino) -> bool:
+    """La bozza si può confermare senza guardarla riga per riga: data e ora lette, almeno una
+    riga, somma uguale al totale."""
+    return (
+        scontrino.data is not None
+        and scontrino.ora is not None
+        and bool(scontrino.righe)
+        and discrepanza_somma_totale(scontrino) == 0
+    )
 
 
 def scontrino_della_bozza(risultato: Mapping[str, Any]) -> Scontrino:
@@ -354,6 +391,25 @@ def testo_data(valore: date | None) -> str:
     return MANCANTE if valore is None else valore.strftime("%d/%m/%Y")
 
 
+def testo_catena_e_data(catena: str, quando: datetime) -> str:
+    """«Lidl · 28/12/2026, 18:42»."""
+    return f"{NOMI_CATENA[Catena(catena)]} · {quando.strftime('%d/%m/%Y, %H:%M')}"
+
+
+def testo_righe_e_totale(righe: int, totale: Decimal) -> str:
+    return f"{righe} {'riga' if righe == 1 else 'righe'} · totale {euro(totale)}"
+
+
+def testo_mancanti(bozza: BozzaInModifica) -> str:
+    """Ciò che manca per confermare, da scrivere a mano; vuoto se data e ora ci sono."""
+    mancanti = []
+    if not bozza.data.strip():
+        mancanti.append(TESTO_MANCA_DATA)
+    if not bozza.ora.strip():
+        mancanti.append(TESTO_MANCA_ORA)
+    return " ".join(mancanti)
+
+
 def testo_discrepanza(discrepanza: Decimal) -> str | None:
     """L'avviso se la somma non torna, con l'importo e il segno; `None` se torna al centesimo."""
     if discrepanza == 0:
@@ -405,17 +461,71 @@ SCONTO_CAMPI = (("descrizione", "Descrizione"), ("importo", "Importo"))
 
 
 def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
-    """Disegna la bozza da correggere nel contenitore corrente.
+    """Disegna la bozza nel contenitore corrente: la vista breve se `conferma_rapida`."""
+    scontrino = scontrino_della_bozza(risultato)
+    if not conferma_rapida(scontrino):
+        _vista_completa(scontrino, contesto)
+        return
+    area = ui.column().classes("w-full")
+
+    def correggi() -> None:
+        area.clear()
+        with area:
+            _vista_completa(scontrino, contesto)
+
+    with area:
+        _vista_breve(scontrino, contesto, correggi)
+
+
+def _vista_breve(
+    scontrino: Scontrino, contesto: ContestoBozza, correggi: Callable[[], None]
+) -> None:
+    assert scontrino.data is not None and scontrino.ora is not None  # `conferma_rapida`
+    quando = datetime.combine(scontrino.data, scontrino.ora)
+    with ui.column().classes("w-full gap-4 sc-bozza-breve").mark("bozza-breve"):
+        titolo_sezione("Scontrino letto")
+        with ui.column().classes("gap-0"):
+            ui.label(testo_catena_e_data(scontrino.catena.value, quando))
+            ui.label(testo_righe_e_totale(len(scontrino.righe), scontrino.totale))
+        ui.label(TESTO_SOMMA_TORNA)
+        bloccata = _etichetta_bloccata()
+        with ui.row().classes("items-center gap-4"):
+            # `stati=None`: nessuna riga toccata, tutte `auto`.
+            _bottone_conferma(lambda: (scontrino, None), contesto, bloccata, "conferma-rapida")
+            link_azione("Correggi qualcosa", correggi).mark("apri-correzione")
+            _azione_scarto(contesto, breve=True)
+        with ui.element("div").classes("sc-carta"):
+            for riga in scontrino.righe:
+                _riga_letta(riga.testo_grezzo, euro(riga.prezzo))
+                if riga.sconto:
+                    _riga_letta("Sconto", f"−{euro(riga.sconto)}")
+            for sconto in scontrino.sconti_scontrino:
+                _riga_letta(sconto.descrizione, f"−{euro(sconto.importo)}")
+
+
+def _riga_letta(testo: str, importo: str) -> None:
+    with ui.element("div").classes("sc-registro-riga sc-riga-letta").mark("riga-letta"):
+        ui.label(testo)
+        ui.label(importo).classes("sc-mono sc-destra")
+
+
+def _vista_completa(scontrino: Scontrino, contesto: ContestoBozza) -> None:
+    """La bozza da correggere.
 
     La bozza in modifica è lo stato di questa pagina: né il `Job` né il database cambiano
     prima della conferma. Ogni modifica ridisegna il riepilogo e la discrepanza; aggiungere o
     togliere una riga o uno sconto ridisegna anche l'elenco. `contesto` è per le azioni.
     """
-    bozza = bozza_in_modifica(scontrino_della_bozza(risultato))
+    bozza = bozza_in_modifica(scontrino)
 
     def cambiato() -> None:
         bloccata.visible = False
+        mostra_mancanti()
         riepilogo.refresh()
+
+    def mostra_mancanti() -> None:
+        mancanti.text = testo_mancanti(bozza)
+        mancanti.visible = bool(mancanti.text)
 
     def elenco_cambiato() -> None:
         righe.refresh()
@@ -494,7 +604,9 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
 
     with ui.column().mark("bozza"):
         titolo_sezione("Bozza da confermare")
-        with ui.row():
+        mancanti = ui.label().classes("text-negative text-bold").mark("bozza-manca")
+        mostra_mancanti()
+        with ui.row().classes("items-center"):
             collega(
                 ui.select(
                     {c.value: NOMI_CATENA[c] for c in Catena}, label="Catena", value=bozza.catena
@@ -503,7 +615,14 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
                 "catena",
                 "campo-catena",
             )
-            collega(ui.date_input("Data", value=bozza.data), bozza, "data", "campo-data")
+            campo_data = ui.date_input("Data", value=bozza.data)
+            collega(campo_data, bozza, "data", "campo-data")
+            if scontrino.data is None:
+                # Una scelta della persona, non una deduzione (SPEC §2.5).
+                link_azione(
+                    "Oggi",
+                    lambda: campo_data.set_value(oggi_in_italia(contesto.orologio()).isoformat()),
+                ).mark("data-oggi")
             collega(ui.time_input("Ora", value=bozza.ora), bozza, "ora", "campo-ora")
             collega(ui.input("Totale", value=bozza.totale), bozza, "totale", "campo-totale")
 
@@ -521,15 +640,15 @@ def mostra_bozza(risultato: Mapping[str, Any], contesto: ContestoBozza) -> None:
         ).props("flat").mark("aggiungi-sconto")
 
         riepilogo()
-        bloccata = ui.label().classes("text-negative").mark("conferma-bloccata")
-        bloccata.visible = False
+        bloccata = _etichetta_bloccata()
         with ui.row():
-            _azione_conferma(bozza, contesto, bloccata)
+            _bottone_conferma(lambda: _da_confermare(bozza), contesto, bloccata, "conferma")
             _azione_scarto(contesto)
 
 
-def _azione_scarto(contesto: ContestoBozza) -> None:
-    """Il pulsante di scarto, accanto alla conferma, con un dialog che chiede conferma.
+def _azione_scarto(contesto: ContestoBozza, *, breve: bool = False) -> None:
+    """Il pulsante di scarto (un link «Scarta» nella vista breve), accanto alla conferma, con
+    un dialog che chiede conferma.
 
     Lo scarto elimina l'originale e perde le correzioni: prima l'avviso. Il dialog si chiude
     anche con un clic fuori (Quasar 2.35), e vale come «Annulla». Dopo lo scarto
@@ -552,49 +671,85 @@ def _azione_scarto(contesto: ContestoBozza) -> None:
         with ui.row():
             ui.button("Annulla", on_click=dialogo.close).props("flat").mark("scarta-annulla")
             ui.button("Scarta", on_click=scarta).props("color=negative").mark("scarta-conferma")
+    if breve:
+        link_azione("Scarta", dialogo.open).mark("scarta")
+        return
     ui.button("Scarta la bozza", on_click=dialogo.open).props("flat color=negative").mark("scarta")
 
 
-def _azione_conferma(bozza: BozzaInModifica, contesto: ContestoBozza, bloccata: ui.label) -> None:
-    """Il pulsante di conferma: la bozza come l'ha lasciata l'utente diventa un `Receipt`.
+def _etichetta_bloccata() -> ui.label:
+    """Perché la conferma non è riuscita: si vede solo allora."""
+    bloccata = ui.label().classes("text-negative").props('role="alert"').mark("conferma-bloccata")
+    bloccata.visible = False
+    return bloccata
 
-    Prima lo schema `Scontrino`: una violazione blocca e la pagina nomina il campo. Poi la
-    conferma: data o ora mancanti bloccano e la pagina dice cosa manca; uno scontrino già
-    salvato con la stessa chiave naturale blocca con il messaggio del doppione. Un blocco non
-    ridisegna la bozza: le correzioni restano nei campi. Le righe corrette o aggiunte si
-    salvano `rivisto`. Dopo la conferma `contesto.aggiorna()` ridisegna la pagina.
-    """
 
-    def blocca(messaggio: str) -> None:
-        bloccata.text = messaggio
-        bloccata.visible = True
+type DaConfermare = tuple[Scontrino, Sequence[StatoProvenienza] | None]
+
+
+def _da_confermare(bozza: BozzaInModifica) -> DaConfermare | str:
+    """La bozza come l'ha lasciata l'utente, o il messaggio coi campi da correggere. Le righe
+    corrette o aggiunte si salvano `rivisto`."""
+    letta = leggi_bozza(bozza)
+    if isinstance(letta, BozzaNonValida):
+        return letta.messaggio
+    return letta.scontrino, letta.stati
+
+
+async def conferma_dalla_pagina(
+    contesto: ContestoBozza, scontrino: Scontrino, stati: Sequence[StatoProvenienza] | None
+) -> str | None:
+    """L'unico punto da cui le due viste confermano. Salvato lo scontrino porta al riepilogo; se
+    la bozza nel frattempo si è chiusa ridisegna la pagina. Restituisce il messaggio per l'utente
+    se la conferma non è riuscita: data o ora mancanti, doppione, un tetto, il database giù."""
+    try:
+        esito = await conferma_bozza(
+            contesto.session_factory,
+            contesto.storage,
+            user_id=contesto.user_id,
+            job_id=contesto.job_id,
+            scontrino=scontrino,
+            stati=stati,
+            adesso=contesto.orologio(),
+        )
+    except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
+        log.warning("Conferma non riuscita: %s", type(errore).__name__)
+        return MESSAGGIO_NON_SALVATO
+    if isinstance(esito, Bloccata):
+        return esito.messaggio
+    if isinstance(esito, Confermata):
+        # Qui S6-3 registra l'azione «bozza confermata».
+        ui.navigate.to(percorso_riepilogo(esito.receipt_id))
+        return None
+    await contesto.aggiorna()
+    return None
+
+
+def _bottone_conferma(
+    leggi: Callable[[], DaConfermare | str],
+    contesto: ContestoBozza,
+    bloccata: ui.label,
+    marker: str,
+) -> None:
+    """Il tasto «Conferma». Si spegne al primo tocco e torna attivo solo se la conferma non è
+    riuscita: il blocco non ridisegna la bozza, le correzioni restano nei campi."""
 
     async def conferma() -> None:
-        # Nessun `except`: un errore lo gestisce NiceGUI; `CancelledError` si propaga. Il
-        # pulsante torna attivo se la conferma non è riuscita (blocco o errore): si riprova.
-        letta = leggi_bozza(bozza)
-        if isinstance(letta, BozzaNonValida):
-            blocca(letta.messaggio)
-            return
-        pulsante.disable()
-        riuscita = False
-        try:
-            esito = await conferma_bozza(
-                contesto.session_factory,
-                contesto.storage,
-                user_id=contesto.user_id,
-                job_id=contesto.job_id,
-                scontrino=letta.scontrino,
-                stati=letta.stati,
-                adesso=contesto.orologio(),
-            )
-            if isinstance(esito, Bloccata):
-                blocca(esito.messaggio)
-                return
-            riuscita = True
-        finally:
-            if not riuscita:
-                pulsante.enable()
-        await contesto.aggiorna()
+        bloccata.visible = False
+        letta = leggi()
+        if isinstance(letta, str):
+            messaggio: str | None = letta
+        else:
+            pulsante.disable()
+            riuscita = False
+            try:
+                messaggio = await conferma_dalla_pagina(contesto, *letta)
+                riuscita = messaggio is None
+            finally:
+                if not riuscita:
+                    pulsante.enable()
+        if messaggio is not None:
+            bloccata.text = messaggio
+            bloccata.visible = True
 
-    pulsante = ui.button("Conferma", on_click=conferma).mark("conferma")
+    pulsante = bottone_primario("Conferma", conferma).mark(marker)

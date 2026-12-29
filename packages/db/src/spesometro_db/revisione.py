@@ -14,11 +14,15 @@ li elenca a confidenza crescente. `prodotti_da_completare` elenca a parte i prod
 altro gruppo non mostra il formato): non sono in revisione, ma restano «da completare», con la
 correzione e, per il formato, `conferma_formato`.
 
+`formati_da_confermare` elenca i formati stimati dei prodotti comprati, qualunque sia lo `stato`:
+sono le domande della scheda in home (S6-2), che risponde con `conferma_formato` («Sì») o
+`correggi_formato` («No»). Il «Sì» conferma il formato e basta: un prodotto `auto` resta in coda.
+
 Le funzioni ricevono la sessione e lavorano dentro la transazione di chi chiama; ogni query e
 ogni scrittura filtra per `user_id`. Un'azione su un elemento di un altro utente, o non più
-`auto`, non scrive nulla e restituisce `False`.
+`auto` (salvo il formato), non scrive nulla e restituisce `False`.
 
-Azioni: `conferma_*` (ticket 13; `conferma_formato` per i prodotti da completare);
+Azioni: `conferma_*` (ticket 13; `conferma_formato` per il solo formato, di ogni prodotto);
 `cambia_prodotto` con la ricerca `cerca_prodotti` (14); `cambia_gruppo` e
 `sposta_in_gruppo_nuovo`, con `gruppi_proponibili` e `leggi_gruppo_nuovo` (15), che portano
 con sé le offerte del prodotto (`_offerte_seguono_il_prodotto`, ADR 0029 punto 7);
@@ -34,7 +38,7 @@ import re
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -55,7 +59,17 @@ from spesometro_core.decisione_matching import (
 )
 from spesometro_core.matching_modello import GruppoCandidato, GruppoNuovo
 from spesometro_core.normalizzazione import normalizza_riga
-from sqlalchemy import ColumnElement, Float, func, insert, select, update
+from sqlalchemy import (
+    ColumnElement,
+    Date,
+    Float,
+    cast,
+    exists,
+    func,
+    insert,
+    select,
+    update,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_db.catalogo import (
@@ -207,21 +221,97 @@ async def prodotti_da_completare(
 async def conferma_formato(
     session: AsyncSession, *, user_id: uuid.UUID, product_id: uuid.UUID
 ) -> bool:
-    """Conferma il formato stimato di un prodotto `rivisto` dell'utente: `dimensione_stimata`
-    falsa, e il suo prezzo unitario entra in `price_observation`. `False` (nulla scritto) se il
-    prodotto non è suo, non è `rivisto` o il formato non è stimato."""
+    """Conferma il formato stimato di un prodotto dell'utente: `dimensione_stimata` falsa, e il
+    suo prezzo unitario entra in `price_observation`. Lo `stato` non cambia: un prodotto `auto`
+    resta in coda per abbinamento e gruppo (ADR 0021, punto 2). `False` (nulla scritto) se il
+    prodotto non è suo, è rifiutato o il formato non è stimato."""
     confermato = await session.scalar(
         update(Product)
         .where(
             Product.id == product_id,
             Product.user_id == user_id,
-            Product.stato == StatoProvenienza.RIVISTO.value,
+            Product.stato != StatoProvenienza.RIFIUTATO.value,
             Product.dimensione_stimata.is_(True),
         )
         .values(dimensione_stimata=False)
         .returning(Product.id)
     )
     return confermato is not None
+
+
+@dataclass(frozen=True, slots=True)
+class FormatoDaConfermare:
+    """Il formato stimato di un prodotto comprato, da chiedere all'utente."""
+
+    product_id: uuid.UUID
+    nome: str
+    marca: str | None
+    a_peso: bool
+    # Come stampati; `None` per il peso variabile.
+    quantita: Decimal | None
+    unita: str | None
+    giorni_di_acquisto: int
+    # Il suo gruppo ha un'offerta valida oggi: la risposta sblocca un verdetto adesso.
+    ha_offerta: bool
+
+
+async def formati_da_confermare(
+    session: AsyncSession, *, user_id: uuid.UUID, oggi: date, limite: int = 9
+) -> Sequence[FormatoDaConfermare]:
+    """I formati stimati dei prodotti che l'utente ha comprato: prima quelli con un'offerta valida
+    `oggi`, poi i comprati in più giorni, poi per nome."""
+    giorni = (
+        select(func.count(func.distinct(cast(Receipt.data_ora, Date))))
+        .select_from(ReceiptLine)
+        .join(Receipt, (Receipt.id == ReceiptLine.receipt_id) & (Receipt.user_id == user_id))
+        .where(
+            ReceiptLine.user_id == user_id,
+            ReceiptLine.product_id == Product.id,
+            ReceiptLine.stato != StatoProvenienza.RIFIUTATO.value,
+        )
+        .correlate(Product)
+        .scalar_subquery()
+    )
+    ha_offerta = (
+        exists()
+        .where(
+            Offer.user_id == user_id,
+            Offer.group_id == Product.group_id,
+            Offer.stato != StatoProvenienza.RIFIUTATO.value,
+            Offer.validita_da <= oggi,
+            Offer.validita_a >= oggi,
+        )
+        .correlate(Product)
+    )
+    a_peso = Product.unita_di_vendita == UnitaDiVendita.PESO_VARIABILE.value
+    righe = await session.execute(
+        select(
+            Product.id,
+            Product.nome,
+            Product.marca,
+            a_peso,
+            Product.dimensione_originale_quantita,
+            Product.dimensione_originale_unita,
+            giorni,
+            ha_offerta,
+        )
+        .where(
+            Product.user_id == user_id,
+            Product.dimensione_stimata.is_(True),
+            Product.stato != StatoProvenienza.RIFIUTATO.value,
+            Product.group_id.is_not(None),
+            giorni > 0,
+            # Senza quantità non c'è una domanda da fare.
+            a_peso
+            | (
+                Product.dimensione_originale_quantita.is_not(None)
+                & Product.dimensione_originale_unita.is_not(None)
+            ),
+        )
+        .order_by(ha_offerta.desc(), giorni.desc(), Product.nome, Product.id)
+        .limit(limite)
+    )
+    return [FormatoDaConfermare(*riga) for riga in righe]
 
 
 async def _prodotti(
@@ -806,6 +896,51 @@ async def correggi_prodotto(
         update(Product).where(Product.id == product_id, Product.user_id == user_id).values(**valori)
     )
     return True
+
+
+async def correggi_formato(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    product_id: uuid.UUID,
+    a_peso: bool,
+    quantita: str,
+    unita: str,
+) -> bool | CampoNonValido:
+    """Corregge il solo formato di un prodotto dell'utente, coi testi del dialogo della home.
+
+    Passa da `leggi_correzione` e `correggi_prodotto` con nome, marca e attributi che il prodotto
+    ha già: come ogni correzione lo porta a `rivisto`. `False` e `CampoNonValido` come lì; qui la
+    quantità è obbligatoria, perché senza la correzione toglierebbe il formato."""
+    prodotto = (
+        await session.execute(
+            select(Product.nome, Product.marca, Product.attributi)
+            .where(Product.id == product_id, Product.user_id == user_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    if prodotto is None:
+        return False
+    if not a_peso and not quantita.strip():
+        return CampoNonValido("Indica la quantità del formato.")
+    vendita = UnitaDiVendita.PESO_VARIABILE if a_peso else UnitaDiVendita.PEZZO
+    letta = leggi_correzione(
+        CampiCorrezione(
+            nome=prodotto.nome,
+            marca=prodotto.marca or "",
+            unita_di_vendita=vendita.value,
+            pezzi="",
+            quantita=quantita,
+            unita=unita,
+            attributi=tuple(prodotto.attributi),
+            attributi_verificati=False,
+        )
+    )
+    if isinstance(letta, CampoNonValido):
+        return letta
+    return await correggi_prodotto(
+        session, user_id=user_id, product_id=product_id, correzione=letta
+    )
 
 
 # Rifiuta (ticket 17).

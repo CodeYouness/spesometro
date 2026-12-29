@@ -279,19 +279,21 @@ def user_caricamento_spento(_caricamento_spento: None, user: User) -> User:
     return user
 
 
-async def test_con_il_caricamento_spento_la_pagina_lo_dice_e_un_caricamento_non_accoda_nulla(
-    user_caricamento_spento: User, fabbrica: Fabbrica, storage: StorageFinto
+@pytest.mark.parametrize("percorso", ["/scontrini/carica", "/scontrini", "/"])
+async def test_col_caricamento_spento_nessuna_pagina_ha_un_uploader(
+    user_caricamento_spento: User, percorso: str
 ) -> None:
     user = user_caricamento_spento
     await _entra(user)
 
-    await user.open("/scontrini/carica")
-    await user.should_see(MESSAGGIO_SPENTO)
-    await _invia_semplice(user)
+    await user.open(percorso)
 
-    await user.should_see(MESSAGGIO_SPENTO, retries=ATTESA)
-    await user.should_not_see(marker="stato-job")
-    await _nessun_job_e_storage_vuoto(fabbrica, storage)
+    if percorso != "/":
+        await user.should_see(MESSAGGIO_SPENTO)
+    await user.should_not_see(kind=ui.upload)
+    await user.should_not_see(marker="foto-fotocamera")
+    # La voce «Foto» della barra resta, come link alla pagina che lo dice.
+    await user.should_see(marker="barra-foto")
 
 
 async def test_con_il_caricamento_spento_un_job_gia_in_coda_viene_eseguito_dal_worker(

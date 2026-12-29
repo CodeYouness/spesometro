@@ -33,6 +33,8 @@ PIXEL_PER_INTERO = 30_000_000
 SOVRAPPOSIZIONE_PX = 100
 FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
+# Le marche HEIF che scrivono i telefoni (immagine singola, sequenza, contenitore generico).
+_MARCHE_HEIC = frozenset({b"heic", b"heix", b"hevc", b"hevx", b"heim", b"heis", b"mif1", b"msf1"})
 # I valori EXIF che scambiano larghezza e altezza.
 _ORIENTAMENTI_DI_LATO = frozenset({5, 6, 7, 8})
 
@@ -155,6 +157,11 @@ def formato_ammesso(dati: bytes) -> str | None:
         return _apri(dati).format
     except ErroreImmagine:
         return None
+
+
+def e_heic(dati: bytes) -> bool:
+    """Se il file è una foto HEIC, dall'intestazione: qui non si legge, ma si può dirlo."""
+    return dati[4:8] == b"ftyp" and dati[8:12] in _MARCHE_HEIC
 
 
 def _apri(dati: bytes) -> Image.Image:

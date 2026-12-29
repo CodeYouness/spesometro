@@ -25,8 +25,8 @@ from spesometro_web.salvataggio.caricamento import (
     payload_job,
     percorso_oggetto,
 )
+from spesometro_web.salvataggio.foto import MESSAGGIO_ERRORE, messaggio_gia_salvato
 from spesometro_web.salvataggio.letture import ScontrinoSalvato
-from spesometro_web.salvataggio.pagina_caricamento import MESSAGGIO_ERRORE, messaggio_gia_salvato
 from spesometro_web.storage import ErroreStorage, StorageFinto
 
 SINTETICI = Path(__file__).parents[3] / "packages" / "core" / "tests" / "sintetici"
@@ -117,6 +117,21 @@ def test_un_contenuto_che_non_e_un_immagine_ha_formato_non_accettato(contenuto: 
 )
 def test_pdf_e_gif_hanno_formato_non_accettato(contenuto: bytes) -> None:
     assert motivo_rifiuto(contenuto) is Rifiuto.FORMATO_NON_ACCETTATO
+
+
+@pytest.mark.parametrize("marca", [b"heic", b"heix", b"mif1"])
+def test_una_foto_heic_dice_che_cosa_fare(marca: bytes) -> None:
+    contenuto = b"\0\0\0\x18ftyp" + marca + b"\0" * 64
+
+    assert motivo_rifiuto(contenuto) is Rifiuto.HEIC
+    assert "HEIC" in Rifiuto.HEIC.messaggio
+    # Un altro contenitore della stessa famiglia (un video) non è una foto HEIC.
+    assert motivo_rifiuto(b"\0\0\0\x18ftypisom" + b"\0" * 64) is Rifiuto.FORMATO_NON_ACCETTATO
+
+
+def test_una_foto_heic_oltre_il_limite_e_troppo_grande() -> None:
+    contenuto = b"\0\0\0\x18ftypheic" + b"\0" * CINQUE_MB
+    assert motivo_rifiuto(contenuto) is Rifiuto.TROPPO_GRANDE
 
 
 def test_un_messaggio_in_italiano_per_ogni_motivo() -> None:

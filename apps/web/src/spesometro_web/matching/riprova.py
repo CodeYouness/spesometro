@@ -231,6 +231,17 @@ async def matching_in_corso(
     )
 
 
+async def ultimo_matching_fallito(
+    session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> bool:
+    """L'ultimo `Job` di matching dell'utente per il `Receipt` è `failed`, come in home."""
+    return bool(
+        await session.scalar(
+            select(_ultimo_matching_fallito(user_id, literal(str(receipt_id), Text)))
+        )
+    )
+
+
 async def righe_da_abbinare(
     session: AsyncSession, *, user_id: uuid.UUID, receipt_id: uuid.UUID
 ) -> int:
