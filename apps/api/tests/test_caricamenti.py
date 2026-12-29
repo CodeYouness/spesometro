@@ -6,8 +6,9 @@ deploy (ADR 0042), con una lettura finta al posto del database.
 import base64
 import json
 import re
+import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
 
 import pytest
@@ -21,12 +22,15 @@ from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE
 
 MB = 1024 * 1024
 CONFINE = "confine-di-prova"
+SESSIONI_APERTE: set[str] = set()  # gli id di chi è entrato (`_entra`)
 TIPO = {"content-type": f"multipart/form-data; boundary={CONFINE}"}
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    async def aperta(*args: object, **kwargs: object) -> SessioneAperta:
+    async def aperta(_: object, id_sessione: str, **kwargs: object) -> SessioneAperta | None:
+        if id_sessione not in SESSIONI_APERTE:
+            return None
         return SessioneAperta(uuid.uuid4(), "a@b.it", datetime.now(UTC))
 
     monkeypatch.setattr("spesometro_web.archivio_sessioni.leggi_sessione", aperta)
@@ -47,25 +51,34 @@ def ricevuti(monkeypatch: pytest.MonkeyPatch) -> list[int]:
 
 
 def _entra(client: TestClient) -> str:
-    """Il cookie firmato di una sessione con un id nuovo, come quello che il browser ha già."""
-    dati = base64.b64encode(json.dumps({"id": str(uuid.uuid4())}).encode())
+    """Il cookie firmato di una sessione aperta con un id nuovo, come quello che il browser ha
+    già."""
+    id_sessione = str(uuid.uuid4())
+    SESSIONI_APERTE.add(id_sessione)
+    dati = base64.b64encode(json.dumps({"id": id_sessione}).encode())
     firmato = TimestampSigner(impostazioni.storage_secret).sign(dati).decode()
     client.cookies.clear()
     client.cookies.set("session", firmato)
     return firmato
 
 
-def _rotta(client: TestClient) -> str:
-    """La rotta dell'uploader di una pagina di caricamento aperta con la sessione."""
-    pagina = client.get("/volantini/carica")
+def _pagina_aperta(client: TestClient, percorso: str) -> tuple[Client, ui.upload]:
+    """Una pagina di caricamento aperta con la sessione, e il suo uploader."""
+    pagina = client.get(percorso)
     assert pagina.status_code == 200
-    [rotta] = {
-        elemento.props["url"]
+    [trovato] = [
+        (c, elemento)
         for c in Client.instances.values()
         if str(c.id) in pagina.text
         for elemento in c.elements.values()
         if isinstance(elemento, ui.upload)
-    }
+    ]
+    return trovato
+
+
+def _rotta(client: TestClient) -> str:
+    _, uploader = _pagina_aperta(client, "/volantini/carica")
+    rotta = uploader.props["url"]
     assert re.fullmatch(r"/_nicegui/client/[^/]+/upload/\d+", rotta)
     return rotta
 
@@ -195,3 +208,92 @@ def test_dopo_un_deploy_il_caricamento_ritrova_la_sessione(
 
     assert risposta.status_code == 200
     assert ricevuti == [10]
+
+
+@pytest.mark.parametrize(
+    "variante",
+    [
+        lambda r: f"{r}/",
+        lambda r: r.upper(),
+        lambda r: r.replace("upload", "Upload"),
+        lambda r: r.replace("upload", "%75pload"),
+        lambda r: r.replace("/upload/", "%2Fupload%2F"),
+        lambda r: r.replace("_nicegui", "%5Fnicegui"),
+        lambda r: f"{r}%20",
+        lambda r: f"{r}%0A",
+        lambda r: f"/{r}",
+        lambda r: r.replace("/upload/", "//upload/"),
+        lambda r: r.replace("/upload/", "/upload//"),
+        lambda r: r.replace("/client/", "/./client/"),
+    ],
+    ids=[
+        "barra finale",
+        "maiuscole",
+        "maiuscola",
+        "lettera codificata",
+        "barre codificate",
+        "prefisso codificato",
+        "spazio in fondo",
+        "a capo in fondo",
+        "doppio slash davanti",
+        "doppio slash in mezzo",
+        "doppio slash prima dell'id",
+        "punto",
+    ],
+)
+def test_senza_sessione_nessuna_forma_del_percorso_consegna_il_file(
+    client: TestClient, ricevuti: list[int], variante: Callable[[str], str]
+) -> None:
+    _entra(client)
+    rotta = variante(_rotta(client))
+    client.cookies.clear()
+
+    risposta = client.post(
+        f"https://testserver{rotta}",
+        content=b"".join(_Corpo(10).flusso()),
+        headers=TIPO,
+        follow_redirects=True,
+    )
+
+    assert ricevuti == []
+    assert risposta.status_code >= 400 or risposta.url.path == "/login"
+
+
+@pytest.mark.parametrize(
+    ("percorso", "byte", "messaggio"),
+    [
+        ("/scontrini/carica", 5 * MB + 1, "File troppo grande: il massimo è 5 MB."),
+        ("/volantini/carica", 25 * MB + 1, "PDF troppo grande: il massimo è 25 MB."),
+        ("/volantini/carica", 5 * MB + 1, "Immagine troppo grande: il massimo è 5 MB per pagina."),
+    ],
+    ids=["scontrino", "pdf", "pagina"],
+)
+def test_il_gestore_della_pagina_respinge_un_file_oltre_il_suo_limite(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    percorso: str,
+    byte: int,
+    messaggio: str,
+) -> None:
+    """Dalla richiesta al messaggio, coi gestori veri: il file non si legge mai per intero."""
+
+    async def mai(self: ui.upload.FileUpload) -> bytes:
+        raise AssertionError("un file oltre il limite non si legge per intero")
+
+    monkeypatch.setattr(ui.upload.SmallFileUpload, "read", mai)
+    monkeypatch.setattr(ui.upload.LargeFileUpload, "read", mai)
+    _entra(client)
+    pagina, uploader = _pagina_aperta(client, percorso)
+
+    risposta = client.post(uploader.props["url"], content=_Corpo(byte).flusso(), headers=TIPO)
+
+    assert risposta.status_code == 200  # la richiesta sta nel limite dell'app: decide la pagina
+    [esito] = [
+        e
+        for e in pagina.elements.values()
+        if isinstance(e, ui.label) and "esito-caricamento" in e._markers
+    ]
+    entro = time.monotonic() + 5
+    while not esito.text and time.monotonic() < entro:
+        time.sleep(0.02)
+    assert (esito.text, esito.visible) == (messaggio, True)

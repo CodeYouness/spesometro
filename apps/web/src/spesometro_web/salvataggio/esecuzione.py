@@ -56,8 +56,8 @@ CHIAVE_RECEIPT_ID = "receipt_id"
 # Il tipo di `Job` di questo modulo: chi accoda, chi esegue e chi legge usano questo nome.
 TIPO_ESTRAZIONE = "estrazione_scontrino"
 
-# Le risposte 4xx che possono non ripetersi: timeout, conflitto, troppo presto, frequenza.
-_4XX_PASSEGGERI = frozenset({408, 409, 425, 429})
+# Le risposte che dipendono dalla richiesta: malformata, troppo grande, non elaborabile.
+_RICHIESTA_SBAGLIATA = frozenset({400, 413, 422})
 
 
 class EsitoBozza(StrEnum):
@@ -94,8 +94,9 @@ def fallimento_di(errore: Exception) -> Fallimento:
     nomi di campo e codici: entra in `errore` dopo il tipo. Il costo di un errore tipizzato va nel
     `risultato`; l'errore d'immagine non ne ha.
 
-    Senza rimedio anche una richiesta che il fornitore rifiuta (`status_code` 4xx, tranne
-    `_4XX_PASSEGGERI`): ripeterla uguale darebbe la stessa risposta.
+    Senza rimedio anche una richiesta sbagliata in sé (`status_code` in `_RICHIESTA_SBAGLIATA`):
+    ripeterla uguale darebbe la stessa risposta. Gli altri 4xx no: un guasto di chiave o di
+    credito vale per tutti i lavori e si ripara fuori, non deve chiuderli al primo colpo.
 
     Ogni altro errore (rete, limite di frequenza dopo il backoff dell'SDK, Storage, database) è
     passeggero: di nuovo in coda finché restano tentativi. In `errore` solo il tipo: il messaggio di
@@ -109,8 +110,7 @@ def fallimento_di(errore: Exception) -> Fallimento:
         return Fallimento(Decisione.FALLISCI_SUBITO, f"{tipo}: {errore}", risultato)
     if isinstance(errore, ErroreImmagine):
         return Fallimento(Decisione.FALLISCI_SUBITO, f"{tipo}: {errore}")
-    stato = getattr(errore, "status_code", None)
-    if isinstance(stato, int) and 400 <= stato < 500 and stato not in _4XX_PASSEGGERI:
+    if getattr(errore, "status_code", None) in _RICHIESTA_SBAGLIATA:
         return Fallimento(Decisione.FALLISCI_SUBITO, tipo)
     return Fallimento(Decisione.RIMETTI_IN_CODA, tipo)
 

@@ -55,15 +55,15 @@ class AuthMiddleware(BaseHTTPMiddleware):
         self._archivio = archivio
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        file = invio_di_file(request)
-        if file or not request.url.path.startswith(PREFISSI_PUBBLICI):
+        riceve_file = invio_di_file(request)
+        if riceve_file or not request.url.path.startswith(PREFISSI_PUBBLICI):
             await self._scarta_se_scaduta(request)
             await self._ripristina(request)
             if sessione_presente(app.storage.user):
                 # Starlette rimanda il cookie solo se la sessione cambia: senza questa riga
                 # scadrebbe contando dalla prima visita, non dall'ultima.
                 request.session["id"] = request.session["id"]
-        pubblico = percorso_pubblico(request.url.path) and not file
+        pubblico = percorso_pubblico(request.url.path) and not riceve_file
         if pubblico or sessione_presente(app.storage.user):
             risposta = await call_next(request)
             if request.url.path == PERCORSO_CONSENSO:
@@ -72,7 +72,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
                 risposta.headers["X-Frame-Options"] = "DENY"
                 risposta.headers["Referrer-Policy"] = "no-referrer"
             return risposta
-        if file:
+        if riceve_file:
             return PlainTextResponse("Sessione assente o scaduta", status_code=401)
         richiesto = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/login?redirect_to={quote(richiesto, safe='')}")

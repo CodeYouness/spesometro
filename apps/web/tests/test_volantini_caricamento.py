@@ -3,6 +3,7 @@
 import hashlib
 import io
 import uuid
+from collections.abc import AsyncIterator
 
 import pytest
 from PIL import Image
@@ -10,6 +11,7 @@ from spesometro_web.volantini.caricamento import (
     CARICAMENTO_MASSIMO_BYTE,
     FORMATO_IMMAGINI,
     FORMATO_PDF,
+    IMMAGINE_MASSIMA_BYTE,
     FileCaricato,
     Rifiuto,
     VolantinoCaricato,
@@ -129,6 +131,10 @@ class _InArrivo:
         self.letto = True
         return self._contenuto
 
+    async def iterate(self, *, chunk_size: int = 1024 * 1024) -> AsyncIterator[bytes]:
+        for inizio in range(0, len(self._contenuto), chunk_size):
+            yield self._contenuto[inizio : inizio + chunk_size]
+
 
 @pytest.mark.parametrize(
     ("file", "rifiuto"),
@@ -147,6 +153,26 @@ async def test_numero_e_dimensioni_si_controllano_senza_leggere_i_file(
 ) -> None:
     assert await leggi_volantino(file) is rifiuto
     assert not any(f.letto for f in file)
+
+
+@pytest.mark.parametrize("contenuto", [_immagine(), b"testo", b""])
+async def test_oltre_il_limite_delle_immagini_si_legge_per_intero_solo_un_pdf(
+    contenuto: bytes,
+) -> None:
+    grande = _InArrivo(contenuto, byte=IMMAGINE_MASSIMA_BYTE + 1)
+
+    assert await leggi_volantino([grande]) is Rifiuto.IMMAGINE_TROPPO_GRANDE
+    assert not grande.letto
+
+
+@pytest.mark.parametrize("prima", [b"", b"\r\n "], ids=["subito", "dopo spazi"])
+async def test_un_pdf_oltre_il_limite_delle_immagini_si_legge(prima: bytes) -> None:
+    volantino = await leggi_volantino(
+        [_InArrivo(prima + PDF, nome="v.pdf", byte=IMMAGINE_MASSIMA_BYTE + 1)]
+    )
+
+    assert isinstance(volantino, VolantinoCaricato)
+    assert volantino.formato == FORMATO_PDF
 
 
 async def test_la_lettura_si_ferma_al_primo_file_respinto() -> None:

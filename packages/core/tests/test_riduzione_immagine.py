@@ -5,6 +5,7 @@ Le immagini sono generate al volo con Pillow: mai foto reali (ADR 0011).
 
 import io
 import os
+import struct
 import warnings
 
 import pytest
@@ -13,6 +14,7 @@ from spesometro_core.riduzione_immagine import (
     LATO_MAX_PX,
     PESO_MAX_BYTE,
     PIXEL_MAX,
+    PIXEL_MAX_DICHIARATI,
     PIXEL_PER_INTERO,
     ErroreImmagine,
     riduci_immagine,
@@ -236,6 +238,75 @@ def test_un_jpeg_che_resta_oltre_il_tetto_anche_ridotto_e_respinto() -> None:
         riduci_immagine(lungo)
 
     assert str(errore.value) == f"immagine con troppi pixel (massimo {PIXEL_MAX})"
+
+
+def _rifiuto(dati: bytes) -> str:
+    with pytest.raises(ErroreImmagine) as errore:
+        riduci_immagine(dati)
+    return str(errore.value)
+
+
+def _un_componente_per_passata(larghezza: int, altezza: int) -> bytes:
+    """Un JPEG non progressivo con Y, Cb e Cr in tre passate distinte: Pillow non lo scrive, e
+    si compone dai segmenti di tre volte lo stesso JPEG in grigio."""
+    grigio = _codifica(Image.new("L", (larghezza, altezza), 128))
+    tabelle, posizione = b"", 2
+    while grigio[posizione + 1] != 0xDA:
+        fine = posizione + 2 + struct.unpack(">H", grigio[posizione + 2 : posizione + 4])[0]
+        if grigio[posizione + 1] in (0xDB, 0xC4):  # quantizzazione e Huffman
+            tabelle += grigio[posizione:fine]
+        posizione = fine
+    dati = grigio[posizione + 10 : -2]  # dopo l'intestazione della passata, senza la fine
+    componenti = b"".join(bytes([c, 0x11, 0]) for c in (1, 2, 3))
+    testata = b"\xff\xc0" + struct.pack(">HBHHB", 17, 8, altezza, larghezza, 3) + componenti
+    passate = b"".join(
+        b"\xff\xda" + struct.pack(">H", 8) + bytes([1, c, 0, 0, 63, 0]) + dati for c in (1, 2, 3)
+    )
+    return b"\xff\xd8" + tabelle + testata + passate + b"\xff\xd9"
+
+
+def test_un_jpeg_progressivo_ha_il_tetto_dei_formati_che_si_decodificano_interi() -> None:
+    # In memoria sta intero anche quando il risultato è ridotto: contano i pixel dichiarati.
+    progressivo = _codifica(Image.new("RGB", (8000, 6000)), progressive=True)
+
+    assert _rifiuto(progressivo) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+
+
+def test_un_jpeg_in_piu_passate_vale_come_un_progressivo() -> None:
+    piccolo = _un_componente_per_passata(320, 200)
+    assert "progressive" not in _apri(piccolo).info
+    assert riduci_immagine(piccolo).larghezza == 320  # si legge
+
+    grande = _un_componente_per_passata(8000, 6000)
+    assert _rifiuto(grande) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+
+
+def test_un_jpeg_progressivo_nei_limiti_si_legge() -> None:
+    foto = _codifica(Image.new("RGB", (4032, 3024), (200, 30, 30)), progressive=True)
+
+    risultato = riduci_immagine(foto)
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+
+
+def test_un_jpeg_ha_un_tetto_anche_sui_pixel_dichiarati() -> None:
+    enorme = _codifica(Image.new("L", (13_000, 12_000)))  # 156 Mpx
+
+    assert _rifiuto(enorme) == f"immagine con troppi pixel (massimo {PIXEL_MAX_DICHIARATI})"
+
+
+@pytest.mark.parametrize("modo", ["CMYK", "L"])
+def test_un_jpeg_da_48_mpx_si_riduce_in_ogni_modalita(modo: str) -> None:
+    risultato = riduci_immagine(_codifica(Image.new(modo, (8000, 6000))))
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+    assert _apri(risultato.jpeg).mode == "RGB"
+
+
+def test_un_webp_oltre_il_tetto_e_respinto() -> None:
+    webp = _codifica(Image.new("RGB", (6000, 5001)), "WEBP", method=0)
+
+    assert _rifiuto(webp) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
 
 
 def _a_quadretti(modo: str) -> Image.Image:

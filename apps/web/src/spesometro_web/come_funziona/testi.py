@@ -10,6 +10,10 @@ from spesometro_core.guardrail import (
     Limiti,
 )
 
+from spesometro_web.limiti_file import in_mb
+from spesometro_web.salvataggio.caricamento import DIMENSIONE_MASSIMA_BYTE
+from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE, PDF_MASSIMO_BYTE
+
 TITOLO = "Come funziona"
 INTRO = (
     "Il modello serve per il linguaggio: leggere uno scontrino, capire che «LATTE PS UHT» è "
@@ -116,7 +120,8 @@ def guardrail(limiti: Limiti) -> tuple[str, ...]:
 
 
 _ALTRI_GUARDRAIL = (
-    "Un caricamento pesa al massimo 40 MB in tutto: 5 MB per foto, 25 MB per un PDF.",
+    f"Un caricamento pesa al massimo {in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto: "
+    f"{in_mb(DIMENSIONE_MASSIMA_BYTE)} per foto, {in_mb(PDF_MASSIMO_BYTE)} per un PDF.",
     "Lo schema dell'estrazione non chiede dati di pagamento; codici fiscali e numeri di carta "
     "letti per sbaglio sono cancellati prima di salvare o tracciare.",
     "Le tracce delle chiamate ai modelli non contengono input né output.",

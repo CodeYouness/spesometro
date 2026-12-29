@@ -3,21 +3,23 @@ volantino finito ha sempre il suo abbinamento."""
 
 import uuid
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
 import anthropic
 import httpx2
 import pytest
+from spesometro_core import StatoJob
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.provider.base import MotivoArresto, RispostaProvider
 from spesometro_core.provider.finto import ProviderFinto, risposta_finta
 from spesometro_db import accoda, coda, crea_profilo, prendi_prossimo
-from spesometro_db.volantini import completa_pagina
+from spesometro_db.volantini import completa_pagina, pagina_non_riuscita
 from spesometro_web.salvataggio import Worker, crea_worker
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE
 from spesometro_web.storage import StorageFinto
-from spesometro_web.volantini.pulizie import recupera_abbinamenti
+from spesometro_web.volantini.pulizie import RECUPERI_PER_PASSATA, recupera_abbinamenti
 from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy import text
 
@@ -211,11 +213,7 @@ async def test_l_ultima_pagina_non_si_chiude_senza_il_suo_abbinamento(
     risposta: RispostaProvider,
 ) -> None:
     await volantino_in_estrazione(fabbrica, storage_volantini, pagine=1)
-
-    async def non_accoda(*args: object, **kwargs: object) -> None:
-        raise RuntimeError("accodamento non riuscito")
-
-    monkeypatch.setattr("spesometro_db.volantini.accoda_in_sessione", non_accoda)
+    monkeypatch.setattr("spesometro_db.volantini.accoda_in_sessione", _accodamento_guasto)
     w, _ = _worker(fabbrica, [risposta], storage_volantini=storage_volantini)
 
     assert await w.passo()
@@ -223,6 +221,78 @@ async def test_l_ultima_pagina_non_si_chiude_senza_il_suo_abbinamento(
     [pagina] = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = :t", t=PAGINA)
     assert pagina["stato"] in ("pending", "running")  # mai chiusa
     assert await righe(fabbrica, "SELECT id FROM offer") == []
+
+
+async def _accodamento_guasto(*args: object, **kwargs: object) -> None:
+    raise RuntimeError("accodamento non riuscito")
+
+
+@pytest.mark.parametrize("definitivo", [True, False], ids=["subito", "tentativi esauriti"])
+async def test_una_pagina_fallita_si_chiude_solo_insieme_all_abbinamento(
+    fabbrica: Fabbrica,
+    storage_volantini: StorageFinto,
+    monkeypatch: pytest.MonkeyPatch,
+    definitivo: bool,
+) -> None:
+    flyer_id = await volantino_in_estrazione(fabbrica, storage_volantini, pagine=1)
+    async with fabbrica() as session, session.begin():
+        await session.execute(text("UPDATE job SET tentativi = 2 WHERE tipo = :t"), {"t": PAGINA})
+    job = await prendi_prossimo(fabbrica, [PAGINA], adesso=ADESSO)
+    assert job is not None and job.tentativi == 3
+
+    async def chiudi() -> StatoJob | None:
+        return await pagina_non_riuscita(
+            fabbrica, job, flyer_id=flyer_id, errore="E", definitivo=definitivo, adesso=ADESSO
+        )
+
+    with monkeypatch.context() as guasto:
+        guasto.setattr("spesometro_db.volantini.accoda_in_sessione", _accodamento_guasto)
+        with pytest.raises(RuntimeError):
+            await chiudi()
+    [pagina] = await righe(fabbrica, "SELECT * FROM job WHERE tipo = :t", t=PAGINA)
+    assert (pagina["stato"], pagina["errore"]) == ("running", None)
+
+    assert await chiudi() is StatoJob.FAILED
+    assert [m["stato"] for m in await righe(fabbrica, MATCHING)] == ["pending"]
+
+
+@pytest.mark.parametrize("all_avvio", [False, True], ids=["lease scaduto", "riavvio"])
+async def test_una_pagina_interrotta_si_chiude_solo_insieme_all_abbinamento(
+    fabbrica: Fabbrica,
+    storage_volantini: StorageFinto,
+    monkeypatch: pytest.MonkeyPatch,
+    all_avvio: bool,
+) -> None:
+    # Una pagina riprovata di un volantino già abbinato: il recupero orario non la vedrebbe.
+    flyer_id = await volantino_in_estrazione(fabbrica, storage_volantini, pagine=1)
+    await accoda(
+        fabbrica, user_id=UID, tipo="matching_volantino", payload={"flyer_id": str(flyer_id)}
+    )
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE job SET stato = 'done' WHERE tipo = 'matching_volantino'")
+        )
+        await session.execute(
+            text(
+                "UPDATE job SET stato = 'running', tentativi = 3, lease_scade_il = :l "
+                "WHERE tipo = :t"
+            ),
+            {"t": PAGINA, "l": ADESSO},
+        )
+    w, _ = _worker(fabbrica, [], storage_volantini=storage_volantini)
+    libera = w.riaccoda_orfani if all_avvio else w._libera_lease_scaduti
+
+    with monkeypatch.context() as guasto:
+        guasto.setattr("spesometro_db.volantini.accoda_in_sessione", _accodamento_guasto)
+        await libera()
+    [pagina] = await righe(fabbrica, "SELECT stato FROM job WHERE tipo = :t", t=PAGINA)
+    assert pagina["stato"] == "running"
+
+    await libera()
+    [pagina] = await righe(fabbrica, "SELECT * FROM job WHERE tipo = :t", t=PAGINA)
+    assert pagina["stato"] == "failed"
+    assert ("riavvio" if all_avvio else "lease") in pagina["errore"]
+    assert [m["stato"] for m in await righe(fabbrica, MATCHING)] == ["done", "pending"]
 
 
 async def test_un_esecuzione_arrivata_tardi_non_riscrive_le_offerte(
@@ -330,6 +400,71 @@ async def test_il_recupero_non_accoda_mai_sull_account_demo(
 
     assert await _recupera(fabbrica, UID) == 0
     assert await righe(fabbrica, MATCHING) == []
+
+
+async def test_una_passata_recupera_pochi_volantini_e_la_dopo_continua(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    for _ in range(RECUPERI_PER_PASSATA + 1):
+        await _finito_senza_abbinamento(fabbrica, storage_volantini)
+
+    assert await _recupera(fabbrica) == RECUPERI_PER_PASSATA == 5
+    assert await _recupera(fabbrica) == 1
+    assert await _recupera(fabbrica) == 0
+
+
+async def _spende(fabbrica: Fabbrica, user_id: uuid.UUID, usd: str) -> None:
+    job_id = await accoda(fabbrica, user_id=user_id, tipo=TIPO_ESTRAZIONE, payload={})
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text(
+                "UPDATE job SET stato = 'done', risultato = jsonb_build_object("
+                "'costo_usd', CAST(:c AS text), 'pagato_il', '2026-11-25T11:00:00Z') WHERE id = :id"
+            ),
+            {"c": usd, "id": job_id},
+        )
+
+
+@pytest.mark.parametrize("chi", ["utente", "tutti"])
+async def test_ai_tetti_di_spesa_il_recupero_aspetta_una_passata_dopo(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto, chi: str
+) -> None:
+    await _finito_senza_abbinamento(fabbrica, storage_volantini)
+    if chi == "utente":
+        await _spende(fabbrica, UID, str(LIMITI_DEFAULT.tetto_utente_usd))
+    else:
+        altro = uuid.uuid4()
+        await crea_profilo(fabbrica, altro)
+        await _spende(fabbrica, altro, str(LIMITI_DEFAULT.allarme_globale_usd))
+
+    assert await _recupera(fabbrica) == 0
+    assert await righe(fabbrica, MATCHING) == []
+
+    assert await _recupera(fabbrica, giorni=1) == 1
+
+
+async def test_chi_e_al_tetto_non_toglie_il_posto_agli_altri(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    for _ in range(RECUPERI_PER_PASSATA):
+        await _finito_senza_abbinamento(fabbrica, storage_volantini)
+    await _spende(fabbrica, UID, str(LIMITI_DEFAULT.tetto_utente_usd))
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    suo = await crea_flyer(fabbrica, altro, validita_a=date(2026, 12, 6))  # l'ultimo in ordine
+    await accoda(
+        fabbrica,
+        user_id=altro,
+        tipo=PAGINA,
+        payload={"flyer_id": str(suo), "pagina": 1, "percorso": "p"},
+    )
+    async with fabbrica() as session, session.begin():
+        await session.execute(text("UPDATE job SET stato = 'done' WHERE tipo = :t"), {"t": PAGINA})
+
+    assert await _recupera(fabbrica) == 1
+
+    [job] = await righe(fabbrica, "SELECT * FROM job WHERE tipo = 'matching_volantino'")
+    assert job["user_id"] == altro
 
 
 @pytest.mark.parametrize("demo", [False, True], ids=["account vero", "account demo"])

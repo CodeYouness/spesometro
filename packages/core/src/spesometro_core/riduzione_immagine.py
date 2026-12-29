@@ -4,8 +4,10 @@ Sempre ricodificata (anche se già nei limiti): prima l'orientamento EXIF, poi n
 viene riportato in uscita. Nessun legame con upload o provider (lo fa il ticket 08).
 
 Memoria (ADR 0044): fino a `PIXEL_PER_INTERO` ogni immagine si decodifica per intero. Oltre, un
-JPEG si decodifica già ridotto (1/2, 1/4, 1/8), mai sotto la misura che serve all'uscita, e il
-tetto vale sul risultato; PNG e WEBP non possono e sono respinti. Le trasparenze si
+JPEG si decodifica già ridotto (1/2, 1/4, 1/8), mai sotto la misura che serve all'uscita: il
+tetto `PIXEL_MAX` vale sul risultato, `PIXEL_MAX_DICHIARATI` su ciò che il file dichiara. Non
+possono, e sono respinti, PNG, WEBP e i JPEG scritti in più passate (i progressivi), che la
+libreria tiene interi in memoria anche quando il risultato è ridotto. Le trasparenze si
 compongono su bianco dopo la riduzione, a immagine piccola.
 """
 
@@ -23,7 +25,11 @@ QUALITA_MINIMA = 60
 PASSO_QUALITA = 5
 PASSO_RIDUZIONE = 0.85
 PIXEL_MAX = 50_000_000  # JPEG, dopo la riduzione in decodifica
-PIXEL_PER_INTERO = 30_000_000  # tetto di PNG e WEBP; sopra, un JPEG si riduce in decodifica
+# JPEG, come dichiarati. La decodifica riduce al più a 1/8 per lato: oltre (8 * LATO_MAX_PX)²,
+# circa 152 Mpx, non arriva più alla misura che serve.
+PIXEL_MAX_DICHIARATI = 150_000_000
+# Tetto di PNG, WEBP e JPEG in più passate; sopra, gli altri JPEG si riducono in decodifica.
+PIXEL_PER_INTERO = 30_000_000
 SOVRAPPOSIZIONE_PX = 100
 FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
@@ -47,7 +53,7 @@ class ImmagineRidotta:
 
 
 def riduci_immagine(dati: bytes) -> ImmagineRidotta:
-    immagine = _carica(dati, serve=(LATO_MAX_PX, LATO_MAX_PX))
+    immagine = _carica(dati, misura_minima=(LATO_MAX_PX, LATO_MAX_PX))
     immagine.thumbnail((LATO_MAX_PX, LATO_MAX_PX))  # mai ingrandisce
     return _codifica_entro_il_peso(_su_bianco(immagine))
 
@@ -59,7 +65,7 @@ def fette_scontrino(dati: bytes) -> list[ImmagineRidotta]:
     con altezze uniformi. Oltre `FETTE_MAX` fette: `ErroreScontrinoTroppoLungo`.
     """
     # Qui conta solo la larghezza: l'altezza si taglia a fette.
-    immagine = _carica(dati, serve=(LATO_MAX_PX, 1))
+    immagine = _carica(dati, misura_minima=(LATO_MAX_PX, 1))
     if immagine.width > LATO_MAX_PX:
         altezza = max(1, round(immagine.height * LATO_MAX_PX / immagine.width))
         immagine = immagine.resize((LATO_MAX_PX, altezza), Image.Resampling.LANCZOS)
@@ -95,16 +101,20 @@ def _codifica_entro_il_peso(immagine: Image.Image) -> ImmagineRidotta:
         immagine = immagine.resize((larghezza, altezza), Image.Resampling.LANCZOS)
 
 
-def _carica(dati: bytes, *, serve: tuple[int, int]) -> Image.Image:
-    """L'immagine dritta e pronta da ridurre: RGB, oppure RGBA o LA se ha trasparenze. `serve`
-    sono larghezza e altezza minime, viste da dritta, che la decodifica deve lasciare."""
+def _carica(dati: bytes, *, misura_minima: tuple[int, int]) -> Image.Image:
+    """L'immagine dritta e pronta da ridurre: RGB, oppure RGBA o LA se ha trasparenze.
+    `misura_minima`: larghezza e altezza, viste da dritta, che la decodifica deve lasciare."""
     # Pillow, di default, non tollera i file troncati: li segnala con OSError al caricamento.
     immagine = _apri(dati)
     massimo = PIXEL_PER_INTERO
-    if immagine.format == "JPEG" and immagine.width * immagine.height > PIXEL_PER_INTERO:
+    dichiarati = immagine.width * immagine.height
+    if dichiarati > PIXEL_PER_INTERO and _in_una_passata(immagine, dati):
+        if dichiarati > PIXEL_MAX_DICHIARATI:
+            raise _troppi_pixel(PIXEL_MAX_DICHIARATI)
         massimo = PIXEL_MAX
         di_lato = immagine.getexif().get(0x0112) in _ORIENTAMENTI_DI_LATO
-        immagine.draft("RGB", (serve[1], serve[0]) if di_lato else serve)
+        larghezza, altezza = misura_minima
+        immagine.draft("RGB", (altezza, larghezza) if di_lato else misura_minima)
     if immagine.width * immagine.height > massimo:
         raise _troppi_pixel(massimo)
     try:
@@ -116,6 +126,18 @@ def _carica(dati: bytes, *, serve: tuple[int, int]) -> Image.Image:
     # Un nome solo: ogni passaggio libera l'immagine intera di prima.
     immagine = ImageOps.exif_transpose(immagine)
     return _riducibile(immagine)
+
+
+def _in_una_passata(immagine: Image.Image, dati: bytes) -> bool:
+    """Se è un JPEG che si decodifica una riga di blocchi alla volta: non progressivo, e con
+    tutti i componenti nella prima passata (il criterio di libjpeg). Pillow, aperto il file, si
+    ferma subito dopo l'intestazione di quella passata. Nel dubbio risponde di no."""
+    if immagine.format != "JPEG" or immagine.info.get("progressive"):
+        return False
+    componenti = immagine.layers  # type: ignore[attr-defined]
+    lunghezza = 6 + 2 * componenti
+    inizio = immagine.fp.tell() - 2 - lunghezza
+    return dati[inizio : inizio + 5] == bytes([0xFF, 0xDA, 0, lunghezza, componenti])
 
 
 def _troppi_pixel(massimo: int) -> ErroreImmagine:
@@ -148,7 +170,7 @@ def _apri(dati: bytes) -> Image.Image:
     except (UnidentifiedImageError, OSError) as errore:
         raise ErroreImmagine("il file non è un'immagine riconoscibile") from errore
     except Image.DecompressionBombError as errore:
-        raise _troppi_pixel(PIXEL_MAX) from errore
+        raise _troppi_pixel(PIXEL_MAX_DICHIARATI) from errore
     if immagine.format not in FORMATI_AMMESSI:
         raise ErroreImmagine(f"formato non ammesso: {immagine.format} (solo JPEG, PNG, WebP)")
     return immagine

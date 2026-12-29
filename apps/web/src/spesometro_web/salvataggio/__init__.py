@@ -55,9 +55,10 @@ def registra_pagine(
     session_factory: FabbricaSessioni,
     storage: Storage,
     orologio: Orologio,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
 ) -> None:
-    """Caricamento e pagina del `Job`.
+    """Caricamento e pagina del `Job`. `posti`: quelli del processo (`limiti_file`).
 
     `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alla pagina di
     caricamento: il worker non lo legge.
@@ -65,6 +66,7 @@ def registra_pagine(
     pagina_caricamento.registra(
         session_factory=session_factory,
         storage=storage,
+        posti=posti,
         caricamento_acceso=caricamento_acceso,
         orologio=orologio,
     )
@@ -141,7 +143,7 @@ def crea_worker(
             orologio=orologio,
             incorporatore=incorporatore,
         )
-        chiusure = volantini.chiusure(session_factory=session_factory)
+        chiusure = volantini.chiusure(session_factory=session_factory, orologio=orologio)
     else:
         chiusure = {}
     return Worker(
@@ -190,7 +192,8 @@ async def _pulizie(
     demo_user_id: uuid.UUID | None = None,
 ) -> None:
     """La passata oraria: scontrini, connettore, sessioni scadute, catalogo comune se è
-    acceso, poi volantini. Un errore in un passo non salta i successivi
+    acceso, poi volantini: l'abbinamento dei volantini finiti che non ne hanno mai avuto uno
+    (`recupera_abbinamenti`), poi scadenze e file. Un errore in un passo non salta i successivi
     (`CancelledError` sale)."""
     try:
         await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)

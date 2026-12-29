@@ -12,7 +12,7 @@ import asyncio
 import logging
 import re
 import uuid
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Protocol
@@ -33,16 +33,19 @@ from spesometro_db.volantini import (
 )
 from sqlalchemy import select
 
+from spesometro_web.limiti_file import MB, in_mb
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
 
-PDF_MASSIMO_BYTE = 25 * 1024 * 1024
-IMMAGINE_MASSIMA_BYTE = 5 * 1024 * 1024
+PDF_MASSIMO_BYTE = 25 * MB
+IMMAGINE_MASSIMA_BYTE = 5 * MB
 # Tutto un caricamento, su ogni rotta dell'app (`FastAPI(max_body_size=...)`, ADR 0044).
-CARICAMENTO_MASSIMO_BYTE = 40 * 1024 * 1024
+CARICAMENTO_MASSIMO_BYTE = 40 * MB
 CONTENT_TYPE = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 CONTENT_TYPE_PDF = "application/pdf"
+# L'intestazione di un PDF sta all'inizio del file: basta il primo pezzo per riconoscerlo.
+INIZIO_BYTE = 1024
 FORMATO_PDF = "pdf"
 FORMATO_IMMAGINI = "immagini"
 
@@ -62,6 +65,8 @@ class FileInArrivo(Protocol):
 
     async def read(self) -> bytes: ...
 
+    def iterate(self, *, chunk_size: int) -> AsyncIterator[bytes]: ...
+
 
 class Rifiuto(Enum):
     """Perché un caricamento è respinto prima dello Storage; `messaggio` è per l'utente."""
@@ -70,10 +75,14 @@ class Rifiuto(Enum):
     FORMATO_NON_ACCETTATO = "Formato non accettato: carica un PDF oppure immagini JPEG, PNG o WEBP."
     PDF_E_IMMAGINI = "Carica un solo PDF oppure solo immagini, non entrambi."
     PIU_PDF = "Carica un PDF alla volta."
-    PDF_TROPPO_GRANDE = "PDF troppo grande: il massimo è 25 MB."
-    IMMAGINE_TROPPO_GRANDE = "Immagine troppo grande: il massimo è 5 MB per pagina."
+    PDF_TROPPO_GRANDE = f"PDF troppo grande: il massimo è {in_mb(PDF_MASSIMO_BYTE)}."
+    IMMAGINE_TROPPO_GRANDE = (
+        f"Immagine troppo grande: il massimo è {in_mb(IMMAGINE_MASSIMA_BYTE)} per pagina."
+    )
     TROPPE_PAGINE = f"Troppe pagine: il massimo è {PAGINE_MASSIME} per volantino."
-    TROPPO_GRANDE_IN_TUTTO = "Troppi MB in una volta: il massimo è 40 MB in tutto."
+    TROPPO_GRANDE_IN_TUTTO = (
+        f"Troppi MB in una volta: il massimo è {in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto."
+    )
 
     @property
     def messaggio(self) -> str:
@@ -137,15 +146,24 @@ def rifiuto_dalle_dimensioni(dimensioni: Sequence[int]) -> Rifiuto | None:
     return None
 
 
+async def _inizia_da_pdf(file: FileInArrivo) -> bool:
+    async for inizio in file.iterate(chunk_size=INIZIO_BYTE):
+        return _e_pdf(inizio)
+    return False
+
+
 async def leggi_volantino(file: Sequence[FileInArrivo]) -> VolantinoCaricato | Rifiuto:
     """I file ricevuti come volantino, o il motivo del rifiuto: prima numero e dimensioni, poi un
-    file alla volta, fermandosi al primo che non va. I limiti del componente valgono solo nel
-    browser: qui decide il server."""
+    file alla volta, fermandosi al primo che non va. Un file oltre il limite delle immagini si
+    legge solo se comincia come un PDF. I limiti del componente valgono solo nel browser: qui
+    decide il server."""
     rifiuto = rifiuto_dalle_dimensioni([f.size() for f in file])
     if rifiuto is not None:
         return rifiuto
     letti: list[FileCaricato] = []
     for f in file:
+        if f.size() > IMMAGINE_MASSIMA_BYTE and not await _inizia_da_pdf(f):
+            return Rifiuto.IMMAGINE_TROPPO_GRANDE
         letto = FileCaricato(f.name, await f.read())
         da_solo = accetta([letto])
         if isinstance(da_solo, Rifiuto):

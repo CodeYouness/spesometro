@@ -4,6 +4,7 @@ Le pagine ricevono da `mount_ui` session factory, Storage del bucket `flyers` e 
 esecutori li aggancia `crea_worker`.
 """
 
+import asyncio
 from functools import partial
 
 from spesometro_core.provider.base import Provider
@@ -29,9 +30,9 @@ from spesometro_web.volantini import (
 )
 from spesometro_web.volantini.embedding import esegui_embedding_offerte
 from spesometro_web.volantini.esecuzione import (
+    chiudi_pagina_interrotta,
     esegui_pagina,
     esegui_preparazione,
-    pagina_chiusa_dal_lease,
 )
 from spesometro_web.volantini.matching import (
     esegui_matching_offerte_valide,
@@ -47,15 +48,18 @@ def registra_pagine(
     session_factory: FabbricaSessioni,
     storage: Storage,
     orologio: Orologio,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
 ) -> None:
     """Caricamento, preparazione e volantino. `caricamento_acceso` è il kill switch
-    `CARICAMENTO_VOLANTINI`: solo la pagina di caricamento lo legge."""
+    `CARICAMENTO_VOLANTINI`: solo la pagina di caricamento lo legge. `posti`: quelli del processo
+    (`limiti_file`)."""
     # Prima i percorsi fissi (`/volantini`, `/volantini/carica`), poi quelli con l'id.
     pagina_volantini.registra(session_factory=session_factory)
     pagina_caricamento.registra(
         session_factory=session_factory,
         storage=storage,
+        posti=posti,
         caricamento_acceso=caricamento_acceso,
         orologio=orologio,
     )
@@ -116,7 +120,11 @@ def esecutori(
     )
 
 
-def chiusure(*, session_factory: FabbricaSessioni) -> dict[str, Chiusura]:
-    """Le reazioni ai `Job` dei volantini chiusi `failed` dal lease scaduto: una pagina può
+def chiusure(*, session_factory: FabbricaSessioni, orologio: Orologio) -> dict[str, Chiusura]:
+    """Come si chiudono i `Job` dei volantini interrotti a tentativi esauriti: una pagina può
     essere l'ultima aperta del volantino, e allora serve il matching di fine volantino."""
-    return {TIPO_PAGINA: partial(pagina_chiusa_dal_lease, session_factory=session_factory)}
+    return {
+        TIPO_PAGINA: partial(
+            chiudi_pagina_interrotta, session_factory=session_factory, orologio=orologio
+        )
+    }

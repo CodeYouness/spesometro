@@ -444,25 +444,30 @@ async def riaccoda_interrotto(session_factory: FabbricaSessioni, job: JobDaChiud
 
 @dataclass(frozen=True, slots=True)
 class JobInterrotto:
-    """Un `Job` liberato dal lease scaduto: di nuovo `pending`, o `failed` a tentativi esauriti."""
+    """Un `Job` liberato dal lease scaduto o dall'avvio: di nuovo `pending`, o `failed` a tentativi
+    esauriti con quell'`errore` (già scritto, o da scrivere per i tipi `chiusi_da_chi_chiama`)."""
 
     id: uuid.UUID
     user_id: uuid.UUID
     tipo: str
     payload: dict[str, Any] | None
     stato: StatoJob
+    tentativi: int
+    errore: str
 
 
 async def riaccoda_all_avvio(
-    session_factory: FabbricaSessioni, *, adesso: datetime
+    session_factory: FabbricaSessioni,
+    *,
+    adesso: datetime,
+    chiusi_da_chi_chiama: Collection[str] = (),
 ) -> list[JobInterrotto]:
     """All'avvio del worker i `Job` `running` sono orfani (una replica): tornano `pending`, presi
     non prima di `adesso + RITARDO_RIPRESA_ALL_AVVIO`; i tentativi restano quelli fatti, così un
     `Job` che uccide il processo finisce comunque `failed` a tentativi esauriti.
 
-    Come `interrompi_lease_scaduti` dice quali `Job` ha toccato e come li ha lasciati: chi esegue
-    un tipo di `Job` reagisce a quelli chiusi `failed` qui (per esempio l'ultima pagina di un
-    volantino, che accoda il matching di fine volantino).
+    Come `interrompi_lease_scaduti` dice quali `Job` ha toccato e come li ha lasciati, e lascia a
+    chi chiama la chiusura dei tipi `chiusi_da_chi_chiama`.
     """
     async with session_factory() as session, session.begin():
         orfani = (
@@ -472,15 +477,13 @@ async def riaccoda_all_avvio(
                 .with_for_update(skip_locked=True)
             )
         ).all()
-        interrotti = []
-        for riga in orfani:
-            stato = stato_dopo_interruzione(riga.tentativi)
-            valori = _valori_interruzione(stato, ERRORE_ORFANO)
-            if stato is StatoJob.PENDING:
-                valori["lease_scade_il"] = adesso + RITARDO_RIPRESA_ALL_AVVIO
-            await session.execute(update(Job).where(Job.id == riga.id).values(**valori))
-            interrotti.append(JobInterrotto(riga.id, riga.user_id, riga.tipo, riga.payload, stato))
-    return interrotti
+        return await _interrompi(
+            session,
+            orfani,
+            errore=ERRORE_ORFANO,
+            non_prima_di=adesso + RITARDO_RIPRESA_ALL_AVVIO,
+            chiusi_da_chi_chiama=chiusi_da_chi_chiama,
+        )
 
 
 async def libera_lease_scaduti(session_factory: FabbricaSessioni, *, adesso: datetime) -> int:
@@ -492,10 +495,16 @@ async def libera_lease_scaduti(session_factory: FabbricaSessioni, *, adesso: dat
 
 
 async def interrompi_lease_scaduti(
-    session_factory: FabbricaSessioni, *, adesso: datetime
+    session_factory: FabbricaSessioni,
+    *,
+    adesso: datetime,
+    chiusi_da_chi_chiama: Collection[str] = (),
 ) -> list[JobInterrotto]:
-    """Come `libera_lease_scaduti`, ma dice quali `Job` ha toccato e come li ha lasciati: chi
-    esegue un tipo di `Job` può reagire a quelli chiusi `failed` qui, fuori dal suo esecutore."""
+    """Come `libera_lease_scaduti`, ma dice quali `Job` ha toccato e come li ha lasciati.
+
+    Un `Job` di un tipo `chiusi_da_chi_chiama` a tentativi esauriti non si scrive qui: resta
+    `running` col lease scaduto, e chi chiama lo chiude insieme a ciò che ne segue (per esempio
+    l'ultima pagina di un volantino col suo matching). Se non ci riesce, torna al giro dopo."""
     async with session_factory() as session, session.begin():
         scaduti = (
             await session.execute(
@@ -504,15 +513,36 @@ async def interrompi_lease_scaduti(
                 .with_for_update(skip_locked=True)
             )
         ).all()
-        interrotti = []
-        for riga in scaduti:
-            stato = stato_dopo_interruzione(riga.tentativi)
-            await session.execute(
-                update(Job)
-                .where(Job.id == riga.id)
-                .values(**_valori_interruzione(stato, ERRORE_LEASE_SCADUTO))
+        return await _interrompi(
+            session,
+            scaduti,
+            errore=ERRORE_LEASE_SCADUTO,
+            non_prima_di=None,
+            chiusi_da_chi_chiama=chiusi_da_chi_chiama,
+        )
+
+
+async def _interrompi(
+    session: AsyncSession,
+    righe: Sequence[Any],
+    *,
+    errore: str,
+    non_prima_di: datetime | None,
+    chiusi_da_chi_chiama: Collection[str],
+) -> list[JobInterrotto]:
+    interrotti = []
+    for riga in righe:
+        stato = stato_dopo_interruzione(riga.tentativi)
+        if stato is StatoJob.PENDING or riga.tipo not in chiusi_da_chi_chiama:
+            valori = _valori_interruzione(stato, errore)
+            if stato is StatoJob.PENDING:
+                valori["lease_scade_il"] = non_prima_di
+            await session.execute(update(Job).where(Job.id == riga.id).values(**valori))
+        interrotti.append(
+            JobInterrotto(
+                riga.id, riga.user_id, riga.tipo, riga.payload, stato, riga.tentativi, errore
             )
-            interrotti.append(JobInterrotto(riga.id, riga.user_id, riga.tipo, riga.payload, stato))
+        )
     return interrotti
 
 

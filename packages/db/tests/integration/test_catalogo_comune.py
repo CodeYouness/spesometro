@@ -87,13 +87,15 @@ async def test_il_ritiro_toglie_le_copie_ma_non_i_file_caricati_dall_utente(
 ) -> None:
     catalogo, io, proprio = [await utente(fabbrica) for _ in range(3)]
     await donatore_letto(fabbrica, catalogo)
-    await donatore_letto(fabbrica, proprio)
+    # Lo stesso file caricato da un altro: offerte copiate alla conferma (ADR 0036), ma suo.
+    await volantino_confermato(fabbrica, proprio, impronta=IMPRONTA)
     assert await passata(fabbrica, catalogo) == 1
 
     assert await ritira(fabbrica, catalogo_user_id=catalogo, sha256=IMPRONTA) == 1
 
     assert await _flyer(fabbrica, io) == [] == await _flyer(fabbrica, catalogo)
     assert len(await _flyer(fabbrica, proprio)) == 1
+    assert len(await _offerte(fabbrica, proprio)) == 3
     assert await passata(fabbrica, catalogo) == 0
 
 

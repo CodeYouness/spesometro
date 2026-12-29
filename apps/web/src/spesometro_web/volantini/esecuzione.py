@@ -32,7 +32,6 @@ from spesometro_db.volantini import (
     CHIAVE_FLYER_ID,
     CHIAVE_PAGINE,
     EsitoPreparazione,
-    accoda_matching_se_finito,
     completa_pagina,
     pagina_non_riuscita,
 )
@@ -224,13 +223,17 @@ async def _registra_fallimento(
     log.warning("Job %s: pagina non estratta (%s), ora %s", job.id, type(errore).__name__, stato)
 
 
-async def pagina_chiusa_dal_lease(job: JobInterrotto, *, session_factory: FabbricaSessioni) -> None:
-    """Una pagina chiusa `failed` dal lease scaduto (fuori da `esegui_pagina`): come per ogni
-    pagina fallita, se era l'ultima aperta si accoda il matching di fine volantino (una volta
-    sola: `accoda_matching_se_finito` blocca il `Flyer`). Tiene il suo file per la riprova."""
-    flyer_id = (job.payload or {}).get(CHIAVE_FLYER_ID)
-    if flyer_id is None:
-        return
-    await accoda_matching_se_finito(
-        session_factory, user_id=job.user_id, flyer_id=uuid.UUID(flyer_id)
+async def chiudi_pagina_interrotta(
+    job: JobInterrotto, *, session_factory: FabbricaSessioni, orologio: Orologio
+) -> None:
+    """Una pagina a tentativi esauriti per il lease scaduto o un riavvio (fuori da
+    `esegui_pagina`): `failed` come ogni pagina non letta, nella stessa transazione del matching
+    se era l'ultima aperta. Tiene il suo file per la riprova."""
+    await pagina_non_riuscita(
+        session_factory,
+        JobPreso(job.id, job.user_id, job.tipo, job.payload, job.tentativi),
+        flyer_id=uuid.UUID((job.payload or {})[CHIAVE_FLYER_ID]),
+        errore=job.errore,
+        definitivo=True,
+        adesso=orologio(),
     )

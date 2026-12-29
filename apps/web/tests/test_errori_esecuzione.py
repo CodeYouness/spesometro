@@ -88,16 +88,16 @@ def _risposta(stato: int) -> anthropic.APIStatusError:
     )
 
 
-@pytest.mark.parametrize("stato", [400, 401, 403, 404, 413, 422])
-def test_una_richiesta_rifiutata_dal_fornitore_fallisce_subito(stato: int) -> None:
+@pytest.mark.parametrize("stato", [400, 413, 422])
+def test_una_richiesta_sbagliata_in_se_fallisce_subito(stato: int) -> None:
     fallimento = fallimento_di(_risposta(stato))
 
     assert fallimento.decisione is Decisione.FALLISCI_SUBITO
     assert fallimento.errore == "APIStatusError"  # solo il tipo, mai il messaggio
 
 
-@pytest.mark.parametrize("stato", [408, 409, 425, 429, 500, 503, 529])
-def test_una_risposta_che_puo_non_ripetersi_rimette_in_coda(stato: int) -> None:
+@pytest.mark.parametrize("stato", [401, 402, 403, 404, 408, 409, 425, 429, 500, 503, 529])
+def test_una_risposta_che_non_dipende_dalla_richiesta_rimette_in_coda(stato: int) -> None:
     assert fallimento_di(_risposta(stato)).decisione is Decisione.RIMETTI_IN_CODA
 
 

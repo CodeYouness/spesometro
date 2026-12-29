@@ -30,6 +30,7 @@ from spesometro_web.cornice import imposta_archivio, imposta_connettore
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import imposta_limiti, lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
+from spesometro_web.limiti_file import posti_di_caricamento
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
     FunzioneRiprova,
@@ -122,16 +123,19 @@ def mount_ui(
         riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
         volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
     )
+    posti = posti_di_caricamento()  # uno solo, per le due pagine di caricamento
     salvataggio.registra_pagine(
         session_factory=session_factory,
         storage=storage,
         orologio=orologio,
+        posti=posti,
         caricamento_acceso=caricamento_acceso,
     )
     volantini.registra_pagine(
         session_factory=session_factory,
         storage=storage_volantini,
         orologio=orologio,
+        posti=posti,
         caricamento_acceso=caricamento_volantini_acceso,
     )
     revisione.registra_pagine(session_factory=session_factory, orologio=orologio)

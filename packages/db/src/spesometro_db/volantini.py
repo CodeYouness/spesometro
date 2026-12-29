@@ -482,35 +482,6 @@ def valori_offerta(
     }
 
 
-async def salva_offerte_pagina(
-    session_factory: FabbricaSessioni,
-    *,
-    user_id: uuid.UUID,
-    flyer_id: uuid.UUID,
-    pagina: int,
-    offerte: Sequence[OffertaVolantino],
-) -> int | None:
-    """Le offerte valide della pagina come `Offer`; restituisce quante, o `None` se il `Flyer`
-    non c'è più (eliminato mentre la pagina era in estrazione): allora nulla è scritto.
-
-    Idempotente: prima cancella le `Offer` di quel `Flyer` e di quella pagina. Il `Flyer` resta
-    bloccato fino al commit, così un'eliminazione concorrente aspetta o è già avvenuta.
-    """
-    async with session_factory() as session, session.begin():
-        validita = await _blocca_volantino(session, user_id=user_id, flyer_id=flyer_id)
-        if validita is None:
-            return None
-        await _riscrivi_offerte(
-            session,
-            user_id=user_id,
-            flyer_id=flyer_id,
-            pagina=pagina,
-            offerte=offerte,
-            validita=validita,
-        )
-    return len(offerte)
-
-
 async def _blocca_volantino(
     session: AsyncSession, *, user_id: uuid.UUID, flyer_id: uuid.UUID
 ) -> tuple[date, date] | None:
@@ -535,6 +506,7 @@ async def _riscrivi_offerte(
     offerte: Sequence[OffertaVolantino],
     validita: tuple[date, date],
 ) -> None:
+    """Le offerte della pagina al posto di quelle che ha già: rileggerla non le raddoppia."""
     await session.execute(
         delete(Offer).where(
             Offer.user_id == user_id, Offer.flyer_id == flyer_id, Offer.pagina == pagina
@@ -566,8 +538,8 @@ async def completa_pagina(
     risultato: dict[str, Any],
 ) -> bool:
     """La pagina letta, in una sola transazione (S5-13): `Job` `done`, le sue offerte e, se era
-    l'ultima aperta, il `matching_volantino`. Un volantino finito ha così sempre il suo
-    abbinamento.
+    l'ultima aperta, il `matching_volantino`: la chiusura dell'ultima pagina e l'accodamento
+    dell'abbinamento riescono o falliscono insieme.
 
     `False`, e nulla scritto, se il `Job` non è più di questa esecuzione: chi arriva tardi non
     riscrive offerte già abbinate. Al `risultato` si aggiunge `offerte_salvate` e, se il `Flyer`
@@ -633,7 +605,8 @@ async def volantini_senza_abbinamento(
 ) -> list[tuple[uuid.UUID, uuid.UUID]]:
     """`(user_id, flyer_id)` dei volantini finiti a cui non è mai partito l'abbinamento: inclusi,
     non scaduti, con almeno una pagina chiusa, nessuna aperta e nessun `matching_volantino` in
-    qualunque stato. Un volantino senza `Job` di pagina (demo, copie) non c'entra."""
+    qualunque stato; prima quelli che scadono prima. Un volantino senza `Job` di pagina (demo,
+    copie) non c'entra."""
 
     def con_job(tipo: str, *condizioni: ColumnElement[bool]) -> ColumnElement[bool]:
         return exists(
@@ -669,6 +642,7 @@ async def accoda_matching_se_finito(
     user_id: uuid.UUID,
     flyer_id: uuid.UUID,
     solo_se_mai: bool = False,
+    controllo: ControlloSpesa | None = None,
 ) -> bool:
     """Se nessun `Job` di pagina del volantino è ancora aperto, accoda un `matching_volantino`
     (uno solo: non se ce n'è già uno in attesa; uno in corso ha già letto le offerte e non vede
@@ -676,16 +650,26 @@ async def accoda_matching_se_finito(
 
     Il `Flyer` resta bloccato fino al commit: due pagine che si chiudono insieme non accodano
     due matching. Un `Flyer` eliminato non accoda nulla. Con `solo_se_mai` basta un matching
-    precedente, in qualunque stato, per non accodare (il recupero orario).
+    precedente, in qualunque stato, per non accodare (il recupero orario). Con `controllo` non
+    accoda ai tetti di spesa, come la riprova delle offerte.
     """
     async with session_factory() as session, session.begin():
         return await _accoda_matching_se_finito(
-            session, user_id=user_id, flyer_id=flyer_id, solo_se_mai=solo_se_mai
+            session,
+            user_id=user_id,
+            flyer_id=flyer_id,
+            solo_se_mai=solo_se_mai,
+            controllo=controllo,
         )
 
 
 async def _accoda_matching_se_finito(
-    session: AsyncSession, *, user_id: uuid.UUID, flyer_id: uuid.UUID, solo_se_mai: bool = False
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    flyer_id: uuid.UUID,
+    solo_se_mai: bool = False,
+    controllo: ControlloSpesa | None = None,
 ) -> bool:
     esiste = await session.scalar(
         select(Flyer.id)
@@ -706,6 +690,8 @@ async def _accoda_matching_se_finito(
         )
     )
     if aperti:
+        return False
+    if controllo is not None and await oltre_i_tetti(session, user_id=user_id, controllo=controllo):
         return False
     await accoda_in_sessione(
         session,

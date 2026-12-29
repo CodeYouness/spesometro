@@ -10,8 +10,8 @@ un limite il messaggio dice quale, e nulla va nello Storage né in coda. Con lo 
 database giù la pagina dice di riprovare e azzera l'uploader, senza dati nel messaggio.
 
 La dimensione si controlla prima di leggere il file. Un file respinto dal browser o dal server
-(413, 401) arriva come evento del componente: un messaggio con tutti i limiti. Al più
-`CARICAMENTI_INSIEME` file in memoria nello stesso momento, gli altri aspettano (ADR 0044).
+(413, 401) arriva come evento del componente: un messaggio con tutti i limiti. I file
+si leggono in uno dei `posti` del processo, gli stessi dei volantini (ADR 0044).
 """
 
 import asyncio
@@ -24,6 +24,7 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import verifica_ammissione
+from spesometro_web.limiti_file import in_mb
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
@@ -46,13 +47,14 @@ log = logging.getLogger(__name__)
 PERCORSO_CARICAMENTO = "/scontrini/carica"
 MESSAGGIO_SPENTO = "Caricamento momentaneamente non disponibile."
 MESSAGGIO_ERRORE = "Caricamento non riuscito, riprova."
-LIMITI_DEL_FILE = "una foto o uno screenshot JPEG, PNG o WEBP fino a 5 MB"
+LIMITI_DEL_FILE = (
+    f"una foto o uno screenshot JPEG, PNG o WEBP fino a {in_mb(DIMENSIONE_MASSIMA_BYTE)}"
+)
 MESSAGGIO_FILE_RESPINTO = f"File non accettato: serve {LIMITI_DEL_FILE}."
 MESSAGGIO_INVIO_FALLITO = (
     f"Il file non è arrivato. Serve {LIMITI_DEL_FILE}. Se il file va bene, ricarica la pagina e "
     "riprova: la sessione potrebbe essere scaduta."
 )
-CARICAMENTI_INSIEME = 2
 
 
 def messaggio_gia_salvato(salvato: ScontrinoSalvato) -> str:
@@ -67,11 +69,10 @@ def registra(
     *,
     session_factory: FabbricaSessioni,
     storage: Storage,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
     orologio: Orologio = orologio_utc,
 ) -> None:
-    posti = asyncio.Semaphore(CARICAMENTI_INSIEME)
-
     @ui.page(PERCORSO_CARICAMENTO)
     def caricamento() -> RedirectResponse | None:
         # Dalla sessione, mai dall'URL; senza sessione il middleware ha già mandato al login.
@@ -154,7 +155,8 @@ def registra(
             ui.label(MESSAGGIO_SPENTO).mark("caricamento-spento")
         uploader = (
             ui.upload(
-                label="Foto o screenshot dello scontrino (JPEG, PNG o WEBP, massimo 5 MB)",
+                label="Foto o screenshot dello scontrino (JPEG, PNG o WEBP, massimo "
+                f"{in_mb(DIMENSIONE_MASSIMA_BYTE)})",
                 auto_upload=True,
                 # Il limite del browser evita di spedire file enormi; non sostituisce
                 # `motivo_rifiuto`.

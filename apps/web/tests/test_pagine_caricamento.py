@@ -5,6 +5,7 @@ import asyncio
 import pytest
 from nicegui import ui
 from nicegui.testing import User
+from spesometro_web.limiti_file import CARICAMENTI_INSIEME
 from spesometro_web.salvataggio import pagina_caricamento as scontrini
 from spesometro_web.volantini import pagina_caricamento as volantini
 
@@ -41,6 +42,10 @@ async def _uploader(user: User, percorso: str, marker: str) -> ui.upload:
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
     await user.should_see(marker="email-utente")
+    return await _apri(user, percorso, marker)
+
+
+async def _apri(user: User, percorso: str, marker: str) -> ui.upload:
     await user.open(percorso)
     uploader = user.find(marker=marker).elements.pop()
     assert isinstance(uploader, ui.upload)
@@ -100,7 +105,25 @@ async def test_al_piu_due_caricamenti_tengono_i_file_in_memoria(
         await uploader.handle_uploads([_FileLento("x.png", "image/png", b"testo")])
     await asyncio.sleep(0.1)
 
-    assert _FileLento.in_lettura == modulo.CARICAMENTI_INSIEME == 2
+    assert _FileLento.in_lettura == CARICAMENTI_INSIEME == 2
     _FileLento.via.set()
     await user.should_see("Formato non accettato", retries=20)
     assert _FileLento.in_lettura == 0
+
+
+async def test_le_due_pagine_si_dividono_gli_stessi_posti(user: User) -> None:
+    (percorso, marker, _), (altro_percorso, altro_marker, _) = PAGINE
+    uploader = [
+        await _uploader(user, percorso, marker),
+        await _apri(user, altro_percorso, altro_marker),
+    ]
+    _FileLento.via, _FileLento.in_lettura = asyncio.Event(), 0
+
+    for _ in range(2):
+        for u in uploader:
+            await u.handle_uploads([_FileLento("x.png", "image/png", b"testo")])
+    await asyncio.sleep(0.1)
+
+    assert _FileLento.in_lettura == CARICAMENTI_INSIEME
+    _FileLento.via.set()
+    await user.should_see("Formato non accettato", retries=20)

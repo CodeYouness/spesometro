@@ -9,8 +9,8 @@ quale, e nulla va nello Storage né in coda.
 Con lo Storage o il database giù: «riprova», nessun dato nel messaggio.
 
 Un file respinto dal browser o dal server (413, 401) arriva come evento del componente, senza un
-motivo di cui fidarsi: un solo messaggio con tutti i limiti. Al più `CARICAMENTI_INSIEME`
-caricamenti tengono i loro file in memoria nello stesso momento, gli altri aspettano (ADR 0044).
+motivo di cui fidarsi: un solo messaggio con tutti i limiti. I file si leggono in uno dei `posti`
+del processo, gli stessi degli scontrini: gli altri caricamenti aspettano (ADR 0044).
 """
 
 import asyncio
@@ -24,12 +24,14 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
 from spesometro_web.guardrail import verifica_ammissione
+from spesometro_web.limiti_file import in_mb
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import titolo as titolo_pagina
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.caricamento import (
     CARICAMENTO_MASSIMO_BYTE,
+    IMMAGINE_MASSIMA_BYTE,
     PDF_MASSIMO_BYTE,
     GiaSalvato,
     PreparazioneGiaAperta,
@@ -47,15 +49,14 @@ PREFISSO_PREPARAZIONE = "/volantini/preparazione/"
 MESSAGGIO_SPENTO = "Caricamento dei volantini momentaneamente non disponibile."
 MESSAGGIO_ERRORE = "Caricamento non riuscito, riprova."
 LIMITI_DEI_FILE = (
-    f"un PDF fino a 25 MB, oppure fino a {PAGINE_MASSIME} immagini JPEG, PNG o WEBP da 5 MB l'una, "
-    "40 MB in tutto"
+    f"un PDF fino a {in_mb(PDF_MASSIMO_BYTE)}, oppure fino a {PAGINE_MASSIME} immagini JPEG, PNG o "
+    f"WEBP da {in_mb(IMMAGINE_MASSIMA_BYTE)} l'una, {in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto"
 )
 MESSAGGIO_FILE_RESPINTI = f"File non accettati: serve {LIMITI_DEI_FILE}."
 MESSAGGIO_INVIO_FALLITO = (
     f"I file non sono arrivati. Serve {LIMITI_DEI_FILE}. Se i file vanno bene, ricarica la pagina "
     "e riprova: la sessione potrebbe essere scaduta."
 )
-CARICAMENTI_INSIEME = 2
 
 
 def percorso_preparazione(job_id: object) -> str:
@@ -74,11 +75,10 @@ def registra(
     *,
     session_factory: FabbricaSessioni,
     storage: Storage,
+    posti: asyncio.Semaphore,
     caricamento_acceso: bool = True,
     orologio: Orologio = orologio_utc,
 ) -> None:
-    posti = asyncio.Semaphore(CARICAMENTI_INSIEME)
-
     @ui.page(PERCORSO_CARICAMENTO_VOLANTINI)
     def caricamento() -> RedirectResponse | None:
         user_id = utente_corrente_id()
@@ -145,8 +145,9 @@ def registra(
             ui.label(MESSAGGIO_SPENTO).mark("caricamento-spento")
         uploader = (
             ui.upload(
-                label="PDF del volantino (fino a 25 MB) o immagini delle pagine "
-                "(fino a 5 MB l'una, 40 MB in tutto)",
+                label=f"PDF del volantino (fino a {in_mb(PDF_MASSIMO_BYTE)}) o immagini delle "
+                f"pagine (fino a {in_mb(IMMAGINE_MASSIMA_BYTE)} l'una, "
+                f"{in_mb(CARICAMENTO_MASSIMO_BYTE)} in tutto)",
                 multiple=True,
                 auto_upload=True,
                 # Limiti del browser, per non spedire file inutili: decide `leggi_volantino`.
