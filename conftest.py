@@ -1,9 +1,9 @@
 """Punto comune dei test `integration`: Postgres usa e getta in Docker (mai Supabase: ADR 0001).
 
-Condiviso da `packages/db` e `apps/web`. Ogni test sotto una cartella `tests/integration/`
-riceve il marcatore `integration` (fuori dal default; in CI nel job `integration`). Ai soli
-test `integration` il blocco di rete (`--block-network`, in `addopts`) lascia passare 127.0.0.1, dove ascolta il
-Postgres usa e getta: per tutti gli altri test la rete resta chiusa.
+Condiviso da `packages/db` e `apps/web`. Ogni test sotto una cartella `tests/integration/` riceve
+il marcatore `integration` (fuori dal default; in CI nel job `integration`). Ai soli test
+`integration` il blocco di rete (`--block-network`, in `addopts`) lascia passare 127.0.0.1, dove
+ascolta il Postgres usa e getta: per tutti gli altri test la rete resta chiusa.
 """
 
 import asyncio
