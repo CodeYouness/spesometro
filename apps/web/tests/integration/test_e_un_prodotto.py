@@ -147,6 +147,7 @@ async def test_un_matching_fallito_non_impedisce_di_accodarne_uno_nuovo(
 async def test_la_riga_di_un_altro_utente_non_si_tocca_e_non_si_accoda_nulla(
     fabbrica: Fabbrica,
 ) -> None:
+    await crea_profilo(fabbrica, UID)
     await crea_profilo(fabbrica, ALTRO)
     _, sua = await _messa_da_parte(fabbrica, user_id=ALTRO)
 
