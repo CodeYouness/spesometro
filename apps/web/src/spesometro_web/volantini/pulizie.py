@@ -51,6 +51,8 @@ log = logging.getLogger(__name__)
 
 # Un arretrato si smaltisce in più ore: le sue chiamate non arrivano tutte insieme.
 RECUPERI_PER_PASSATA = 5
+# Con lo Storage giù ogni file costa un timeout, e il worker aspetta la fine della passata.
+ERRORI_PER_PASSATA = 3
 DURATA_PREPARAZIONE = DURATA_BOZZA  # 7 giorni, come la bozza dello scontrino
 ESITI_CHIUSI = frozenset(
     {
@@ -231,8 +233,10 @@ async def elimina_file_delle_pagine_fallite(
                 select(Job.id).where(*da_pulire, caricato_il < adesso - DURATA_PREPARAZIONE)
             )
         ).all()
-    pulite = 0
+    pulite = errori = 0
     for job_id in scadute:
+        if errori == ERRORI_PER_PASSATA:
+            break
         async with session_factory() as session, session.begin():
             job = await session.scalar(
                 select(Job).where(Job.id == job_id, *da_pulire).with_for_update(skip_locked=True)
@@ -245,6 +249,7 @@ async def elimina_file_delle_pagine_fallite(
                     await storage.elimina(percorso)
             except ErroreStorage as errore:
                 log.warning("Job %s: file non eliminato (%s)", job_id, type(errore).__name__)
+                errori += 1
                 continue
             job.payload = {**(job.payload or {}), CHIAVE_FILE_ELIMINATI: True}
             pulite += 1

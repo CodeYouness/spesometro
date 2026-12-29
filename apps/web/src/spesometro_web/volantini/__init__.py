@@ -66,7 +66,12 @@ def registra_pagine(
     pagina_preparazione.registra(
         session_factory=session_factory, storage=storage, orologio=orologio
     )
-    pagina_volantino.registra(session_factory=session_factory, storage=storage, orologio=orologio)
+    pagina_volantino.registra(
+        session_factory=session_factory,
+        storage=storage,
+        orologio=orologio,
+        caricamento_acceso=caricamento_acceso,
+    )
     pagina_offerte.registra(session_factory=session_factory, orologio=orologio)
 
 

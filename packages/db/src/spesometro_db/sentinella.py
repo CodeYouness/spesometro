@@ -9,7 +9,8 @@ modello chiamato, nessun `Job` rimesso in coda.
 Gli eventi immediati (CI, Backup o deploy falliti) li avvisa il workflow da solo, con `curl`.
 
 Il log è pubblico (repo pubblico) e l'avviso esce verso Claude: solo tipi di lavoro, tipi di
-errore, conteggi, la spesa e i MB del database. Mai id, messaggi d'errore, righe di scontrini, URL del database.
+errore, conteggi, la spesa e i MB del database. Mai id, messaggi d'errore, righe di scontrini,
+URL del database.
 
 Un guasto ha una chiave. Lo stato, tra un giro e l'altro, è l'insieme delle chiavi attive: si
 avvisa solo per quelle nuove, e una chiave che sparisce (guasto rientrato) può avvisare di nuovo.
