@@ -45,6 +45,7 @@ from decimal import Decimal
 
 from nicegui import ui
 from spesometro_core import Catena, UnitaDiVendita
+from spesometro_core.guardrail import Rifiutato, messaggio_rifiuto
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.revisione import (
@@ -257,11 +258,17 @@ def _mostra_messa_da_parte(riga: RigaMessaDaParte, contesto: ContestoRevisione) 
     async def e_un_prodotto() -> None:
         try:
             rimessa = await rimetti_da_abbinare(
-                contesto.session_factory, user_id=contesto.user_id, receipt_line_id=riga.id
+                contesto.session_factory,
+                user_id=contesto.user_id,
+                receipt_line_id=riga.id,
+                adesso=contesto.orologio(),
             )
         except (SQLAlchemyError, OSError) as errore:  # non `Exception`: `CancelledError` passa
             log.warning("«È un prodotto» non riuscito: %s", type(errore).__name__)
             ui.notify(MESSAGGIO_ERRORE_RIMESSA, type="negative")
+            return
+        if isinstance(rimessa, Rifiutato):
+            ui.notify(messaggio_rifiuto(rimessa))
             return
         if rimessa:
             ui.notify(MESSAGGIO_RIMESSA)
@@ -329,6 +336,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             user_id=user_id,
             aggiorna=aggiorna,
             ricalcola=ricalcola,
+            orologio=orologio,
         )
         titolo_pagina("Coda di revisione")
         ui.label(

@@ -16,6 +16,7 @@ rifiuto del giorno per tetto di spesa.
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 
@@ -23,14 +24,17 @@ from spesometro_core.enumerazioni import RuoloChat, StatoJob
 from spesometro_core.guardrail import (
     COSTO_RIGA_MATCHING_USD,
     FINESTRA_CARICAMENTI,
+    FUORI_QUOTA,
     FUSO_DEI_LIMITI,
     STIME_JOB_USD,
     TIPI_CARICAMENTO,
     TIPI_JOB_LLM,
     TIPI_JOB_QUOTA,
     Consumo,
+    Limiti,
     Motivo,
     Rifiutato,
+    ammissione,
     giorno_italiano,
 )
 from sqlalchemy import ColumnElement, Numeric, and_, case, cast, func, literal, or_, select
@@ -176,6 +180,27 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
         primo_caricamento=caricamenti[1],
         domande_oggi=chat[2],
     )
+
+
+@dataclass(frozen=True, slots=True)
+class ControlloSpesa:
+    """Ciò che serve per controllare i tetti dentro una transazione del database: i limiti in
+    vigore e l'istante. Lo passa il web, che tiene i limiti."""
+
+    limiti: Limiti
+    adesso: datetime
+
+
+async def oltre_i_tetti(
+    session: AsyncSession, *, user_id: uuid.UUID, controllo: ControlloSpesa
+) -> bool:
+    """L'utente è al suo tetto, o tutti all'allarme: per chi accoda da sé, senza un messaggio."""
+    letto = await consumo(session, user_id=user_id, adesso=controllo.adesso)
+    esito = ammissione(letto, FUORI_QUOTA, demo=False, limiti=controllo.limiti)
+    if isinstance(esito, Rifiutato):
+        segnala_rifiuto(esito, user_id=user_id, adesso=controllo.adesso)
+        return True
+    return False
 
 
 # I tetti di spesa già segnalati nel log oggi (1 processo): il primo rifiuto e basta, per tutti

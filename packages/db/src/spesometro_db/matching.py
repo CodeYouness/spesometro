@@ -94,6 +94,7 @@ from spesometro_db.catalogo import (
     valori_gruppo,
     valori_prodotto,
 )
+from spesometro_db.guardrail import ControlloSpesa
 from spesometro_db.volantini import accoda_riprova_offerte
 
 
@@ -252,6 +253,7 @@ async def abbina_scontrino(
     user_id: uuid.UUID,
     receipt_id: uuid.UUID,
     righe_per_blocco: int = RIGHE_PER_BLOCCO,
+    controllo: ControlloSpesa | None = None,
 ) -> EsitoMatching | None:
     """Abbina le righe ancora da abbinare del `Receipt` `receipt_id` dell'utente `user_id`.
 
@@ -259,6 +261,7 @@ async def abbina_scontrino(
     `provider` è il modello di testo (`TEXT_PROVIDER`), chiamato senza immagini con le sole
     righe: mai data, ora o totale. Un blocco con output non valido, rifiuto o risposta troncata
     si richiede diviso in due, poi lascia da abbinare le sue righe; gli altri proseguono.
+    `controllo`: i tetti di spesa per la riprova delle offerte che un gruppo nuovo accoda.
     """
     async with session_factory() as session:
         scontrino = await scontrino_da_abbinare(session, user_id=user_id, receipt_id=receipt_id)
@@ -344,7 +347,7 @@ async def abbina_scontrino(
                 esiti[riga] = replace(esito, candidati=testo.candidati)
         if scrittura.gruppi_creati:
             # Gruppi nuovi: le offerte ancora valide possono ora abbinarsi (ADR 0023).
-            await accoda_riprova_offerte(session, user_id=user_id)
+            await accoda_riprova_offerte(session, user_id=user_id, controllo=controllo)
     return EsitoMatching(
         receipt_id=receipt_id,
         righe=tuple(esiti[r.id] for r in scontrino.righe if r.id in esiti),

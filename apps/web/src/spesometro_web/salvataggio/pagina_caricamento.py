@@ -14,12 +14,12 @@ import asyncio
 import logging
 
 from nicegui import events, ui
-from spesometro_core.guardrail import messaggio_rifiuto
+from spesometro_core.guardrail import NUOVO_SCONTRINO, messaggio_rifiuto
 from spesometro_db.coda import FabbricaSessioni
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import CARICAMENTO, verifica_ammissione
+from spesometro_web.guardrail import verifica_ammissione
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.caricamento import (
     DIMENSIONE_MASSIMA_BYTE,
@@ -90,7 +90,10 @@ def registra(
                     None
                     if trovato is not None
                     else await verifica_ammissione(
-                        session_factory, user_id=user_id, richiesta=CARICAMENTO, adesso=orologio()
+                        session_factory,
+                        user_id=user_id,
+                        richiesta=NUOVO_SCONTRINO,
+                        adesso=orologio(),
                     )
                 )
                 nuovo = (

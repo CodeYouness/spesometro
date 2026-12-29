@@ -1,10 +1,11 @@
 """Controllo dei guardrail agli ingressi che accodano lavoro per i modelli (ADR 0030).
 
-Caricamento di scontrini e volantini, conferma di un volantino, «Riprova» del matching, «Riprova
-le pagine fallite» e «Riabbina le offerte» chiamano `verifica_ammissione` prima di caricare file
-o accodare: legge il consumo dai `Job` (`spesometro_db.guardrail`) e applica le regole di
-`spesometro_core.guardrail`. I `Job` accodati da altri `Job` o in automatico non passano di qui;
-il worker non lo legge mai.
+Ogni azione dell'utente che fa partire un modello passa di qui prima di caricare file o accodare:
+caricamento di scontrini e volantini, conferma di una bozza e di un volantino, «Riprova» del
+matching, «È un prodotto», «Riprova le pagine fallite» e «Riabbina le offerte». Si legge il
+consumo dai `Job` (`spesometro_db.guardrail`) e si applicano le regole di
+`spesometro_core.guardrail`. I `Job` accodati da altri `Job` non passano di qui, salvo la riprova
+delle offerte (`controllo_spesa`).
 
 Controllo e accodamento non sono atomici: due azioni nello stesso istante possono superare un
 limite di un'unità (accettato, 1 worker e pochi utenti).
@@ -24,13 +25,12 @@ from spesometro_core.guardrail import (
     ammissione,
 )
 from spesometro_db.coda import FabbricaSessioni
-from spesometro_db.guardrail import consumo, segnala_rifiuto
+from spesometro_db.guardrail import ControlloSpesa, consumo, segnala_rifiuto
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_web.demo import e_account_demo
 
-CARICAMENTO = Richiesta(job_llm=1, caricamento=True)
-# «Riprova» e «Riabbina»: tetti di spesa sì, quota demo no (rifiniture 02).
+# «Riprova», «Riabbina» e «È un prodotto»: tetti di spesa sì, quote no (rifiniture 02).
 SENZA_QUOTA = FUORI_QUOTA
 
 _limiti = LIMITI_DEFAULT
@@ -50,6 +50,11 @@ def limiti_di(user_id: uuid.UUID) -> Limiti:
     if user_id == _catalogo_user_id:
         return replace(_limiti, pagine_giorno=_limiti.pagine_catalogo)
     return _limiti
+
+
+def controllo_spesa(user_id: uuid.UUID, adesso: datetime) -> ControlloSpesa:
+    """I tetti per le funzioni di `spesometro_db` che accodano da sé la riprova delle offerte."""
+    return ControlloSpesa(limiti_di(user_id), adesso)
 
 
 async def verifica_in_sessione(

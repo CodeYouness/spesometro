@@ -90,7 +90,12 @@ async def test_e_un_prodotto_rimette_la_riga_e_accoda_il_matching_del_suo_scontr
 ) -> None:
     receipt_id, riga = await _messa_da_parte(fabbrica)
 
-    assert await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+    assert (
+        await messe_da_parte.rimetti_da_abbinare(
+            fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+        )
+        is True
+    )
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
     assert await _jobs(fabbrica) == [("pending", UID, payload_matching(receipt_id, 1))]
@@ -107,7 +112,12 @@ async def test_con_un_matching_gia_in_corso_non_si_accoda_un_secondo_job(
     async with fabbrica() as session, session.begin():
         await session.execute(update(Job).where(Job.id == job_id).values(stato=stato))
 
-    assert await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+    assert (
+        await messe_da_parte.rimetti_da_abbinare(
+            fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+        )
+        is True
+    )
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
     assert await _jobs(fabbrica) == [(stato, UID, payload_matching(receipt_id, 1))]
@@ -123,7 +133,12 @@ async def test_un_matching_fallito_non_impedisce_di_accodarne_uno_nuovo(
     async with fabbrica() as session, session.begin():
         await session.execute(update(Job).where(Job.id == job_id).values(stato="failed"))
 
-    assert await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+    assert (
+        await messe_da_parte.rimetti_da_abbinare(
+            fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+        )
+        is True
+    )
 
     assert [j[0] for j in await _jobs(fabbrica)] == ["failed", "pending"]
 
@@ -134,7 +149,12 @@ async def test_la_riga_di_un_altro_utente_non_si_tocca_e_non_si_accoda_nulla(
     await crea_profilo(fabbrica, ALTRO)
     _, sua = await _messa_da_parte(fabbrica, user_id=ALTRO)
 
-    assert not await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=sua)
+    assert (
+        await messe_da_parte.rimetti_da_abbinare(
+            fabbrica, user_id=UID, receipt_line_id=sua, adesso=ADESSO
+        )
+        is False
+    )
 
     assert tuple(await _riga(fabbrica, sua)) == (None, True, False)
     assert await _jobs(fabbrica) == []
@@ -153,7 +173,9 @@ async def test_un_errore_dopo_la_scrittura_non_lascia_ne_la_riga_rimessa_ne_il_j
     monkeypatch.setattr(messe_da_parte, "accoda_matching", accoda_poi_fallisce)
 
     with pytest.raises(RuntimeError):
-        await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+        await messe_da_parte.rimetti_da_abbinare(
+            fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+        )
 
     assert tuple(await _riga(fabbrica, riga)) == (None, True, False)
     assert await _jobs(fabbrica) == []
@@ -182,7 +204,9 @@ async def test_il_worker_abbina_la_riga_rimessa_invece_di_rimetterla_da_parte(
     fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
     _, riga = await _messa_da_parte(fabbrica)
-    await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+    await messe_da_parte.rimetti_da_abbinare(
+        fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+    )
     provider = ProviderFinto([risposta_finta({"righe": [_nuovo("Sacchetti per il ghiaccio")]})])
     worker = crea_worker(
         session_factory=fabbrica,
@@ -220,7 +244,9 @@ async def test_la_home_non_conta_le_righe_messe_da_parte_e_conta_quelle_rimesse(
     await user.should_see(content="Nessuna riga da abbinare", marker="righe-da-abbinare")
     await user.should_see(content="Nessun elemento in revisione", marker="elementi-in-revisione")
 
-    await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
+    await messe_da_parte.rimetti_da_abbinare(
+        fabbrica, user_id=UID, receipt_line_id=riga, adesso=ADESSO
+    )
     await user.open("/")
 
     await user.should_see(content="1 riga da abbinare", marker="righe-da-abbinare")

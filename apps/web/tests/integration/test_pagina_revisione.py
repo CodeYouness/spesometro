@@ -346,6 +346,37 @@ async def test_spostare_il_prodotto_in_un_altro_gruppo_dal_dialogo_lo_toglie_dal
     assert await _gruppo_del_prodotto(fabbrica, latte) == ("rivisto", in_litri)
 
 
+@pytest.mark.parametrize(("costo", "accodati"), [("0.10", 1), ("1.00", 0)])
+async def test_al_tetto_di_spesa_lo_spostamento_si_salva_e_le_offerte_non_si_riabbinano(
+    user: User, fabbrica: Fabbrica, costo: str, accodati: int
+) -> None:
+    latte = await _prodotto(fabbrica)
+    altro = await _gruppo(fabbrica, "latte fresco")
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            insert(Job).values(
+                user_id=UID,
+                tipo="estrazione_scontrino",
+                payload={},
+                stato="done",
+                risultato={"costo_usd": costo, "pagato_il": "2026-11-25T11:00:00Z"},
+            )
+        )
+    await _entra(user)
+    await user.open(PERCORSO)
+
+    user.find(marker=f"cambia-gruppo-{latte}").click()
+    await user.should_see(marker=f"scegli-gruppo-{altro}")
+    user.find(marker=f"scegli-gruppo-{altro}").click()
+    user.find(marker=f"conferma-gruppo-{latte}").click()
+
+    await user.should_not_see(marker=f"elemento-{latte}")
+    assert await _gruppo_del_prodotto(fabbrica, latte) == ("rivisto", altro)
+    async with fabbrica() as session:
+        riprove = await session.scalars(select(Job.id).where(Job.tipo == "matching_offerte_valide"))
+        assert len(riprove.all()) == accodati
+
+
 async def test_creare_un_gruppo_nuovo_dal_dialogo_ci_sposta_il_prodotto(
     user: User, fabbrica: Fabbrica
 ) -> None:

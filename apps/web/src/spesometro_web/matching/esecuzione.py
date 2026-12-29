@@ -46,6 +46,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.guardrail import CHIAVE_RIGHE
 from spesometro_db.matching import EsitoMatching, abbina_scontrino
 
+from spesometro_web.guardrail import controllo_spesa
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo import Ricalcolo, ricalcola_magazzino_dopo
 
@@ -142,7 +143,11 @@ async def esegui_matching(
         return
     try:
         esito = await abbina_scontrino(
-            session_factory, provider, user_id=job.user_id, receipt_id=receipt_id
+            session_factory,
+            provider,
+            user_id=job.user_id,
+            receipt_id=receipt_id,
+            controllo=controllo_spesa(job.user_id, orologio()),
         )
     except asyncio.CancelledError:
         raise

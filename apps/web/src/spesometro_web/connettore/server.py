@@ -52,7 +52,7 @@ PERCORSI = (
     "/register",
     "/revoke",
 )
-# Uno scontrino da 300 righe sta largo in 256 KB; l'SDK ne accetterebbe 4 MB.
+# Uno scontrino da 150 righe sta largo in 256 KB; l'SDK ne accetterebbe 4 MB.
 CORPO_MASSIMO_BYTE = 256 * 1024
 
 

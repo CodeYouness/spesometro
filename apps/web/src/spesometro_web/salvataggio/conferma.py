@@ -21,12 +21,18 @@ from typing import Any
 
 from pydantic import ValidationError
 from spesometro_core import Fonte, Scontrino, StatoJob, StatoProvenienza
+from spesometro_core.guardrail import (
+    RIGHE_MASSIME_SCONTRINO,
+    conferma_scontrino,
+    messaggio_rifiuto,
+)
 from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
 from spesometro_db.models import Job, Receipt, ReceiptLine
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from spesometro_web.guardrail import verifica_in_sessione
 from spesometro_web.matching.esecuzione import TIPO_MATCHING, payload_matching
 from spesometro_web.salvataggio.esecuzione import (
     CHIAVE_ESITO,
@@ -101,7 +107,8 @@ def da_salvare(
     risultato: Mapping[str, Any],
     payload: Mapping[str, Any],
 ) -> ScontrinoDaSalvare | Bloccata:
-    """I valori del `Receipt` e delle sue righe, o il blocco se mancano data o ora.
+    """I valori del `Receipt` e delle sue righe, o il blocco se mancano data o ora o se le righe
+    sono più di `RIGHE_MASSIME_SCONTRINO` (sconti compresi, come nel connettore).
 
     La bozza passa di nuovo per lo schema `Scontrino` del dominio: gli stessi range-check
     dell'estrazione, anche per una bozza modificata nella pagina. Data e ora non si deducono
@@ -114,6 +121,9 @@ def da_salvare(
         return Bloccata(BOZZA_NON_VALIDA)
     if scontrino.data is None or scontrino.ora is None:
         return Bloccata(_messaggio_data_ora(scontrino))
+    quante = len(scontrino.righe) + len(scontrino.sconti_scontrino)
+    if quante > RIGHE_MASSIME_SCONTRINO:
+        return Bloccata(messaggio_troppe_righe(quante))
     receipt = {
         "id": receipt_id,
         "user_id": user_id,
@@ -171,6 +181,10 @@ async def conferma_bozza(
     Poi l'eliminazione dell'originale: se fallisce lo scontrino resta salvato e ci pensa la
     pulizia. Un `Job` altrui, inesistente o senza bozza da confermare non scrive nulla.
 
+    Tetti di spesa (S5-12): la conferma accoda il matching, quindi passa dai guardrail col suo
+    costo previsto, dentro la stessa transazione e prima di scrivere. Oltre un tetto è `Bloccata`
+    col messaggio del limite e la bozza resta com'è.
+
     Doppione (ticket 13): se l'utente ha già un `Receipt` con la stessa chiave naturale della
     bozza, cercato nella stessa transazione o segnalato dal vincolo di unicità, la conferma è
     `Bloccata` con `messaggio_doppione`: nulla si scrive, il `Job` resta `da_confermare` e
@@ -211,6 +225,14 @@ async def conferma_bozza(
         assert chiave is not None  # `da_salvare` blocca senza data o ora
         if await receipt_con_chiave(session, user_id=user_id, chiave=chiave):
             return Bloccata(messaggio_doppione(chiave))
+        rifiuto = await verifica_in_sessione(
+            session,
+            user_id=user_id,
+            richiesta=conferma_scontrino(len(salvare.righe)),
+            adesso=adesso,
+        )
+        if rifiuto is not None:
+            return Bloccata(messaggio_rifiuto(rifiuto))
         try:
             # Un `Receipt` uguale salvato dopo il controllo: la rete è il vincolo di unicità.
             # Il savepoint lo annulla e la transazione esce senza aver scritto nulla.
@@ -286,6 +308,13 @@ async def _elimina_originale(
         await storage.elimina(percorso)
     except ErroreStorage:
         log.warning("Job %s: originale non eliminato dopo %s", job_id, dopo)
+
+
+def messaggio_troppe_righe(quante: int) -> str:
+    return (
+        f"Uno scontrino può avere al massimo {RIGHE_MASSIME_SCONTRINO} righe, sconti compresi, e "
+        f"questo ne ha {quante}: togline {quante - RIGHE_MASSIME_SCONTRINO} per confermare."
+    )
 
 
 def messaggio_doppione(chiave: ChiaveNaturale) -> str:

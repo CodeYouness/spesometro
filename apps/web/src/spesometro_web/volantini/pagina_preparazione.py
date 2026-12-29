@@ -3,8 +3,9 @@
 Finché il `Job` è in corso un timer lo rilegge e ridisegna la pagina. Con la testata da
 confermare: campi modificabili (catena, insegna, validità, tipo, `incluso`, URL di origine),
 numero di pagine e costo stimato; «Conferma» passa da `leggi_conferma`, dai guardrail (ADR
-0030: un `Job` per pagina, se incluso; nessuno se le offerte si riusano da una lettura già fatta
-da un altro account, ADR 0036; non conta come caricamento) e da `conferma_testata`,
+0030: un `Job` per pagina, col suo costo previsto, se incluso; nessuno se le
+offerte si riusano da una lettura già fatta da un altro account, ADR 0036; non conta come
+caricamento) e da `conferma_testata`,
 «Scarta» chiude la preparazione e toglie i file. Una preparazione di un altro utente o
 inesistente risponde come una pagina che non esiste.
 """
@@ -16,7 +17,7 @@ from typing import Any
 
 from nicegui import ui
 from spesometro_core import Catena, StatoJob, TipoVolantino
-from spesometro_core.guardrail import Richiesta, messaggio_rifiuto
+from spesometro_core.guardrail import conferma_volantino, messaggio_rifiuto
 from spesometro_core.testata_volantino import (
     CATENE_AMMESSE,
     TestataConfermata,
@@ -212,8 +213,8 @@ def registra(
                     errore.set_text(testata)
                     return
                 if testata.incluso and pagine > 0:
-                    # Un `Job` di pagina ciascuna: la demo con un volantino che sforerebbe la
-                    # quota è respinta qui, invece di restare a metà. Con le offerte riusate
+                    # Un `Job` di pagina ciascuna: un volantino che sforerebbe la quota del giorno
+                    # o il tetto è respinto qui, invece di restare a metà. Con le offerte riusate
                     # (ADR 0036) nessun `Job` di pagina: solo i tetti di spesa, per il matching.
                     riuso = await riuso_previsto(
                         session_factory, user_id=user_id, job_id=id_job, testata=testata
@@ -221,7 +222,7 @@ def registra(
                     rifiutato = await verifica_ammissione(
                         session_factory,
                         user_id=user_id,
-                        richiesta=SENZA_QUOTA if riuso else Richiesta(job_llm=pagine),
+                        richiesta=SENZA_QUOTA if riuso else conferma_volantino(pagine),
                         adesso=orologio(),
                     )
                     if rifiutato is not None:

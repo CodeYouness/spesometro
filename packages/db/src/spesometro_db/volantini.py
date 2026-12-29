@@ -48,6 +48,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.coda import accoda_in_sessione, condizione_da_chiudere
+from spesometro_db.guardrail import ControlloSpesa, oltre_i_tetti
 from spesometro_db.models import Flyer, Job, Offer, ProductGroup
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
@@ -122,11 +123,17 @@ def del_volantino(flyer_id: uuid.UUID, tipo: str = TIPO_PAGINA) -> ColumnElement
     return and_(Job.tipo == tipo, Job.payload[CHIAVE_FLYER_ID].astext == str(flyer_id))
 
 
-async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -> bool:
+async def accoda_riprova_offerte(
+    session: AsyncSession, *, user_id: uuid.UUID, controllo: ControlloSpesa | None
+) -> bool:
     """Accoda un `matching_offerte_valide` per l'utente, nella transazione di chi chiama (il
     matching di uno scontrino che ha creato gruppi, la revisione che crea o cambia un gruppo),
     se non ce n'è già uno `pending`: al più uno in attesa per utente. Uno `running` non conta:
     è partito prima del gruppo nuovo e non lo vede. `True` se l'ha accodato.
+
+    Al tetto di spesa non accoda: il lavoro dell'utente si salva comunque, e le offerte si
+    riabbinano al prossimo gruppo o con «Riabbina le offerte». `controllo` `None`: nessun tetto
+    (eval e strumenti da riga di comando).
 
     Un lock consultivo per utente, fino al commit, serializza due transazioni che lo accodano
     insieme."""
@@ -144,6 +151,8 @@ async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -
         .limit(1)
     )
     if gia is not None:
+        return False
+    if controllo is not None and await oltre_i_tetti(session, user_id=user_id, controllo=controllo):
         return False
     await accoda_in_sessione(
         session, user_id=user_id, tipo=TIPO_MATCHING_OFFERTE_VALIDE, payload={}
