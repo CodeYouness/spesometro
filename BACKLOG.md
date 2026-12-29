@@ -102,7 +102,7 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 
 ## Seguiti
 
-- **PDF pesanti: rasterizzazione in un processo separato, da fare prima di riaprire il caricamento dei volantini agli utenti** (revisione di S5-13, 29/12). Oggi gira in un thread dell'app, che non si può fermare; misurati una pagina da 33 s e un picco di 453 MB, contro 0,30 s per 10 pagine normali in un processo a parte, avvio compreso.
+- **PDF pesanti: rasterizzazione in un processo separato, da fare prima di riaprire il caricamento dei volantini agli utenti** (revisione di S5-13, 29/12). Oggi gira in un thread dell'app, che non si può fermare e non ha un tempo massimo; un processo a parte si può chiudere, e per un volantino normale il suo avvio non si nota.
 - **Golden set senza scontrini lunghi** (S5-6, 25/12). Il più lungo ha 14 righe; per ora si provano unendone alcuni (`matching --unisci 26`).
 - **«Abbinamento automatico» su quasi ogni offerta** (revisione di S5-1, 25/12). Il matching scrive sempre `auto`, anche quando l'offerta arriva da un alias già rivisto: sui volantini veri l'etichetta compare su ogni offerta abbinata e distingue poco. Cura possibile: non mostrarla se l'abbinamento viene da un alias rivisto. Cambia una regola di ADR 0024: da decidere.
 - **Codice della fascia demo non più usato** (S5-1, 25/12). `fascia_demo`, `TESTO_FASCIA`, `testo_lavori` e lo stile `sc-fascia-demo` non hanno più chiamanti dal 18/12 (ADR 0028). Da togliere con i loro test, oppure da riusare per mostrare la quota.
