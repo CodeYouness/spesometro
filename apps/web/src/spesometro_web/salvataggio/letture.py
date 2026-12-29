@@ -7,12 +7,12 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Any
 
-from spesometro_core import StatoJob
+from spesometro_db.coda import condizione_da_chiudere
 from spesometro_db.models import Job, Receipt
-from sqlalchemy import ColumnElement, and_, or_, select
+from sqlalchemy import ColumnElement, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE, EsitoBozza
+from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,20 +53,10 @@ type LetturaBozzeAperte = Callable[[uuid.UUID], Awaitable[Sequence[BozzaAperta]]
 def condizione_bozza_aperta() -> ColumnElement[bool]:
     """Bozza aperta: `Job` di estrazione `pending`, `running`, o `done` con esito `da_confermare`.
 
-    L'unica definizione (spec, `Job` di estrazione): non sono aperte `failed` e `done` con
-    esito `confermata`, `scartata`, `duplicata`, `scaduta`. Il filtro sull'utente resta a chi
-    la usa.
+    Non sono aperte `failed` e `done` con esito `confermata`, `scartata`, `duplicata`,
+    `scaduta`. Il filtro sull'utente resta a chi la usa.
     """
-    return and_(
-        Job.tipo == TIPO_ESTRAZIONE,
-        or_(
-            Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
-            and_(
-                Job.stato == StatoJob.DONE.value,
-                Job.risultato[CHIAVE_ESITO].astext == EsitoBozza.DA_CONFERMARE.value,
-            ),
-        ),
-    )
+    return condizione_da_chiudere(TIPO_ESTRAZIONE)
 
 
 async def bozze_aperte(

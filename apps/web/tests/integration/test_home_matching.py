@@ -164,7 +164,7 @@ async def _job_di_matching(
     fabbrica: Fabbrica, receipt_id: uuid.UUID, stato: str, *, user_id: uuid.UUID = UID
 ) -> uuid.UUID:
     job_id = await accoda(
-        fabbrica, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+        fabbrica, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id, 1)
     )
     async with fabbrica() as session, session.begin():
         await session.execute(update(Job).where(Job.id == job_id).values(stato=stato, tentativi=3))
@@ -199,8 +199,8 @@ async def test_riprova_accoda_un_job_nuovo_e_quello_fallito_resta_failed(
     jobs = await _jobs_di_matching(fabbrica)
     nuovo = (jobs.keys() - {fallito}).pop()
     assert jobs == {
-        fallito: ("failed", UID, payload_matching(receipt_id)),
-        nuovo: ("pending", UID, payload_matching(receipt_id)),
+        fallito: ("failed", UID, payload_matching(receipt_id, 1)),
+        nuovo: ("pending", UID, payload_matching(receipt_id, 2)),
     }
 
 

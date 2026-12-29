@@ -93,7 +93,7 @@ async def test_e_un_prodotto_rimette_la_riga_e_accoda_il_matching_del_suo_scontr
     assert await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
-    assert await _jobs(fabbrica) == [("pending", UID, payload_matching(receipt_id))]
+    assert await _jobs(fabbrica) == [("pending", UID, payload_matching(receipt_id, 1))]
 
 
 @pytest.mark.parametrize("stato", ["pending", "running"])
@@ -102,7 +102,7 @@ async def test_con_un_matching_gia_in_corso_non_si_accoda_un_secondo_job(
 ) -> None:
     receipt_id, riga = await _messa_da_parte(fabbrica)
     job_id = await accoda(
-        fabbrica, user_id=UID, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+        fabbrica, user_id=UID, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id, 1)
     )
     async with fabbrica() as session, session.begin():
         await session.execute(update(Job).where(Job.id == job_id).values(stato=stato))
@@ -110,7 +110,7 @@ async def test_con_un_matching_gia_in_corso_non_si_accoda_un_secondo_job(
     assert await messe_da_parte.rimetti_da_abbinare(fabbrica, user_id=UID, receipt_line_id=riga)
 
     assert tuple(await _riga(fabbrica, riga)) == (None, False, True)
-    assert await _jobs(fabbrica) == [(stato, UID, payload_matching(receipt_id))]
+    assert await _jobs(fabbrica) == [(stato, UID, payload_matching(receipt_id, 1))]
 
 
 async def test_un_matching_fallito_non_impedisce_di_accodarne_uno_nuovo(
@@ -118,7 +118,7 @@ async def test_un_matching_fallito_non_impedisce_di_accodarne_uno_nuovo(
 ) -> None:
     receipt_id, riga = await _messa_da_parte(fabbrica)
     job_id = await accoda(
-        fabbrica, user_id=UID, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+        fabbrica, user_id=UID, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id, 1)
     )
     async with fabbrica() as session, session.begin():
         await session.execute(update(Job).where(Job.id == job_id).values(stato="failed"))

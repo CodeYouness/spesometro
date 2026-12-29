@@ -172,7 +172,7 @@ class Worker:
         if job is None:
             return False
         try:
-            with misura_esecuzione():  # `durata_s` nel `risultato` (rifiniture 05)
+            with misura_esecuzione(self._orologio):  # `durata_s` e `pagato_il`
                 await self._esecutori[job.tipo](job)
         except asyncio.CancelledError:
             await self._riaccoda_interrotto(job)

@@ -51,7 +51,8 @@ async def test_consegna_una_volta_sola_con_offerte_e_abbinamento(
     assert (mio["catena"], mio["sha256"]) == (suo["catena"], suo["sha256"])
     assert mio["validita_a"] == suo["validita_a"]
     assert len(await _offerte(fabbrica, io)) == 3
-    assert len(await _job(fabbrica, io, TIPO_MATCHING_VOLANTINO)) == 1
+    [abbinamento] = await _job(fabbrica, io, TIPO_MATCHING_VOLANTINO)
+    assert abbinamento["payload"]["catalogo"] is True
     assert await _flyer(fabbrica, demo) == []
 
 

@@ -56,7 +56,7 @@ def _job() -> JobPreso:
         id=uuid.uuid4(),
         user_id=UTENTE,
         tipo=TIPO_MATCHING,
-        payload=payload_matching(RECEIPT),
+        payload=payload_matching(RECEIPT, 1),
         tentativi=1,
     )
 

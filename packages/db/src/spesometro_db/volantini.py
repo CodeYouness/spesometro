@@ -47,7 +47,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_db.coda import accoda_in_sessione
+from spesometro_db.coda import accoda_in_sessione, condizione_da_chiudere
 from spesometro_db.models import Flyer, Job, Offer, ProductGroup
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
@@ -153,14 +153,7 @@ async def accoda_riprova_offerte(session: AsyncSession, *, user_id: uuid.UUID) -
 
 def preparazione_aperta() -> ColumnElement[bool]:
     """Preparazione aperta: `pending`, `running`, o `done` con la testata da confermare."""
-    return and_(
-        Job.tipo == TIPO_PREPARAZIONE,
-        (Job.stato.in_(IN_CORSO))
-        | (
-            (Job.stato == StatoJob.DONE.value)
-            & (Job.risultato[CHIAVE_ESITO].astext == EsitoPreparazione.DA_CONFERMARE.value)
-        ),
-    )
+    return condizione_da_chiudere(TIPO_PREPARAZIONE)
 
 
 @dataclass(frozen=True, slots=True)

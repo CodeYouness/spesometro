@@ -164,9 +164,10 @@ async def conferma_bozza(
     `NonConfermabile`; l'originale lo toglie la pulizia.
 
     Una sola transazione: `Receipt`, `ReceiptLine`, il `Job` `matching_scontrino` delle righe
-    (`pending`, payload con l'id del `Receipt`) ed esito `confermata` con l'id del `Receipt`
-    nel `risultato`. La riga del `Job` è bloccata (`FOR UPDATE`) fino al commit: due conferme
-    concorrenti della stessa bozza non creano due scontrini, la seconda trova `confermata`.
+    (`pending`, payload con l'id del `Receipt` e il numero di righe) ed esito `confermata` con
+    l'id del `Receipt` nel `risultato`. La riga del `Job` è bloccata (`FOR UPDATE`) fino al
+    commit: due conferme concorrenti della stessa bozza non creano due scontrini, la seconda
+    trova `confermata`.
     Poi l'eliminazione dell'originale: se fallisce lo scontrino resta salvato e ci pensa la
     pulizia. Un `Job` altrui, inesistente o senza bozza da confermare non scrive nulla.
 
@@ -224,7 +225,10 @@ async def conferma_bozza(
         # Il matching delle righe (ticket 08 del matching): accodato qui, così esiste solo se
         # lo scontrino è salvato; la conferma non lo aspetta.
         await accoda_in_sessione(
-            session, user_id=user_id, tipo=TIPO_MATCHING, payload=payload_matching(receipt_id)
+            session,
+            user_id=user_id,
+            tipo=TIPO_MATCHING,
+            payload=payload_matching(receipt_id, len(salvare.righe)),
         )
         risultato = {
             **job.risultato,

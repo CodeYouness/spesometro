@@ -75,7 +75,7 @@ async def test_lo_scontrino_col_modello_scaduto(fabbrica, user_id):
         )
     assert await _chiavi(fabbrica) == ["fallito:matching_scontrino:APITimeoutError:2026-12-18"]
     # Una riprova riuscita lo chiude.
-    await _job(fabbrica, user_id, stato="done", payload=payload)
+    await _job(fabbrica, user_id, stato="done", payload=payload | {"righe": 3})
     assert await _chiavi(fabbrica) == []
 
 

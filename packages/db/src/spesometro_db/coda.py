@@ -7,7 +7,9 @@ Le funzioni usano la `session_factory` ricevuta: nessun engine proprio (ADR 0001
 
 Durata (rifiniture 05, 9/12): il worker esegue ogni `Job` dentro `misura_esecuzione`; `completa`
 e `fallisci` aggiungono allora `durata_s` (secondi, un decimale) al `risultato`. Nessuna colonna
-nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti.
+nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti. Se l'esecuzione ha speso
+aggiungono anche `pagato_il` (S5-12): la spesa appartiene al giorno in cui si paga, non a quello
+in cui il lavoro è nato.
 
 Esecuzione tardiva (code review, 9/12): le scritture d'esito (`completa`, `fallisci`,
 `rimetti_in_coda`, `riaccoda_interrotto`) ricevono il `JobPreso` e scrivono solo se il `Job` è
@@ -19,15 +21,16 @@ vale solo il controllo su `running`.
 
 import time
 import uuid
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from spesometro_core import StatoJob
-from sqlalchemy import case, insert, or_, select, update
+from spesometro_core.numeri import decimale_dal_json
+from sqlalchemy import ColumnElement, and_, case, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.models import Job
@@ -44,24 +47,66 @@ ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
 
 CHIAVE_DURATA = "durata_s"
-_inizio_esecuzione: ContextVar[float | None] = ContextVar("inizio_esecuzione", default=None)
+CHIAVE_COSTO = "costo_usd"
+CHIAVE_PAGATO_IL = "pagato_il"
+CHIAVE_ESITO = "esito"
+ESITO_DA_CONFERMARE = "da_confermare"
+# Larghezza fissa, sempre UTC: due istanti si confrontano come testo, senza conversioni che un
+# valore rovinato farebbe fallire (`spesometro_db.guardrail`).
+FORMATO_PAGATO_IL = "%Y-%m-%dT%H:%M:%SZ"
+
+
+@dataclass(frozen=True, slots=True)
+class _Esecuzione:
+    inizio: float
+    orologio: Callable[[], datetime] | None
+
+
+_esecuzione: ContextVar[_Esecuzione | None] = ContextVar("esecuzione", default=None)
 
 
 @contextmanager
-def misura_esecuzione() -> Iterator[None]:
-    """Il `Job` eseguito qui dentro chiude il suo `risultato` con `durata_s`."""
-    token = _inizio_esecuzione.set(time.perf_counter())
+def misura_esecuzione(orologio: Callable[[], datetime] | None = None) -> Iterator[None]:
+    """Il `Job` eseguito qui dentro chiude il suo `risultato` con `durata_s` e, se ha speso, con
+    `pagato_il` letto da `orologio` alla chiusura."""
+    token = _esecuzione.set(_Esecuzione(time.perf_counter(), orologio))
     try:
         yield
     finally:
-        _inizio_esecuzione.reset(token)
+        _esecuzione.reset(token)
 
 
-def _con_durata(risultato: dict[str, Any]) -> dict[str, Any]:
-    inizio = _inizio_esecuzione.get()
-    if inizio is None:
+def istante_pagamento(istante: datetime) -> str:
+    return istante.astimezone(UTC).strftime(FORMATO_PAGATO_IL)
+
+
+def _con_misure(risultato: dict[str, Any]) -> dict[str, Any]:
+    esecuzione = _esecuzione.get()
+    if esecuzione is None:
         return risultato
-    return risultato | {CHIAVE_DURATA: round(time.perf_counter() - inizio, 1)}
+    misure: dict[str, Any] = {CHIAVE_DURATA: round(time.perf_counter() - esecuzione.inizio, 1)}
+    if (
+        esecuzione.orologio is not None
+        and (decimale_dal_json(risultato.get(CHIAVE_COSTO)) or 0) > 0
+    ):
+        misure[CHIAVE_PAGATO_IL] = istante_pagamento(esecuzione.orologio())
+    return risultato | misure
+
+
+def condizione_da_chiudere(tipo: str) -> ColumnElement[bool]:
+    """Un `Job` di quel tipo ancora aperto per l'utente: `pending`, `running`, o `done` con
+    esito `da_confermare` (la bozza di uno scontrino, la testata di un volantino). L'unica
+    definizione: la usano le pagine e i guardrail; il filtro sull'utente resta a chi la usa."""
+    return and_(
+        Job.tipo == tipo,
+        or_(
+            Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
+            and_(
+                Job.stato == StatoJob.DONE.value,
+                Job.risultato[CHIAVE_ESITO].astext == ESITO_DA_CONFERMARE,
+            ),
+        ),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,7 +246,7 @@ async def completa(
         session_factory,
         job,
         stato=StatoJob.DONE.value,
-        risultato=_con_durata(risultato),
+        risultato=_con_misure(risultato),
         lease_scade_il=None,
     )
 
@@ -215,7 +260,7 @@ async def completa_in_sessione(
         session,
         job,
         stato=StatoJob.DONE.value,
-        risultato=_con_durata(risultato),
+        risultato=_con_misure(risultato),
         lease_scade_il=None,
     )
 
@@ -232,7 +277,7 @@ async def fallisci(
     `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo).
     Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
-    valori: dict[str, Any] = {"risultato": _con_durata(risultato)} if risultato is not None else {}
+    valori: dict[str, Any] = {"risultato": _con_misure(risultato)} if risultato is not None else {}
     return await _aggiorna_se_running(
         session_factory,
         job,

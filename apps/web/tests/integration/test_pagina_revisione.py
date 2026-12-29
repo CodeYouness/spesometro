@@ -614,7 +614,7 @@ async def test_e_un_prodotto_toglie_la_riga_dalla_sezione_e_lo_dice(
     assert await _riga_letta(fabbrica, riga) == (False, True)
     async with fabbrica() as session:
         payload = await session.scalar(select(Job.payload).where(Job.tipo == TIPO_MATCHING))
-    assert payload == payload_matching(receipt_id)
+    assert payload == payload_matching(receipt_id, 1)
 
 
 async def test_un_errore_del_database_al_clic_si_dice_e_la_riga_resta(

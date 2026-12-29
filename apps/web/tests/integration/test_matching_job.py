@@ -151,7 +151,10 @@ async def test_la_conferma_accoda_un_job_di_matching_pending_con_l_id_del_receip
     (job,) = await _jobs_di_matching(fabbrica)
     assert job["stato"] == "pending"
     assert job["user_id"] == UID
-    assert job["payload"] == {"receipt_id": str(receipt_id)}
+    assert job["payload"] == {
+        "receipt_id": str(receipt_id),
+        "righe": len(await _righe(fabbrica, "SELECT id FROM receipt_line")),
+    }
     # La conferma non aspetta il matching: nessuna riga è ancora abbinata.
     righe = await _righe(fabbrica, "SELECT product_id, non_prodotto FROM receipt_line")
     assert {(r["product_id"], r["non_prodotto"]) for r in righe} == {(None, False)}

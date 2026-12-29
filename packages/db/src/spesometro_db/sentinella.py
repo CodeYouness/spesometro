@@ -26,7 +26,6 @@ import sys
 import time
 import urllib.error
 import urllib.request
-import uuid
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -35,12 +34,12 @@ from pathlib import Path
 
 from spesometro_core.enumerazioni import StatoJob
 from spesometro_core.guardrail import FUSO_DEI_LIMITI, allarme_da_ambiente, giorno_italiano
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from spesometro_db.engine import create_engine, create_session_factory
-from spesometro_db.guardrail import consumo
+from spesometro_db.guardrail import TIPO_MATCHING_SCONTRINO, spesa_pagata
 from spesometro_db.magazzino import CHIAVE_GIORNO, TIPO_RICALCOLO_MAGAZZINO
 from spesometro_db.models import ChatMessage, Job, User
 
@@ -116,7 +115,7 @@ async def guasti_del_database(
     )
     if errori_chat >= ERRORI_CHAT:
         guasti.append(Guasto(f"chat:{giorno}", f"Chat: {errori_chat} risposte in errore oggi."))
-    spesa = await spesa_del_giorno(session, adesso)
+    spesa = await spesa_pagata(session, adesso=adesso)
     if spesa >= allarme * SOGLIA_SPESA:
         guasti.append(
             Guasto(
@@ -128,20 +127,20 @@ async def guasti_del_database(
     return guasti
 
 
-async def spesa_del_giorno(session: AsyncSession, istante: datetime) -> Decimal:
-    """La spesa di tutti nel giorno italiano di `istante`, la stessa che contano i guardrail."""
-    # `consumo` chiede un utente per la parte sua; l'uuid zero non ne ha, serve solo la globale.
-    return (await consumo(session, user_id=uuid.UUID(int=0), adesso=istante)).spesa_globale
-
-
 async def _falliti(session: AsyncSession, adesso: datetime) -> list[Guasto]:
     """I `Job` `failed` degli ultimi 7 giorni, raggruppati per tipo, errore e giorno. Fuori
     quelli che una riprova (un `Job` successivo uguale) ha già portato a termine."""
     riprova = aliased(Job)
+    # Lo stesso scontrino con meno righe da abbinare è lo stesso lavoro: `righe` nel payload
+    # serve solo alla stima del costo.
+    stesso_scontrino = and_(
+        Job.tipo == TIPO_MATCHING_SCONTRINO,
+        riprova.payload["receipt_id"].astext == Job.payload["receipt_id"].astext,
+    )
     recuperato = exists().where(
         riprova.user_id == Job.user_id,
         riprova.tipo == Job.tipo,
-        riprova.payload == Job.payload,
+        or_(riprova.payload == Job.payload, stesso_scontrino),
         riprova.creato_il > Job.creato_il,
         riprova.stato == StatoJob.DONE.value,
     )
@@ -295,7 +294,7 @@ async def _leggi_database(adesso: datetime, allarme: Decimal) -> tuple[list[Guas
             guasti = await guasti_del_database(session, adesso=adesso, allarme=allarme)
             spesa = Decimal(0)
             for giorni in range(7):
-                spesa += await spesa_del_giorno(session, adesso - timedelta(days=giorni))
+                spesa += await spesa_pagata(session, adesso=adesso - timedelta(days=giorni))
             return guasti, spesa
     finally:
         await engine.dispose()
