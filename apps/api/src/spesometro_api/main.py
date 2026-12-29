@@ -19,6 +19,8 @@ from spesometro_web.storage import BUCKET_VOLANTINI, ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
 from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE
 
+from spesometro_api.salute import ProvaCondivisa
+
 # Senza una variabile obbligatoria (comprese le chiavi dei provider scelti con
 # `VISION_PROVIDER` e `TEXT_PROVIDER`) l'app non parte e l'errore la nomina.
 impostazioni = Impostazioni.da_ambiente()
@@ -86,18 +88,32 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
 
 # Oltre il limite 413, senza consegnare nulla alla pagina: vale per ogni rotta, anche dentro
 # NiceGUI; il connettore tiene il suo, più stretto (ADR 0044).
-app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita, max_body_size=CARICAMENTO_MASSIMO_BYTE)
+app = FastAPI(
+    title="Spesometro",
+    lifespan=_ciclo_di_vita,
+    max_body_size=CARICAMENTO_MASSIMO_BYTE,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+)
 
 
 # `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
 TIMEOUT_HEALTH_S = 2.0
 
 
+async def _prova_il_database() -> bool:
+    return await database_raggiungibile(_engine, entro_s=TIMEOUT_HEALTH_S)
+
+
+_salute = ProvaCondivisa(_prova_il_database)
+
+
 @app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> JSONResponse:
     """200 `{"status": "ok"}` se il database risponde a `SELECT 1` entro 2 s, altrimenti 503
-    `{"status": "db"}`. Anche `HEAD`, che molti monitor usano."""
-    if await database_raggiungibile(_engine, entro_s=TIMEOUT_HEALTH_S):
+    `{"status": "db"}`. L'esito vale 5 s. Anche `HEAD`, che molti monitor usano."""
+    if await _salute.esito():
         return JSONResponse({"status": "ok"})
     return JSONResponse({"status": "db"}, status_code=503)
 

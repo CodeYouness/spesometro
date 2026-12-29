@@ -36,8 +36,6 @@ PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/privacy", "/favicon.ico"})
 # Asset statici e socket.io di NiceGUI (`/_nicegui/...`, `/_nicegui_ws/...`) e il tema con i
 # font (`/stile/...`, servono anche al login).
 PREFISSI_PUBBLICI = ("/_nicegui", "/stile/")
-# Il nome predefinito del cookie di `SessionMiddleware` (Starlette), che NiceGUI non cambia.
-COOKIE_DI_SESSIONE = "session"
 TESTO_NON_DISPONIBILE = "Servizio non disponibile: riprova tra poco."
 # La rotta di `ui.upload` (`nicegui/elements/upload.py`).
 _INVIO_DI_FILE = re.compile(r"/_nicegui/client/[^/]+/upload/[^/]+")
@@ -52,10 +50,13 @@ def invio_di_file(request: Request) -> bool:
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app_: ASGIApp, *, orologio: Orologio, controllo: ControlloSessioni) -> None:
+    def __init__(
+        self, app_: ASGIApp, *, orologio: Orologio, controllo: ControlloSessioni, cookie: str
+    ) -> None:
         super().__init__(app_)
         self._orologio = orologio
         self._controllo = controllo
+        self._cookie = cookie
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         riceve_file = invio_di_file(request)
@@ -94,7 +95,7 @@ class AuthMiddleware(BaseHTTPMiddleware):
             await self._controllo.chiudi(request.session["id"], sessione)
 
     async def _ripristina(self, request: Request) -> None:
-        if sessione_presente(app.storage.user) or COOKIE_DI_SESSIONE not in request.cookies:
+        if sessione_presente(app.storage.user) or self._cookie not in request.cookies:
             return
         # `request.session` ha sempre un id: se è nato con questa richiesta (nessun cookie, o uno
         # che non è nostro) non può avere una riga, e il database non si legge.

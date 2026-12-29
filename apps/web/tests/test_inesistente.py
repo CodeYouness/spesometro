@@ -1,5 +1,6 @@
 """404 in italiano (rifiniture 09): percorso sconosciuto, con la cornice da loggati."""
 
+import pytest
 from nicegui.testing import User
 from spesometro_web.inesistente import TESTO_INESISTENTE, TITOLO_INESISTENTE
 
@@ -31,3 +32,13 @@ async def test_gli_endpoint_che_non_sono_pagine_restano_col_404_json(user: User)
 
     assert risposta.status_code == 404
     assert risposta.json() == {"detail": 'library "non-esiste" not found'}
+
+
+async def test_un_percorso_con_un_a_capo_resta_una_riga_di_log(
+    user: User, caplog: pytest.LogCaptureFixture
+) -> None:
+    await user.http_client.get("/_nicegui/prima%0aseconda" + "x" * 500)
+
+    [riga] = [r.getMessage() for r in caplog.records if "Pagina non trovata" in r.getMessage()]
+    assert "\n" not in riga
+    assert len(riga) < 250

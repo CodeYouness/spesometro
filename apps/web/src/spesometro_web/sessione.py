@@ -17,6 +17,13 @@ CHIAVE_USER_ID = "user_id"
 CHIAVE_EMAIL = "email"
 CHIAVE_LOGIN = "login_at"
 DURATA_SESSIONE = timedelta(days=30)  # dal login, anche attraverso i deploy
+COOKIE_DI_SESSIONE = "session"
+
+
+def cookie_di_sessione(*, solo_https: bool) -> str:
+    """Il nome del cookie, uno solo per chi lo scrive (`run_with`) e chi lo legge (il middleware).
+    `__Host-` lega il cookie a questo host; i browser lo accettano solo su HTTPS."""
+    return f"__Host-{COOKIE_DI_SESSIONE}" if solo_https else COOKIE_DI_SESSIONE
 
 
 def apri_sessione(

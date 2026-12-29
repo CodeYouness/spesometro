@@ -53,3 +53,23 @@ def test_il_cookie_di_sessione_viaggia_solo_su_https(client) -> None:
 
     assert "secure" in cookie
     assert "httponly" in cookie
+    assert cookie.startswith("__host-session=")
+    assert "path=/;" in cookie
+    assert "domain" not in cookie
+
+
+@pytest.mark.parametrize("percorso", ["/", "/login", "/privacy", "/health", "/mcp", "/stile/x"])
+def test_ogni_risposta_ha_le_intestazioni_di_sicurezza(client, percorso: str) -> None:
+    intestazioni = client.get(percorso).headers
+
+    assert intestazioni["strict-transport-security"] == "max-age=31536000"
+    assert intestazioni["x-content-type-options"] == "nosniff"
+    assert intestazioni["content-security-policy"] == "frame-ancestors 'none'"
+    assert intestazioni["referrer-policy"] == "same-origin"
+
+
+@pytest.mark.parametrize("percorso", ["/docs", "/redoc", "/openapi.json"])
+def test_lo_schema_dell_api_non_e_pubblicato(client, percorso: str) -> None:
+    risposta = client.get(percorso)
+
+    assert urlsplit(risposta.headers["location"]).path == "/login"

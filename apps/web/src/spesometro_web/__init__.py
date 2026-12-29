@@ -36,6 +36,7 @@ from spesometro_web.cornice import (
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import imposta_limiti, lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
+from spesometro_web.intestazioni import IntestazioniSicure
 from spesometro_web.limiti_file import posti_di_caricamento
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
@@ -53,7 +54,7 @@ from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.foto import ricezione
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
-from spesometro_web.sessione import DURATA_SESSIONE
+from spesometro_web.sessione import DURATA_SESSIONE, cookie_di_sessione
 from spesometro_web.stile import applica_tema
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
@@ -117,10 +118,10 @@ def mount_ui(
     `connettore_mcp` (ADR 0038): se c'è, i suoi percorsi si registrano qui, prima di NiceGUI, e
     `/collegamenti` spiega come usarlo; chi crea l'app ne tiene aperto `acceso`. Senza, quei
     percorsi danno 404 e il menu non ne parla. `archivio_sessioni` (ADR 0042) tiene le sessioni
-    aperte oltre il container: di default su Postgres. `solo_https`: il cookie di sessione non
-    viaggia mai in chiaro (in produzione). `limiti` (ADR 0030) vale per ogni ingresso e per il
-    worker, senza default; `catalogo_user_id` è l'account del catalogo comune, con la sua quota
-    di pagine.
+    aperte oltre il container: di default su Postgres. `solo_https` (in produzione): il cookie di
+    sessione non viaggia mai in chiaro ed è legato all'host, e le risposte portano HSTS.
+    `limiti` (ADR 0030) vale per ogni ingresso e per il worker, senza default;
+    `catalogo_user_id` è l'account del catalogo comune, con la sua quota di pagine.
     """
     imposta_limiti(limiti, catalogo_user_id=catalogo_user_id)
     imposta_account_demo(
@@ -187,7 +188,11 @@ def mount_ui(
         connettore_mcp.monta(app)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
-    nicegui_app.add_middleware(AuthMiddleware, orologio=orologio, controllo=controllo)
+    cookie = cookie_di_sessione(solo_https=solo_https)
+    nicegui_app.add_middleware(
+        AuthMiddleware, orologio=orologio, controllo=controllo, cookie=cookie
+    )
+    app.add_middleware(IntestazioniSicure, solo_https=solo_https)  # su tutto, non solo la UI
     registra_404(nicegui_app)
     ui.run_with(
         app,
@@ -196,6 +201,7 @@ def mount_ui(
         session_middleware_kwargs={
             "max_age": int(DURATA_SESSIONE.total_seconds()),
             "https_only": solo_https,
+            "session_cookie": cookie,
         },
         title="Spesometro",
         language="it",
