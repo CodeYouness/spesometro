@@ -113,7 +113,9 @@ def _carica(dati: bytes, *, serve: tuple[int, int]) -> Image.Image:
         raise _troppi_pixel(massimo) from errore
     except (OSError, SyntaxError, ValueError) as errore:
         raise ErroreImmagine("immagine corrotta o troncata") from errore
-    return _riducibile(ImageOps.exif_transpose(immagine))
+    # Un nome solo: ogni passaggio libera l'immagine intera di prima.
+    immagine = ImageOps.exif_transpose(immagine)
+    return _riducibile(immagine)
 
 
 def _troppi_pixel(massimo: int) -> ErroreImmagine:
