@@ -71,7 +71,15 @@ async def test_con_abbastanza_dati_percentuale_euro_e_registro(
     await _apri(user, monkeypatch, _righe(6))
 
     await user.should_see("I tuoi prezzi: circa +10% in 3 mesi")
-    for marker in ("paniere", "senza-stagione", "periodi", "copertura", "prezzi", "non-rivisto"):
+    for marker in (
+        "grafico",
+        "paniere",
+        "senza-stagione",
+        "periodi",
+        "copertura",
+        "prezzi",
+        "non-rivisto",
+    ):
         await user.should_see(marker=marker)
     await user.should_see("Lidl · 1,00 → 1,10 €/pezzo")
     await user.should_not_see(marker="sotto-soglia")
@@ -81,11 +89,20 @@ async def test_con_abbastanza_dati_percentuale_euro_e_registro(
 async def test_sotto_soglia_i_confronti_senza_percentuale(
     user: User, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    await _apri(user, monkeypatch, _righe(2))
+    await _apri(user, monkeypatch, _righe(3))
 
     await user.should_see(marker="sotto-soglia")
     await user.should_see(marker="prezzi")
+    await user.should_see(marker="grafico")
+    await user.should_see("3 aumentate")
     await user.should_not_see(marker="paniere")
+
+
+async def test_con_due_voci_niente_grafico(user: User, monkeypatch: pytest.MonkeyPatch) -> None:
+    await _apri(user, monkeypatch, _righe(2))
+
+    await user.should_see(marker="prezzi")
+    await user.should_not_see(marker="grafico")
 
 
 async def test_un_prezzo_raddoppiato_si_vede_a_parte(
@@ -107,6 +124,7 @@ async def test_senza_un_confronto_possibile(
 
     await user.should_see(marker=marker)
     await user.should_not_see(marker="prezzi")
+    await user.should_not_see(marker="grafico")
 
 
 async def test_col_database_giu_un_messaggio(user: User, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -90,6 +90,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-8 | Volantini: con due pesi stampati la confezione è quella del prezzo al kg (`volantino-v3`, ADR 0041) | 1 h | fatto (26/12): PR #53, unita con la #52 | — |
 | S5-9 | La sessione regge ai deploy: tabella `sessione_accesso`, cookie a 30 giorni (ADR 0042; migrazione 0010) | 2 h | fatto (29/12): PR #54, unita con la #55 | — |
 | S5-10 | Indice dei prezzi personale: pagina `/prezzi`, stesso prodotto nella stessa catena, 8 settimane contro 8 (ADR 0043; nessuna migrazione) | 3 h | fatto (29/12): PR #55, unita con la #54 | — |
+| S5-11 | Grafico generale su `/prezzi`: una barra con le voci aumentate, uguali e calate, anche senza percentuale | 1 h | fatto (29/12) | — |
 
 ## Facoltativi
 

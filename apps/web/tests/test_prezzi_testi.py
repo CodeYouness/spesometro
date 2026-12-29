@@ -121,3 +121,49 @@ def test_sezioni_e_ordine() -> None:
         ("Calati", ["giù tanto", "giù poco"]),
         ("Uguali", ["quasi fermo"]),
     ]
+
+
+SU, PARI, GIU = ("1.00", "1.10"), ("1.00", "1.00"), ("1.00", "0.90")
+
+
+def test_il_grafico_conta_le_voci_come_il_registro() -> None:
+    andamento = _andamento({"a": SU, "b": SU, "c": PARI, "d": GIU})
+    parti = testi.parti_del_grafico(andamento)
+
+    assert [(p.voci, p.testo) for p in parti] == [
+        (2, "2 aumentate"),
+        (1, "1 uguale"),
+        (1, "1 calata"),
+    ]
+    registro = {nome: len(gruppi) for nome, gruppi in testi.sezioni(andamento.gruppi)}
+    assert registro == {"Aumentati": 2, "Uguali": 1, "Calati": 1}
+    assert testi.descrizione_del_grafico(parti) == (
+        "Su 4 voci confrontate: 2 aumentate, 1 uguale, 1 calata"
+    )
+
+
+def test_il_grafico_senza_le_parti_a_zero() -> None:
+    parti = testi.parti_del_grafico(_andamento({"a": PARI, "b": PARI, "c": PARI}))
+
+    assert [p.testo for p in parti] == ["3 uguali"]
+
+
+def test_con_due_voci_niente_grafico() -> None:
+    assert testi.parti_del_grafico(_andamento({"a": SU, "b": GIU})) == []
+
+
+@pytest.mark.parametrize(
+    ("molte", "una", "atteso"),
+    [
+        (("1.00", "1.10"), ("20.00", "15.00"), "ma le calate pesano di più"),
+        (("1.00", "0.90"), ("20.00", "25.00"), "ma le aumentate pesano di più"),
+        (("1.00", "1.10"), ("20.00", "25.00"), None),
+    ],
+)
+def test_il_grafico_spiega_se_va_al_contrario_della_percentuale(
+    molte: tuple[str, str], una: tuple[str, str], atteso: str | None
+) -> None:
+    testo = testi.testo_del_grafico(_andamento({**dict.fromkeys("abcd", molte), "e": una}))
+
+    assert "5 voci confrontate" in testo
+    assert (atteso in testo) if atteso else ("pesano di più" not in testo)

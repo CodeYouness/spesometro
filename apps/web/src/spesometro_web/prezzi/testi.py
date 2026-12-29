@@ -4,6 +4,7 @@ I conti sono di `spesometro_core.indice_prezzi`; qui solo come si mostrano.
 """
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
 from spesometro_core import LivelloConfidenza
@@ -42,6 +43,9 @@ COME_SI_CALCOLA = (
 TESTO_AUMENTATI = "Aumentati"
 TESTO_UGUALI = "Uguali"
 TESTO_CALATI = "Calati"
+
+# Sotto, niente grafico: una barra tutta di un colore direbbe più di quello che si sa.
+VOCI_MINIME_DEL_GRAFICO = 3
 
 _GIORNI_IN_UN_MESE = Decimal("30.44")
 
@@ -166,9 +170,7 @@ def segno_della_variazione(variazione: Decimal) -> Segno:
     return Segno.SU if variazione > 0 else Segno.GIU
 
 
-def sezioni(gruppi: Iterable[GruppoConfrontato]) -> list[tuple[str, list[GruppoConfrontato]]]:
-    """I gruppi (già in ordine) in aumentati, calati (dal calo più forte) e uguali. Solo le
-    sezioni con righe."""
+def _per_segno(gruppi: Iterable[GruppoConfrontato]) -> dict[Segno, list[GruppoConfrontato]]:
     per_segno: dict[Segno, list[GruppoConfrontato]] = {
         Segno.SU: [],
         Segno.PARI: [],
@@ -176,9 +178,66 @@ def sezioni(gruppi: Iterable[GruppoConfrontato]) -> list[tuple[str, list[GruppoC
     }
     for g in gruppi:
         per_segno[segno_della_variazione(g.paniere.variazione)].append(g)
+    return per_segno
+
+
+def sezioni(gruppi: Iterable[GruppoConfrontato]) -> list[tuple[str, list[GruppoConfrontato]]]:
+    """I gruppi (già in ordine) in aumentati, calati (dal calo più forte) e uguali. Solo le
+    sezioni con righe."""
+    per_segno = _per_segno(gruppi)
     tutte = [
         (TESTO_AUMENTATI, per_segno[Segno.SU]),
         (TESTO_CALATI, per_segno[Segno.GIU][::-1]),
         (TESTO_UGUALI, per_segno[Segno.PARI]),
     ]
     return [(nome, della_sezione) for nome, della_sezione in tutte if della_sezione]
+
+
+@dataclass(frozen=True, slots=True)
+class ParteDelGrafico:
+    segno: Segno
+    voci: int
+    testo: str  # «29 aumentate»
+
+
+def parti_del_grafico(andamento: AndamentoPrezzi) -> list[ParteDelGrafico]:
+    """Quante voci sono aumentate, uguali e calate, con gli stessi numeri del registro. Vuoto con
+    troppe poche voci; una parte a zero non c'è."""
+    if len(andamento.gruppi) < VOCI_MINIME_DEL_GRAFICO:
+        return []
+    parole = {
+        Segno.SU: ("aumentata", "aumentate"),
+        Segno.PARI: ("uguale", "uguali"),
+        Segno.GIU: ("calata", "calate"),
+    }
+    per_segno = _per_segno(andamento.gruppi)
+    return [
+        ParteDelGrafico(segno, voci, f"{voci} {una if voci == 1 else tante}")
+        for segno, (una, tante) in parole.items()
+        if (voci := len(per_segno[segno]))
+    ]
+
+
+def descrizione_del_grafico(parti: Iterable[ParteDelGrafico]) -> str:
+    """Il grafico in parole, per chi non lo vede."""
+    elenco = list(parti)
+    totale = sum(p.voci for p in elenco)
+    return f"Su {totale} voci confrontate: {', '.join(p.testo for p in elenco)}"
+
+
+def testo_del_grafico(andamento: AndamentoPrezzi) -> str:
+    """Che cosa conta la barra; se le voci vanno al contrario della percentuale, anche perché."""
+    testo = (
+        f"{testo_voci(len(andamento.gruppi))} confrontate: ognuna conta uno, anche se pesa poco "
+        "sulla spesa."
+    )
+    if andamento.indice is None:
+        return testo
+    per_segno = _per_segno(andamento.gruppi)
+    in_piu = len(per_segno[Segno.SU]) - len(per_segno[Segno.GIU])
+    variazione = andamento.indice.paniere.variazione
+    if in_piu > 0 > variazione:
+        return f"{testo} Le aumentate sono di più, ma le calate pesano di più."
+    if in_piu < 0 < variazione:
+        return f"{testo} Le calate sono di più, ma le aumentate pesano di più."
+    return testo

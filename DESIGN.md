@@ -145,7 +145,7 @@ Tono: asciutto, tipografico, come la grafica italiana della spesa (Albe Steiner 
 
 - `banco` è il fondo della pagina, il piano su cui stanno le carte: il grigio freddo della lamiera dello scaffale, non un beige (il detector di Impeccable segnala il fondo crema come scelta di riflesso; cambiato l'8/12 da #ECE8DF); `carta` è il bianco di cartellini, scontrini e righe.
 - `inchiostro` per testo, prezzi e bottoni primari; `inchiostro-2` per il testo secondario e «nella norma».
-- `riga` solo per filetti e tratteggi, mai per testo.
+- `riga` solo per filetti e tratteggi, e per la parte «uguali» della barra di `/prezzi`; mai per testo.
 - `giallo-offerta` **solo** come fondo del verdetto «conviene». Contare i gialli in una schermata: se uno non è un verdetto, va tolto.
 - `rosso-prezzo` per «non conviene» ed errori.
 - `grigio-stima` per «storico insufficiente», stime provvisorie e dati della macchina non rivisti. Mai come testo sul giallo (4,3:1, non passa AA).
@@ -193,7 +193,7 @@ Niente ombre morbide, niente vetro, niente gradienti. Una sola ombra, dura: `0 1
 - **Etichetta della macchina** (`sc-macchina`): «non rivisto», «abbinamento automatico», «stima provvisoria»: rettangolo con bordo tratteggiato, mono maiuscolo grigio. Mai un'azione.
 - **Scontrino** (`sc-scontrino`): una catena, righe con quantità, gruppo, prezzo e motivo sotto in mono; totale in doppia altezza; tratteggiato da proposta, pieno da approvato con «Approvata da te» in blu penna.
 - **Riga di registro** (`sc-registro`): una voce per riga, filetto tratteggiato tra le righe, numeri allineati a destra.
-- **I tuoi prezzi** (`/prezzi`): percentuale e distanza nel titolo, registro «Aumentati», «Calati», «Uguali» con segno ▲ ▼ = in inchiostro (mai giallo né rosso: un rincaro non è un verdetto), prezzi di allora e di adesso in mono; «Da controllare» in un riquadro tratteggiato.
+- **I tuoi prezzi** (`/prezzi`): percentuale e distanza nel titolo, registro «Aumentati», «Calati», «Uguali» con segno ▲ ▼ = in inchiostro (mai giallo né rosso: un rincaro non è un verdetto), prezzi di allora e di adesso in mono; «Da controllare» in un riquadro tratteggiato. Sotto il titolo una barra sola (`sc-barra-prezzi`) con le voci aumentate (nero pieno), uguali (grigio `riga`) e calate (bianco), tutte col bordo in inchiostro e la legenda con segno, numero e parola: da almeno 3 voci, anche senza percentuale.
 - **Confidenza**: tacche ▮▮▮ alta, ▮▮▯ media, ▮▯▯ bassa, sempre con la parola accanto. Quantità con «≈» sotto il livello 2; al livello 0 in grigio, sottolineata a trattini.
 - **Bottoni**: primario nero pieno, testo normale (mai maiuscolo); secondari come link blu. Un'azione non è mai un badge («non è questo» è un link).
 - **Fascia demo** (`sc-fascia-demo`): non più mostrata dal 18/12 (ADR 0028, seconda precisazione); lo stile resta nel CSS. Era la prima riga di ogni pagina della demo, come la striscia «copia non fiscale».
