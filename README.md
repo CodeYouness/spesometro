@@ -2,6 +2,19 @@
 
 [![CI](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml)
 
+## In English
+
+**Spesometro is a grocery assistant for households, live at [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com).** From photos of receipts and supermarket flyers (Lidl, Eurospin and Coop in Italy) it builds a history of prices and purchases, estimates what is about to run out at home, and proposes a shopping list split by store, which the user approves before using it.
+
+**The LLM handles language (extracting, matching, explaining); deterministic code makes the decisions.** When the data is not enough, the app says so.
+
+- **AI:** Claude Haiku 5.5 reads receipts and flyers, matches product names and answers questions in a chat with read-only tools. Flyer search is RAG on `mistral-embed` and pgvector. The shopping list is a LangGraph workflow with human approval, and none of its nodes calls a model.
+- **Stack:** Python 3.13, FastAPI, NiceGUI 4, SQLAlchemy 2, Supabase (Postgres, pgvector), Docker, Railway, GitHub Actions.
+- **Evaluation:** product matching scores F1 86% ± 3.5 over 6 runs on 78 receipt lines, and the chat answered all 23 test questions correctly in each of 3 runs, although its prompt was tuned on those same questions. The test sets are small, and the receipts come from a single household; the [evaluation section](#5-valutazione) (in Italian) lists the weaker results and the limits too.
+- **Cost:** about half a US cent per receipt, from photo to pantry.
+
+Access is by demo account, on request to the author. The names in the code, the rest of this README and the [decision records](docs/adr/README.md) are in Italian.
+
 > **Guida rapida.** L'app è su [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com) e si entra con un account demo, su richiesta all'autore. Per farsi un'idea in dieci minuti:
 >
 > 1. il [percorso di 5 minuti](#percorso-di-5-minuti) sull'app, che finisce sulla pagina `/come-funziona`;
