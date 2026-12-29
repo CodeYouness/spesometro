@@ -28,6 +28,7 @@ from spesometro_db.eliminazione import (
     blocca,
     cancella_checkpoint_orfani,
     cancella_conto,
+    conta_checkpoint_orfani,
     dati_del_conto,
     lavori_in_corso,
     sblocca,
@@ -56,6 +57,7 @@ PASSO_ATTESA_S = 5.0
 # Un `Job` interrotto si libera allo scadere del lease.
 ATTESA_MASSIMA_LAVORI = DURATA_LEASE + timedelta(minutes=1)
 ITALIA = ZoneInfo("Europe/Rome")
+RILANCIA = "Rilancia lo stesso comando; se dice che l'utente non c'è più, con l'UUID come conferma."
 
 type Aspetta = Callable[[float], Awaitable[None]]
 
@@ -81,10 +83,15 @@ class Esito:
     file: int
     resta: DatiDelConto
     file_rimasti: int
+    # Senza più la lista non si sa di chi fossero: a pulizia riuscita non ce n'è di nessuno.
+    checkpoint_orfani: int
+    utente_rimasto: bool
 
     @property
     def completa(self) -> bool:
-        return self.resta.vuoto and self.file_rimasti == 0
+        return self.resta.vuoto and not (
+            self.file_rimasti or self.checkpoint_orfani or self.utente_rimasto
+        )
 
 
 async def elimina_conto(
@@ -119,6 +126,8 @@ async def elimina_conto(
         file=file,
         resta=await dati_del_conto(session_factory, user_id),
         file_rimasti=sum([await conta_oggetti(d, prefisso) for d in depositi]),
+        checkpoint_orfani=await conta_checkpoint_orfani(session_factory),
+        utente_rimasto=await auth.leggi(user_id) is not None,
     )
 
 
@@ -175,7 +184,8 @@ class Comando:
             raise Rifiuto(f"il conto {user_id} non esiste.")
         return (
             f"Conto {user_id} bloccato. Gli assistenti collegati si fermano subito, le pagine "
-            "entro un minuto, le schede aperte entro due. Per annullare: sblocca."
+            "entro un minuto, le schede aperte entro due. Si riapre con sblocca, ma i "
+            "caricamenti che erano in coda andranno rifatti."
         )
 
     async def sblocca(self, user_id: uuid.UUID) -> str:
@@ -183,7 +193,8 @@ class Comando:
             raise Rifiuto(f"il conto {user_id} non esiste, non è bloccato o è già in eliminazione.")
         return (
             f"Conto {user_id} sbloccato. La persona deve rientrare dal login e ricollegare gli "
-            "assistenti; i lavori fermati si riprovano dall'app."
+            "assistenti. I caricamenti che erano in coda vanno rifatti; pagine di volantino e "
+            "abbinamenti si riprovano dall'app."
         )
 
     async def elimina(self, user_id: uuid.UUID, conferma: str | None) -> str:
@@ -200,7 +211,8 @@ class Comando:
                 pronto = self.orologio() + ATTESA_DOPO_IL_BLOCCO
                 return (
                     f"Conto {user_id} bloccato, niente ancora cancellato. Rilancia lo stesso "
-                    f"comando dopo il {_in_italia(pronto)}. Per annullare: sblocca."
+                    f"comando dopo il {_in_italia(pronto)}. Per fermarsi qui: sblocca."
+                    f"{self._avviso_protetti()}"
                 )
             pronto = stato.bloccato_il + ATTESA_DOPO_IL_BLOCCO
             if self.orologio() < pronto:
@@ -223,8 +235,9 @@ class Comando:
         )
         if not esito.completa:
             raise Rifiuto(
-                f"resta ancora qualcosa ({_conteggi(esito.resta)}; file: {esito.file_rimasti}): "
-                "rilancia lo stesso comando."
+                f"resta ancora qualcosa (righe: {_conteggi(esito.resta)}; file: "
+                f"{esito.file_rimasti}; checkpoint: {esito.checkpoint_orfani}; utente in "
+                f"Supabase Auth: {'sì' if esito.utente_rimasto else 'no'}). {RILANCIA}"
             )
         return (
             f"Conto {user_id} eliminato: nessuna riga, nessun checkpoint, nessun file "
@@ -235,8 +248,13 @@ class Comando:
         utente = await self.auth.leggi(user_id)
         attesa = str(user_id) if utente is None else utente.email
         if conferma.strip().casefold() != attesa.casefold():
-            cosa = "l'UUID del conto" if utente is None else "l'email del conto"
-            raise Rifiuto(f"la conferma non è {cosa}: nessuna modifica.")
+            if utente is None:
+                raise Rifiuto(
+                    "in Supabase Auth non c'è (o non c'è più) un utente per questo conto, quindi "
+                    "la conferma è il suo UUID al posto dell'email. Se un'eliminazione si è "
+                    f"interrotta, per finirla rilancia con --conferma {user_id}"
+                )
+            raise Rifiuto("la conferma non è l'email del conto: nessuna modifica.")
 
     async def _riepilogo(self, user_id: uuid.UUID) -> str:
         stato = await stato_del_conto(self.session_factory, user_id)
@@ -263,9 +281,16 @@ class Comando:
                 f"File: {await conta_oggetti(self.storage, prefisso)} di scontrini, "
                 f"{await conta_oggetti(self.storage_volantini, prefisso)} di volantini",
                 "Nessuna modifica. Per eliminare: prima un run riuscito del workflow Backup, poi "
-                f"--conferma {'<uuid del conto>' if utente is None else '<email del conto>'}",
+                f"--conferma {'<uuid del conto>' if utente is None else '<email del conto>'}"
+                + self._avviso_protetti(),
             ]
         )
+
+    def _avviso_protetti(self) -> str:
+        assenti = [v for v in VARIABILI_PROTETTE if not self.ambiente.get(v, "").strip()]
+        if not assenti:
+            return ""
+        return f"\nAttenzione: {', '.join(assenti)} non impostata, quel conto non è protetto."
 
     def _cosa_resta(self) -> str:
         nascosti = all(
@@ -274,10 +299,11 @@ class Comando:
         )
         tracce = "tracce LangSmith senza contenuti" if nascosti else "tracce tecniche LangSmith"
         return (
-            f"Resta: backup cifrati (30 giorni), {tracce} (14 giorni), registri tecnici di "
-            "Supabase e Railway fino alla loro scadenza, il file di sessione nel container fino "
-            "al prossimo deploy, ciò che è già stato inviato ai fornitori dei modelli, le offerte "
-            "di volantini pubblici già copiate ad altri conti."
+            f"Resta: backup cifrati (30 giorni), {tracce} (14 giorni), registri tecnici ed "
+            "eventuali backup propri di Supabase e registri di Railway fino alla loro scadenza, "
+            "il file di sessione nel container fino al prossimo deploy, ciò che è già stato "
+            "inviato ai fornitori dei modelli, le offerte di volantini pubblici già copiate ad "
+            "altri conti."
         )
 
 
@@ -341,7 +367,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         nostro = isinstance(errore, (ErroreStorage, ErroreAuth))
         print(
             f"Errore: {type(errore).__name__}{f' ({errore})' if nostro else ''}. "
-            "Se l'eliminazione era cominciata, rilancia lo stesso comando.",
+            f"Se l'eliminazione era cominciata: {RILANCIA}",
             file=sys.stderr,
         )
         return 1

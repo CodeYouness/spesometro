@@ -118,7 +118,7 @@ class User(Base):
     scorta_budget: Mapped[Decimal] = mapped_column(
         Numeric(8, 2), nullable=False, server_default=text("15")
     )
-    # Stato del conto (S5-16): bloccato non entra e i suoi lavori restano fermi (`conti`).
+    # Stato del conto (S5-16): bloccato non entra e i suoi lavori non si eseguono (`conti`).
     bloccato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     eliminazione_chiesta_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

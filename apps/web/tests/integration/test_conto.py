@@ -239,7 +239,11 @@ async def test_un_errore_a_un_passo_si_riprende_rilanciando(
         with pytest.raises(Rifiuto):
             await prova.comando.sblocca(IO)
 
-    # L'email può non esserci più: a eliminazione cominciata non si richiede.
+    # L'email può non esserci più: a eliminazione cominciata non si richiede, e finita la riga la
+    # risposta allo stesso comando dice come concludere.
+    if passo == "dopo le righe":
+        with pytest.raises(Rifiuto, match=f"--conferma {IO}"):
+            await prova.comando.elimina(IO, EMAIL)
     conferma = str(IO) if passo == "dopo le righe" else "qualunque"
     assert "eliminato" in await prova.comando.elimina(IO, conferma)
 
@@ -283,6 +287,26 @@ async def test_i_file_arrivati_durante_l_eliminazione_spariscono(prova: Prova) -
 
     assert "(1 tolti)" in await prova.comando.elimina(IO, EMAIL)
     assert prova.volantini.oggetti == {}
+
+
+async def test_cio_che_resta_si_rilegge_e_si_dice(
+    prova: Prova, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await prova.riempi(IO)
+    await prova.blocca_da_tempo()
+
+    async def nulla(*_: object) -> int:
+        return 0
+
+    async def solo_la_riga(fabbrica: object, user_id: uuid.UUID) -> None:
+        await prova.sql("DELETE FROM app_user WHERE id = $1", user_id)
+
+    monkeypatch.setattr(conto, "cancella_checkpoint_orfani", nulla)
+    monkeypatch.setattr(conto, "cancella_conto", solo_la_riga)
+    monkeypatch.setattr(prova.auth, "elimina", nulla)
+
+    with pytest.raises(Rifiuto, match=r"checkpoint: 1; utente in Supabase Auth: sì"):
+        await prova.comando.elimina(IO, EMAIL)
 
 
 async def test_blocca_chiude_lavori_sessioni_e_collegamenti_e_sblocca_riapre(

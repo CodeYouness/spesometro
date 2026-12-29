@@ -1,4 +1,6 @@
-"""Intestazioni di sicurezza su ogni risposta, anche del connettore e di `/health` (S5-16).
+"""Intestazioni di sicurezza sulle risposte dell'app, anche del connettore e di `/health` (S5-16).
+
+Restano fuori i 413 e i 500 che FastAPI scrive prima dei middleware: testo, senza pagine.
 
 Middleware ASGI: non tocca il corpo né le risposte a flusso. Una pagina che ha già la sua
 versione più stretta la tiene (`/collega`, ADR 0038).

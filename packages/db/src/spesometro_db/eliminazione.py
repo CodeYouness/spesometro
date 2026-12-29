@@ -162,6 +162,19 @@ async def cancella_conto(session_factory: FabbricaSessioni, user_id: uuid.UUID) 
         await cancella_conto_in_sessione(session, user_id)
 
 
+_SENZA_LISTA = "NOT EXISTS (SELECT 1 FROM shopping_list s WHERE s.id::text = c.thread_id)"
+
+
+async def conta_checkpoint_orfani(session_factory: FabbricaSessioni) -> int:
+    quanti = 0
+    async with session_factory() as session:
+        for tabella in TABELLE_DEL_CHECKPOINTER:
+            quanti += await session.scalar(
+                text(f"SELECT count(*) FROM {tabella} c WHERE {_SENZA_LISTA}")
+            )
+    return quanti
+
+
 async def cancella_checkpoint_orfani(session_factory: FabbricaSessioni) -> int:
     """I checkpoint di liste che non esistono più, di chiunque fossero: li lascia un grafo che
     finiva mentre il conto spariva. La riga della lista nasce prima del grafo, quindi una
@@ -169,11 +182,6 @@ async def cancella_checkpoint_orfani(session_factory: FabbricaSessioni) -> int:
     tolti = 0
     async with session_factory() as session, session.begin():
         for tabella in TABELLE_DEL_CHECKPOINTER:
-            esito = await session.execute(
-                text(
-                    f"DELETE FROM {tabella} c WHERE NOT EXISTS"
-                    " (SELECT 1 FROM shopping_list s WHERE s.id::text = c.thread_id)"
-                )
-            )
+            esito = await session.execute(text(f"DELETE FROM {tabella} c WHERE {_SENZA_LISTA}"))
             tolti += esito.rowcount
     return tolti
