@@ -713,9 +713,9 @@ async def accoda_ricalcolo(session: AsyncSession, *, user_id: uuid.UUID, giorno:
 
 async def accoda_ricalcoli_notturni(session: AsyncSession, *, giorno: date) -> int:
     """Il ricalcolo notturno (ADR 0029 punto 6): un `Job` `ricalcolo_magazzino` col payload di
-    `giorno` per ogni `app_user` che non ne ha già uno con quel giorno (in qualunque stato) né un
-    ricalcolo `pending` o `running` di qualunque giorno, nella transazione di chi chiama.
-    Restituisce quanti ne ha accodati.
+    `giorno` per ogni `app_user` non bloccato che non ne ha già uno con quel giorno (in
+    qualunque stato) né un ricalcolo `pending` o `running` di qualunque giorno, nella
+    transazione di chi chiama. Restituisce quanti ne ha accodati.
 
     Idempotente: una seconda chiamata per lo stesso giorno, anche dopo un riavvio, non accoda
     nulla; un utente che il giorno ha già un ricalcolo da «Ricalcola ora», o che ne ha uno
@@ -743,7 +743,7 @@ async def accoda_ricalcoli_notturni(session: AsyncSession, *, giorno: date) -> i
                 User.id,
                 literal(TIPO_RICALCOLO_MAGAZZINO),
                 literal(payload_ricalcolo(giorno), Job.payload.type),
-            ).where(~gia_coperto),
+            ).where(~gia_coperto, User.bloccato_il.is_(None)),
             include_defaults=False,
         )
         .returning(Job.id)

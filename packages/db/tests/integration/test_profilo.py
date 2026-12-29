@@ -67,3 +67,14 @@ def test_ammissione_trova_il_profilo_creato_e_non_uno_sconosciuto(db) -> None:
     main([str(uid)])
     assert _ammesso(db, uid) is True
     assert _ammesso(db, uuid.uuid4()) is False
+
+
+def test_un_conto_bloccato_non_e_ammesso_finche_non_si_sblocca(db, sql: Sql) -> None:
+    uid = uuid.uuid4()
+    main([str(uid)])
+
+    sql("UPDATE app_user SET bloccato_il = now() WHERE id = $1", uid)
+    assert _ammesso(db, uid) is False
+
+    sql("UPDATE app_user SET bloccato_il = NULL WHERE id = $1", uid)
+    assert _ammesso(db, uid) is True

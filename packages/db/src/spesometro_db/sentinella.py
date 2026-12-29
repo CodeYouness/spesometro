@@ -44,6 +44,7 @@ from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from spesometro_db.conti import conto_attivo
 from spesometro_db.engine import create_engine, create_session_factory
 from spesometro_db.guardrail import TIPO_MATCHING_SCONTRINO, pagato_tra, spesa_pagata
 from spesometro_db.magazzino import CHIAVE_GIORNO, TIPO_RICALCOLO_MAGAZZINO
@@ -215,7 +216,8 @@ async def _coda_a_pagamento_avanza(session: AsyncSession, adesso: datetime) -> b
 async def _fermi(
     session: AsyncSession, adesso: datetime, *, in_attesa_normale: Collection[str]
 ) -> list[Guasto]:
-    """`Job` in attesa da più di 2 ore, salvo i tipi `in_attesa_normale`, o `running` col lease
+    """`Job` in attesa da più di 2 ore, salvo i tipi `in_attesa_normale` e quelli dei conti
+    bloccati, che la coda salta apposta, o `running` col lease
     scaduto da più di 30 minuti: questi sempre, nessuna attesa li spiega."""
     righe = await session.execute(
         select(Job.tipo, func.count())
@@ -225,6 +227,7 @@ async def _fermi(
                     Job.stato == StatoJob.PENDING.value,
                     Job.tipo.not_in(in_attesa_normale),
                     func.coalesce(Job.lease_scade_il, Job.creato_il) < adesso - ATTESA_MASSIMA,
+                    conto_attivo(Job.user_id),
                 ),
                 and_(
                     Job.stato == StatoJob.RUNNING.value,
@@ -242,7 +245,7 @@ async def _fermi(
 
 
 async def _manca_il_notturno(session: AsyncSession, giorno: str) -> bool:
-    if not await session.scalar(select(exists().where(User.id.is_not(None)))):
+    if not await session.scalar(select(exists().where(User.bloccato_il.is_(None)))):
         return False
     return not await session.scalar(
         select(

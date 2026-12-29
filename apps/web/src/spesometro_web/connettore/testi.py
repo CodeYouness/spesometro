@@ -29,6 +29,10 @@ AVVISO_DATI = (
     "I dati che l'assistente legge arrivano a chi lo fornisce (per esempio Anthropic o OpenAI) e "
     "seguono le sue regole."
 )
+AVVISO_DURATA = (
+    "Un collegamento dura al massimo 180 giorni, poi va rifatto dall'assistente. Se lo rifai "
+    "prima, i 180 giorni ripartono."
+)
 AVVISO_PREZZI = (
     "Le offerte sono lette dai volantini da un modello e possono contenere errori: fanno fede il "
     "volantino ufficiale e il cartellino. Spesometro non è affiliato alle catene."

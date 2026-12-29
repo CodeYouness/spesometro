@@ -1,19 +1,21 @@
 """Funzione di accesso: Supabase Auth finto con httpx2-pytest, nessuna rete."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import httpx2
 import pytest
-from spesometro_web.accesso import accedi
+from spesometro_web.accesso import Aspetta, ProviderAccesso, accedi
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Riuscito,
     ServizioNonDisponibile,
+    TentativoInCorso,
     TroppiTentativi,
 )
 from spesometro_web.limite import LimiteTentativi
-from spesometro_web.supabase_auth import ClienteSupabaseAuth
+from spesometro_web.supabase_auth import ClienteSupabaseAuth, Identita
 from sqlalchemy.exc import OperationalError
 
 URL = "https://prog.supabase.co/auth/v1/token?grant_type=password"
@@ -47,6 +49,10 @@ class Orologio:
         self.adesso += timedelta(**delta)
 
 
+async def _mai(secondi: float) -> None:
+    raise AssertionError(f"attesa di {secondi} s non prevista")
+
+
 def _accedi(
     ammesso: Ammessi,
     email: str = "a@b.it",
@@ -55,15 +61,18 @@ def _accedi(
     indirizzo: str = "127.0.0.1",
     limite: LimiteTentativi | None = None,
     orologio: Orologio | None = None,
+    supabase: ProviderAccesso | None = None,
+    aspetta: Aspetta = _mai,
 ):
     return accedi(
         email,
         password,
         indirizzo,
-        supabase=ClienteSupabaseAuth("https://prog.supabase.co", "sb_publishable_x"),
+        supabase=supabase or ClienteSupabaseAuth("https://prog.supabase.co", "sb_publishable_x"),
         ammesso=ammesso,
         orologio=orologio or Orologio(),
         limite=limite or LimiteTentativi(),
+        aspetta=aspetta,
     )
 
 
@@ -332,3 +341,123 @@ async def test_l_accesso_riuscito_non_azzera_il_tetto_per_indirizzo(httpx2_mock)
     assert await _accedi(Ammessi(UID), "terza@b.it", limite=limite, orologio=orologio) == (
         TroppiTentativi()
     )
+
+
+class SupabaseInAttesa:
+    """Risponde solo a `via_libera`: i tentativi restano tutti in corso insieme."""
+
+    def __init__(self, risposta: Identita | CredenzialiErrate | None = None) -> None:
+        self.via_libera = asyncio.Event()
+        self.chiamate: list[str] = []
+        self.risposta = risposta or CredenzialiErrate()
+
+    async def accedi_con_password(self, email: str, password: str) -> Identita | CredenzialiErrate:
+        self.chiamate.append(email)
+        await self.via_libera.wait()
+        return self.risposta
+
+
+async def _fermi(n: int) -> None:
+    for _ in range(n):
+        await asyncio.sleep(0)
+
+
+async def test_venti_tentativi_insieme_contano_venti_prima_della_risposta() -> None:
+    limite, orologio, supabase = LimiteTentativi(), Orologio(), SupabaseInAttesa()
+    insieme = [
+        asyncio.create_task(
+            _accedi(Ammessi(UID), f"u{i}@b.it", limite=limite, orologio=orologio, supabase=supabase)
+        )
+        for i in range(20)
+    ]
+    await _fermi(3)
+
+    assert len(supabase.chiamate) == 20
+    assert limite._indirizzi.quanti("127.0.0.1", orologio()) == 20
+    supabase.via_libera.set()
+    assert await asyncio.gather(*insieme) == [CredenzialiErrate()] * 20
+    assert limite._indirizzi.quanti("127.0.0.1", orologio()) == 20
+
+
+async def test_quaranta_tentativi_insieme_si_fermano_al_tetto_dell_indirizzo() -> None:
+    limite, orologio, supabase = LimiteTentativi(), Orologio(), SupabaseInAttesa()
+    supabase.via_libera.set()
+
+    esiti = await asyncio.gather(
+        *(
+            _accedi(Ammessi(UID), f"u{i}@b.it", limite=limite, orologio=orologio, supabase=supabase)
+            for i in range(40)
+        )
+    )
+
+    assert esiti == [CredenzialiErrate()] * 30 + [TroppiTentativi()] * 10
+    assert len(supabase.chiamate) == 30
+
+
+async def test_venti_tentativi_insieme_sulla_stessa_email_ne_provano_uno() -> None:
+    limite, orologio, supabase = LimiteTentativi(), Orologio(), SupabaseInAttesa()
+
+    async def prova(i: int) -> object:
+        return await _accedi(
+            Ammessi(UID),
+            limite=limite,
+            orologio=orologio,
+            supabase=supabase,
+            indirizzo=f"indirizzo-{i}",
+        )
+
+    insieme = [asyncio.create_task(prova(i)) for i in range(20)]
+    await _fermi(3)
+    assert [t.result() for t in insieme if t.done()] == [TentativoInCorso()] * 19
+
+    supabase.via_libera.set()
+    assert await insieme[0] == CredenzialiErrate()
+    assert supabase.chiamate == ["a@b.it"]
+    assert await prova(20) == CredenzialiErrate()  # finito il primo, si può riprovare
+
+
+async def test_un_tentativo_annullato_resta_contato_e_libera_l_email() -> None:
+    limite, orologio, supabase = LimiteTentativi(), Orologio(), SupabaseInAttesa()
+    for _ in range(5):
+        tentativo = asyncio.create_task(
+            _accedi(Ammessi(UID), limite=limite, orologio=orologio, supabase=supabase)
+        )
+        await _fermi(3)
+        tentativo.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tentativo
+
+    assert await _accedi(Ammessi(UID), limite=limite, orologio=orologio) == TroppiTentativi()
+
+
+async def test_dopo_dieci_errori_ogni_tentativo_per_quell_email_aspetta_sempre_di_piu() -> None:
+    limite, orologio = LimiteTentativi(), Orologio()
+    supabase = SupabaseInAttesa()
+    supabase.via_libera.set()
+    attese: list[float] = []
+
+    async def aspetta(secondi: float) -> None:
+        assert len(supabase.chiamate) == prima  # si aspetta prima di provare
+        attese.append(secondi)
+
+    for i in range(14):
+        prima = len(supabase.chiamate)
+        esito = await _accedi(
+            Ammessi(UID),
+            limite=limite,
+            orologio=orologio,
+            supabase=supabase,
+            aspetta=aspetta,
+            indirizzo=f"indirizzo-{i}",
+        )
+        assert esito == CredenzialiErrate()
+    assert attese == [5, 15, 60, 60]
+
+    prima = len(supabase.chiamate)
+    supabase.risposta = Identita(UID, "a@b.it")
+    for _ in range(2):  # la password giusta entra dopo l'attesa, e azzera
+        esito = await _accedi(
+            Ammessi(UID), limite=limite, orologio=orologio, supabase=supabase, aspetta=aspetta
+        )
+        assert esito == Riuscito(UID, "a@b.it")
+    assert attese == [5, 15, 60, 60, 60]

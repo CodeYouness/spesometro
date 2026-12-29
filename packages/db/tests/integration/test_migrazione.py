@@ -77,6 +77,16 @@ def test_vector_attiva_nello_schema_extensions(migrated: Config, sql: Sql) -> No
     assert [r["nspname"] for r in righe] == ["extensions"]
 
 
+def test_la_0011_aggiunge_lo_stato_del_conto_nullo(alembic_cfg: Config, sql: Sql) -> None:
+    command.upgrade(alembic_cfg, "0010")
+    sql("INSERT INTO app_user (id) VALUES (gen_random_uuid())")
+    command.upgrade(alembic_cfg, "0011")
+    [riga] = sql("SELECT bloccato_il, eliminazione_chiesta_il FROM app_user")
+    assert (riga["bloccato_il"], riga["eliminazione_chiesta_il"]) == (None, None)
+    command.downgrade(alembic_cfg, "0010")
+    assert sql("SELECT count(*) AS n FROM app_user")[0]["n"] == 1
+
+
 def test_downgrade_a_0009_toglie_le_sessioni(migrated: Config, sql: Sql) -> None:
     command.downgrade(migrated, "0009")
     tabelle = {r["tablename"] for r in sql("SELECT tablename FROM pg_tables")}

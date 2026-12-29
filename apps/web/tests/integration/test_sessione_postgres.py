@@ -6,10 +6,14 @@ from datetime import timedelta
 from nicegui import app
 from nicegui.testing import User
 from spesometro_db.models import SessioneAccesso
+from spesometro_db.models import User as Profilo
+from spesometro_web.controllo_sessioni import VALIDITA_ESITO
 from spesometro_web.salvataggio import _pulizie
 from spesometro_web.sessione import DURATA_SESSIONE
 from spesometro_web.storage import StorageFinto
-from sqlalchemy import select
+from sqlalchemy import select, text, update
+
+from apps.web.tests.aiuti_schede import Scheda, aspetta_chiusura, giro_di_ricontrollo
 
 from .conftest import UID, Fabbrica
 
@@ -61,3 +65,44 @@ async def test_la_passata_oraria_toglie_solo_le_sessioni_scadute(
             adesso=adesso,
         )
         assert await _righe(fabbrica) == attese
+
+
+async def _blocca(fabbrica: Fabbrica) -> None:
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            update(Profilo).where(Profilo.id == UID).values(bloccato_il=text("now()"))
+        )
+
+
+async def test_un_conto_bloccato_esce_e_un_evento_della_scheda_non_esegue_il_gestore(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    await _entra(user)
+    scheda = Scheda(await user.open("/con-gestore"))
+    await _blocca(fabbrica)
+    app.state.orologio_di_test.adesso += VALIDITA_ESITO
+
+    await giro_di_ricontrollo(scheda.client)
+    await aspetta_chiusura(user, scheda.client)
+
+    scheda.premi()
+    assert app.state.gestore_di_test == 0
+    assert await _righe(fabbrica) == []
+    await user.open("/altra")
+    await user.should_see(marker="accedi")
+
+
+async def test_un_container_nuovo_non_riapre_la_sessione_di_un_conto_bloccato(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    await _entra(user)
+    await _blocca(fabbrica)
+    with user:
+        app.storage.user.clear()  # il container nuovo: la riga c'è ancora
+    assert await _righe(fabbrica) == [UID]
+
+    await user.open("/altra")
+
+    await user.should_see(marker="accedi", retries=20)
+    with user:
+        assert dict(app.storage.user) == {}

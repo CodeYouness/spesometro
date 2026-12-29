@@ -11,9 +11,10 @@ from decimal import Decimal
 from typing import Any
 
 from nicegui.testing import User
+from spesometro_core.guardrail import MESSAGGIO_SESSIONE_NON_VALIDA
 from spesometro_db.models import Exclusion
 from spesometro_db.models import User as Profilo
-from sqlalchemy import insert, select, update
+from sqlalchemy import delete, insert, select, update
 
 from apps.web.tests.integration.aiuti_lista import (
     Fabbrica,
@@ -189,3 +190,19 @@ async def test_aggiungi_senza_attributo_avvisa(user: User, fabbrica: Fabbrica) -
 
     await user.should_see("Scegli l'attributo e il tipo.")
     assert await _esclusioni(fabbrica, UID) == []
+
+
+async def test_salvare_dopo_l_eliminazione_del_conto_non_ricrea_il_profilo(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    await _entra(user)
+    await user.open(PERCORSO)
+    async with fabbrica() as session, session.begin():
+        await session.execute(delete(Profilo).where(Profilo.id == UID))
+
+    user.find(marker="salva").click()
+
+    await user.should_see(MESSAGGIO_SESSIONE_NON_VALIDA)
+    await user.should_not_see("Preferenze salvate")
+    async with fabbrica() as session:
+        assert (await session.scalars(select(Profilo.id))).all() == []

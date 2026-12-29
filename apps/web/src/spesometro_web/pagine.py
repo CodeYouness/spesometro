@@ -14,15 +14,18 @@ from spesometro_db.sessioni import SessioneAperta
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
-from spesometro_web.archivio_sessioni import ArchivioSessioni
+from spesometro_web.controllo_sessioni import ControlloSessioni
 from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
+    EsitoNegativo,
     Riuscito,
     ServizioNonDisponibile,
+    TentativoInCorso,
     TroppiTentativi,
 )
+from spesometro_web.indirizzo import indirizzo_del_chiamante
 from spesometro_web.matching.riprova import (
     TESTO_MATCHING_FALLITO,
     FunzioneRiprova,
@@ -73,6 +76,7 @@ TESTO_OFFERTE_NON_LETTE = "Le offerte non si possono leggere ora: riprova tra po
 MESSAGGIO_CREDENZIALI_ERRATE = "Email o password non corrette."
 MESSAGGIO_SERVIZIO_NON_DISPONIBILE = "Servizio di accesso non disponibile. Riprova tra poco."
 MESSAGGIO_TROPPI_TENTATIVI = "Troppi tentativi di accesso. Riprova più tardi."
+MESSAGGIO_TENTATIVO_IN_CORSO = "Un altro tentativo di accesso è in corso. Riprova tra poco."
 # Home (rifiniture 07): rilettura del matching finché un abbinamento è in corso.
 INTERVALLO_MATCHING_S = 3.0
 TESTO_RIPROVA_NON_RIUSCITA = (
@@ -81,7 +85,7 @@ TESTO_RIPROVA_NON_RIUSCITA = (
 TESTO_IN_ESTRAZIONE = "In estrazione"
 
 
-def messaggio_per(esito: CredenzialiErrate | ServizioNonDisponibile | TroppiTentativi) -> str:
+def messaggio_per(esito: EsitoNegativo) -> str:
     match esito:
         case CredenzialiErrate():
             return MESSAGGIO_CREDENZIALI_ERRATE
@@ -89,6 +93,8 @@ def messaggio_per(esito: CredenzialiErrate | ServizioNonDisponibile | TroppiTent
             return MESSAGGIO_SERVIZIO_NON_DISPONIBILE
         case TroppiTentativi():
             return MESSAGGIO_TROPPI_TENTATIVI
+        case TentativoInCorso():
+            return MESSAGGIO_TENTATIVO_IN_CORSO
         case _:
             assert_never(esito)
 
@@ -147,7 +153,7 @@ def registra_pagine(
     *,
     accedi: FunzioneAccesso,
     orologio: Orologio,
-    archivio: ArchivioSessioni,
+    controllo: ControlloSessioni,
     bozze_aperte: LetturaBozzeAperte,
     matching_home: LetturaMatchingHome,
     riprova_matching: FunzioneRiprova,
@@ -162,8 +168,7 @@ def registra_pagine(
     def login(redirect_to: str = HOME) -> RedirectResponse | None:
         if sessione_presente(app.storage.user):
             return RedirectResponse(HOME)
-        client = ui.context.client.request.client
-        indirizzo = client.host if client else ""
+        indirizzo = indirizzo_del_chiamante(ui.context.client.request)
 
         async def prova() -> None:
             esito = await accedi(email.value, password.value, indirizzo)
@@ -171,7 +176,7 @@ def registra_pagine(
                 aperta = SessioneAperta(esito.user_id, esito.email, orologio())
                 # Prima l'archivio: ogni sessione aperta ha la sua riga, e quella di un altro
                 # account rimasta dallo stesso browser non può tornare dopo un deploy.
-                if not await archivio.salva(app.storage.browser["id"], aperta):
+                if not await controllo.salva(app.storage.browser["id"], aperta):
                     errore.set_text(MESSAGGIO_SERVIZIO_NON_DISPONIBILE)
                     return
                 apri_sessione(app.storage.user, aperta.user_id, aperta.email, aperta.login_at)

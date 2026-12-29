@@ -12,6 +12,8 @@ from spesometro_web.connettore.indirizzi import (
 from spesometro_web.connettore.oauth import LUNGHEZZA_NOME, NOME_SCONOSCIUTO, nome_pulito
 from spesometro_web.connettore.strumenti import TITOLI, elenco_strumenti
 from spesometro_web.finestra import FinestraScorrevole
+from spesometro_web.indirizzo import indirizzo_del_chiamante
+from starlette.requests import HTTPConnection
 
 ADESSO = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 
@@ -84,6 +86,42 @@ def test_finestra_scorrevole() -> None:
     assert not finestra.ammetti("a", ADESSO + timedelta(seconds=59))
     assert finestra.ammetti("b", ADESSO + timedelta(seconds=59))
     assert finestra.ammetti("a", ADESSO + timedelta(seconds=60))
+
+
+def test_finestra_scorrevole_con_un_massimo_di_chiavi() -> None:
+    finestra: FinestraScorrevole[str] = FinestraScorrevole(
+        1, timedelta(minutes=1), massimo_chiavi=2
+    )
+    for i, chiave in enumerate("abc"):
+        assert finestra.ammetti(chiave, ADESSO + timedelta(seconds=i))
+    assert len(finestra._eventi) == 2
+    assert finestra.piena("c", ADESSO + timedelta(seconds=3))
+    assert not finestra.piena("a", ADESSO + timedelta(seconds=3))  # uscita per far posto
+
+
+@pytest.mark.parametrize(
+    ("intestazioni", "atteso"),
+    [
+        (["100.0.0.7"], "100.0.0.7"),
+        (["10.0.0.1, 100.0.1.5 , 100.0.0.7"], "100.0.0.7"),
+        (["10.0.0.1", "100.0.1.5, 100.0.0.7"], "100.0.0.7"),
+        ([""], ""),
+        (["100.0.0.7, 10.0.0.1"], ""),  # l'ultimo salto è una rete interna
+        (["100.0.0.7, non-un-indirizzo"], ""),
+        ([], "client"),
+    ],
+)
+def test_l_indirizzo_e_l_ultima_voce_dell_intestazione(
+    intestazioni: list[str], atteso: str
+) -> None:
+    connessione = HTTPConnection(
+        {
+            "type": "http",
+            "headers": [(b"x-forwarded-for", v.encode()) for v in intestazioni],
+            "client": ("client", 1),
+        }
+    )
+    assert indirizzo_del_chiamante(connessione) == atteso
 
 
 def test_nome_del_client() -> None:

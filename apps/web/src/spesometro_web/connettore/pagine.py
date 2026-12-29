@@ -102,6 +102,7 @@ def registra_pagine(*, session_factory: FabbricaSessioni, connettore: Connettore
             for numero, passo in enumerate(testi.PASSI, start=1):
                 ui.label(f"{numero}. {passo}")
             ui.label(testi.AVVISO_DATI)
+            ui.label(testi.AVVISO_DURATA)
             ui.label(testi.AVVISO_PREZZI)
 
         @ui.refreshable

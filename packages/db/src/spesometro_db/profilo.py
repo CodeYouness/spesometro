@@ -14,6 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from spesometro_db.conti import conto_attivo
 from spesometro_db.engine import create_engine, create_session_factory
 from spesometro_db.models import User
 
@@ -21,10 +22,9 @@ from spesometro_db.models import User
 async def utente_ammesso(
     session_factory: async_sessionmaker[AsyncSession], user_id: uuid.UUID
 ) -> bool:
-    """Esiste un `User` con questo identificativo? Sola lettura."""
+    """Esiste un `User` con questo identificativo, non bloccato? Sola lettura."""
     async with session_factory() as session:
-        trovato = await session.scalar(select(User.id).where(User.id == user_id))
-    return trovato is not None
+        return bool(await session.scalar(select(conto_attivo(user_id))))
 
 
 async def crea_profilo(

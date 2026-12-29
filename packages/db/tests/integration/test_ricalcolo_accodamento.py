@@ -18,8 +18,8 @@ from spesometro_db.magazzino import (
     accoda_ricalcoli_notturni,
     accoda_ricalcolo,
 )
-from spesometro_db.models import Job
-from sqlalchemy import select, update
+from spesometro_db.models import Job, User
+from sqlalchemy import func, select, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -73,6 +73,16 @@ async def test_un_job_notturno_per_utente_e_nessun_doppione(fabbrica: Fabbrica) 
         )
     assert await _notturni(fabbrica, OGGI) == 0
     assert len(await _job(fabbrica, io, altro)) == 2
+
+
+async def test_un_conto_bloccato_non_ha_il_ricalcolo_notturno(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    async with fabbrica() as session, session.begin():
+        await session.execute(update(User).where(User.id == io).values(bloccato_il=func.now()))
+
+    await _notturni(fabbrica, OGGI)
+
+    assert await _job(fabbrica, io) == []
 
 
 async def _chiudi(fabbrica: Fabbrica, user_id: uuid.UUID) -> None:

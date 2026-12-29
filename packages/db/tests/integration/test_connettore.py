@@ -10,6 +10,7 @@ from spesometro_db.connettore import (
     CLIENT_ABBANDONATO,
     CLIENT_MAI_USATO,
     DURATA_ACCESSO,
+    DURATA_COLLEGAMENTO,
     DURATA_RINNOVO,
     TOLLERANZA_ROTAZIONE,
     Collegamento,
@@ -24,7 +25,7 @@ from spesometro_db.connettore import (
     segna_uso,
 )
 from spesometro_db.models import User
-from sqlalchemy import delete
+from sqlalchemy import delete, func, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -131,7 +132,7 @@ async def test_un_client_usato_fino_a_ieri_non_e_abbandonato(fabbrica: Fabbrica)
     io = await utente(fabbrica)
     c = await collegato(fabbrica, io)
     generazione, ieri = 1, ADESSO
-    for _ in range(4):  # 200 giorni di uso, un rinnovo ogni 50
+    for _ in range(3):  # 150 giorni di uso, un rinnovo ogni 50
         ieri += timedelta(days=50)
         c2 = await ruota(fabbrica, collegamento_id=c.id, generazione=generazione, adesso=ieri)
         assert c2 is not None
@@ -162,3 +163,61 @@ async def test_pulizia(fabbrica: Fabbrica) -> None:
     await pulisci_connettore(fabbrica, adesso=ADESSO + CLIENT_ABBANDONATO + timedelta(days=1))
     assert await client_mcp(fabbrica, "lasciato") is None
     assert await leggi_collegamento(fabbrica, vivo.id) is None
+
+
+async def _rinnovato_fino_quasi_alla_fine(fabbrica: Fabbrica) -> Collegamento:
+    """Usato e rinnovato di continuo; l'ultimo rinnovo mezz'ora prima dei 180 giorni."""
+    c = await collegato(fabbrica, await utente(fabbrica))
+    for passato in (
+        timedelta(days=50),
+        timedelta(days=100),
+        timedelta(days=150),
+        DURATA_COLLEGAMENTO - timedelta(minutes=30),
+    ):
+        nuovo = await ruota(
+            fabbrica,
+            collegamento_id=c.id,
+            generazione=c.generazione,
+            adesso=c.creato_il + passato,
+        )
+        assert nuovo is not None
+        c = nuovo
+    return c
+
+
+async def test_dopo_180_giorni_l_accesso_finisce_anche_se_rinnovato(fabbrica: Fabbrica) -> None:
+    c = await _rinnovato_fino_quasi_alla_fine(fabbrica)
+    fine = ADESSO + DURATA_COLLEGAMENTO
+
+    assert c.accesso_scade_il == c.rinnovo_scade_il == fine
+    assert c.accesso_valido(c.generazione, fine - SECONDO)
+    assert not c.accesso_valido(c.generazione, fine)
+    assert (
+        await ruota(fabbrica, collegamento_id=c.id, generazione=c.generazione, adesso=fine) is None
+    )
+    assert await leggi_collegamento(fabbrica, c.id) is None
+
+
+async def test_la_pulizia_toglie_i_collegamenti_di_180_giorni(fabbrica: Fabbrica) -> None:
+    c = await _rinnovato_fino_quasi_alla_fine(fabbrica)
+    fine = ADESSO + DURATA_COLLEGAMENTO
+
+    await pulisci_connettore(fabbrica, adesso=fine - SECONDO)
+    assert await leggi_collegamento(fabbrica, c.id) is not None
+    await pulisci_connettore(fabbrica, adesso=fine)
+    assert await leggi_collegamento(fabbrica, c.id) is None
+
+
+async def test_un_conto_bloccato_non_crea_non_usa_e_non_rinnova(fabbrica: Fabbrica) -> None:
+    io = await utente(fabbrica)
+    c = await collegato(fabbrica, io)
+    async with fabbrica() as session, session.begin():
+        await session.execute(update(User).where(User.id == io).values(bloccato_il=func.now()))
+
+    assert await leggi_collegamento(fabbrica, c.id) is None
+    assert await ruota(fabbrica, collegamento_id=c.id, generazione=1, adesso=ADESSO) is None
+    nuovo = await crea_collegamento(
+        fabbrica, user_id=io, client_id="client", risorsa="https://s.test/mcp", adesso=ADESSO
+    )
+    assert nuovo is None
+    assert [x.id for x in await collegamenti_dell_utente(fabbrica, user_id=io)] == [c.id]

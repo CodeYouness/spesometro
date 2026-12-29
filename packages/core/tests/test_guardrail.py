@@ -657,3 +657,11 @@ def test_il_giorno_del_ritorno_all_ora_solare_dura_25_ore() -> None:
 
     assert inizio == datetime(2026, 10, 24, 22, 0, tzinfo=UTC)
     assert fine == datetime(2026, 10, 25, 23, 0, tzinfo=UTC)
+
+
+@pytest.mark.parametrize("richiesta", [NUOVO_SCONTRINO, DOMANDA_IN_CHAT, FUORI_QUOTA])
+def test_un_conto_non_attivo_non_accoda_nulla(richiesta: Richiesta) -> None:
+    esito = ammissione(_consumo(conto_attivo=False), richiesta, demo=False)
+    assert isinstance(esito, Rifiutato)
+    assert (esito.motivo, esito.per_spesa) == (Motivo.CONTO_NON_ATTIVO, False)
+    assert messaggio_rifiuto(esito) == "La tua sessione non è più valida: accedi di nuovo."

@@ -84,6 +84,7 @@ async def da_consegnare(
             .where(
                 Flyer.user_id == catalogo_user_id,
                 User.id.not_in(list(esclusi)),
+                User.bloccato_il.is_(None),
                 Flyer.incluso.is_(True),
                 Flyer.validita_a >= oggi,
                 con_offerte,

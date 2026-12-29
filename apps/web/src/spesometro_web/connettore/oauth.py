@@ -52,7 +52,6 @@ from spesometro_web.connettore.indirizzi import (
     ritorno_ammesso,
     ritorno_registrato,
 )
-from spesometro_web.finestra import FinestraScorrevole
 from spesometro_web.orologio import Orologio
 
 log = logging.getLogger(__name__)
@@ -63,22 +62,23 @@ MASSIMO_RICHIESTE = 500
 RICHIESTE_PER_CLIENT = 5
 LUNGHEZZA_STATO = 2048
 _SFIDA_S256 = re.compile(r"[A-Za-z0-9_-]{43}")
-REGISTRAZIONI_L_ORA = 30
 LUNGHEZZA_NOME = 80
 NOME_SCONOSCIUTO = "Assistente senza nome"
 
 
 class ClientRegistrato(OAuthClientInformationFull):
-    """Il client come lo confronta l'SDK, con la porta dei ritorni locali ignorata."""
+    """Il client come lo confronta l'SDK, con la porta dei ritorni locali ignorata. L'indirizzo
+    dev'essere anche tra quelli ammessi oggi, non solo il giorno della registrazione: qui e non in
+    `authorize`, che l'errore lo manderebbe a quell'indirizzo."""
 
     def validate_redirect_uri(self, redirect_uri: AnyUrl | None) -> AnyUrl:
-        if redirect_uri is not None and ritorno_registrato(
-            str(redirect_uri), [str(u) for u in self.redirect_uris or ()]
-        ):
-            return redirect_uri
-        if redirect_uri is not None:
+        if redirect_uri is None:
+            redirect_uri = super().validate_redirect_uri(None)
+        elif not ritorno_registrato(str(redirect_uri), [str(u) for u in self.redirect_uris or ()]):
             raise InvalidRedirectUriError("Indirizzo di ritorno non registrato")
-        return super().validate_redirect_uri(None)
+        if not ritorno_ammesso(str(redirect_uri)):
+            raise InvalidRedirectUriError("Indirizzo di ritorno non ammesso")
+        return redirect_uri
 
 
 class CodiceMcp(AuthorizationCode):
@@ -128,9 +128,6 @@ class AccessoMcp(OAuthAuthorizationServerProvider[CodiceMcp, RinnovoMcp, Accesso
         self._orologio = orologio
         self._richieste: OrderedDict[str, RichiestaDiConsenso] = OrderedDict()
         self._codici: dict[str, CodiceMcp] = {}
-        self._registrazioni: FinestraScorrevole[str] = FinestraScorrevole(
-            REGISTRAZIONI_L_ORA, timedelta(hours=1)
-        )
 
     # --- Registrazione --------------------------------------------------------------------
 
@@ -149,10 +146,6 @@ class AccessoMcp(OAuthAuthorizationServerProvider[CodiceMcp, RinnovoMcp, Accesso
         ritorni = [str(u) for u in client_info.redirect_uris or ()]
         if not 1 <= len(ritorni) <= MASSIMO_RITORNI or not all(map(ritorno_ammesso, ritorni)):
             raise RegistrationError("invalid_redirect_uri", "Indirizzo di ritorno non ammesso")
-        if not self._registrazioni.ammetti("tutti", self._orologio()):
-            raise RegistrationError(
-                "invalid_client_metadata", "Troppe registrazioni: riprova tra un'ora"
-            )
         # Solo client pubblici (PKCE): il segreto che l'SDK ha appena creato non si salva né si
         # restituisce (RFC 7591 §3.2.1 permette di sostituire i valori chiesti).
         client_info.client_secret = None
@@ -268,7 +261,7 @@ class AccessoMcp(OAuthAuthorizationServerProvider[CodiceMcp, RinnovoMcp, Accesso
             adesso=self._orologio(),
         )
         if nuovo is None:
-            raise TokenError("invalid_grant", "Client non più registrato")
+            raise TokenError("invalid_grant", "Collegamento non più possibile")
         log.info("Collegamento %s creato", nuovo.id)
         return self._gettoni(nuovo)
 

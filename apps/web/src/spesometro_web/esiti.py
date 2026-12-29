@@ -14,7 +14,7 @@ class Riuscito:
 
 @dataclass(frozen=True)
 class CredenzialiErrate:
-    """Credenziali errate o account senza `User`: stesso esito, stesso messaggio."""
+    """Credenziali errate, account senza `User` o bloccato: stesso esito, stesso messaggio."""
 
 
 @dataclass(frozen=True)
@@ -27,4 +27,10 @@ class TroppiTentativi:
     """Limite per indirizzo raggiunto: Supabase non viene chiamato."""
 
 
-type Esito = Riuscito | CredenzialiErrate | ServizioNonDisponibile | TroppiTentativi
+@dataclass(frozen=True)
+class TentativoInCorso:
+    """Per questa email c'è già un tentativo in corso, o troppi aspettano: questo non si prova."""
+
+
+type EsitoNegativo = CredenzialiErrate | ServizioNonDisponibile | TroppiTentativi | TentativoInCorso
+type Esito = Riuscito | EsitoNegativo

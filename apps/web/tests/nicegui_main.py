@@ -2,7 +2,8 @@
 
 Rieseguito a ogni test: monta la UI con una funzione di accesso finta, deterministica
 sulla password (`giusta`, `offline`, `bloccato`, qualunque altra cosa = credenziali errate).
-L'orologio è fisso: i test che lo spostano scrivono in sessione.
+L'orologio è fisso; i test che spostano il tempo cambiano `app.state.orologio_di_test.adesso`
+o scrivono in sessione.
 
 Database e Storage: i test `integration` (`tests/integration/conftest.py`) mettono in
 `app.state.dipendenze_di_test` la session factory del Postgres usa e getta e uno Storage finto.
@@ -21,17 +22,21 @@ from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.sessioni import SessioneAperta
 from spesometro_web import ServizioLista, mount_ui
+from spesometro_web.archivio_sessioni import Guasto
+from spesometro_web.cornice import cornice
 from spesometro_web.demo import LetturaLavori
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
     Riuscito,
     ServizioNonDisponibile,
+    TentativoInCorso,
     TroppiTentativi,
 )
 from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
+from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.storage import StorageFinto
 from spesometro_web.volantini.home import LetturaVolantiniHome, nessun_volantino
 
@@ -47,9 +52,22 @@ async def accedi_finto(email: str, password: str, indirizzo: str) -> Esito:
         return ServizioNonDisponibile()
     if password == "bloccato":
         return TroppiTentativi()
+    if password == "in corso":
+        return TentativoInCorso()
+    if password == "indirizzo":  # l'indirizzo passato dalla pagina si legge nell'intestazione
+        return Riuscito(user_id=UID, email=indirizzo)
     return CredenzialiErrate()
 
 
+class OrologioDiTest:
+    def __init__(self) -> None:
+        self.adesso = ADESSO
+
+    def __call__(self) -> datetime:
+        return self.adesso
+
+
+orologio = app.state.orologio_di_test = OrologioDiTest()
 fastapi_app = FastAPI()
 
 
@@ -83,9 +101,9 @@ class ArchivioInMemoria:
             self.aperte[id_sessione] = aperta
         return not self.guasto
 
-    async def leggi(self, id_sessione: str) -> SessioneAperta | None:
+    async def leggi(self, id_sessione: str) -> SessioneAperta | Guasto | None:
         self.letture += 1
-        return None if self.guasto else self.aperte.get(id_sessione)
+        return Guasto() if self.guasto else self.aperte.get(id_sessione)
 
     async def elimina(self, id_sessione: str) -> bool:
         if not self.guasto:
@@ -132,7 +150,7 @@ mount_ui(
     storage=storage,
     # Lo Storage finto dei volantini dei test `integration`, se c'è; altrimenti uno vuoto.
     storage_volantini=getattr(app.state, "storage_volantini_di_test", None) or StorageFinto(),
-    orologio=lambda: ADESSO,
+    orologio=orologio,
     # I limiti di default, salvo i test che ne mettono altri in `app.state`.
     limiti=getattr(app.state, "limiti_di_test", LIMITI_DEFAULT),
     # Acceso, salvo i test del kill switch che mettono `False` in `app.state` prima di eseguirlo.
@@ -163,3 +181,17 @@ mount_ui(
 @ui.page("/altra")
 def altra() -> None:
     ui.label("Un'altra pagina protetta").mark("pagina-altra")
+
+
+@ui.page("/con-gestore")
+def con_gestore() -> None:
+    """Una pagina con la cornice e un gestore: conta quante volte è partito."""
+    user_id = utente_corrente_id()
+    assert user_id is not None
+    cornice(user_id)
+    app.state.gestore_di_test = 0
+
+    def gestore() -> None:
+        app.state.gestore_di_test += 1
+
+    ui.button("Premi", on_click=gestore).mark("premi")

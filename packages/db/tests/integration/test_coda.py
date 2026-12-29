@@ -24,6 +24,7 @@ from spesometro_db.coda import (
     segna_spesa,
     stato_del_job,
 )
+from spesometro_db.conti import ContoNonAttivo
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -602,3 +603,38 @@ async def test_un_fallimento_senza_risultato_tiene_il_costo_delle_chiamate_riusc
     risultato = (await _job(fabbrica, job_id))["risultato"]
     assert risultato["costo_usd"] == "0.01"
     assert risultato["pagato_il"] == "2026-12-04T10:00:00Z"
+
+
+async def _blocca(fabbrica: Fabbrica, user_id: uuid.UUID, *, bloccato: bool = True) -> None:
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            text("UPDATE app_user SET bloccato_il = CASE WHEN :b THEN now() END WHERE id = :id"),
+            {"b": bloccato, "id": user_id},
+        )
+
+
+async def test_i_lavori_di_un_conto_bloccato_restano_in_coda_fino_allo_sblocco(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    altro = uuid.uuid4()
+    await crea_profilo(fabbrica, altro)
+    suo = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
+    di_un_altro = await accoda(fabbrica, user_id=altro, tipo=ESTRAZIONE, payload=None)
+    await _blocca(fabbrica, utente)
+
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    assert preso is not None and preso.id == di_un_altro
+    assert await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO) is None
+
+    await _blocca(fabbrica, utente, bloccato=False)
+    preso = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)
+    assert preso is not None and preso.id == suo
+
+
+async def test_non_si_accoda_per_un_conto_bloccato_o_eliminato(
+    fabbrica: Fabbrica, utente: uuid.UUID
+) -> None:
+    await _blocca(fabbrica, utente)
+    for user_id in (utente, uuid.uuid4()):
+        with pytest.raises(ContoNonAttivo):
+            await accoda(fabbrica, user_id=user_id, tipo=ESTRAZIONE, payload=None)
