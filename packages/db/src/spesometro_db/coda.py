@@ -22,11 +22,19 @@ ancora `running` con gli stessi `tentativi`. Con un deploy sovrapposto il nuovo 
 in coda e riprende un `Job` che il vecchio sta ancora eseguendo: il `Job` torna `running`, ma con
 un tentativo in più, e l'esito del vecchio processo non scrive. Con un id nudo (test, strumenti)
 vale solo il controllo su `running`.
+
+Secondo tentativo (S5-13, ADR 0044): le scritture d'esito arrivano dopo una chiamata pagata, e un
+guasto breve della connessione la farebbe ripagare. Si ripetono quindi una volta
+(`con_secondo_tentativo`); il controllo sopra rende innocua la ripetizione di una scrittura già
+riuscita. Le varianti `..._in_sessione` non ripetono: lo fa chi apre la transazione. Col database
+giù più a lungo il `Job` aspetta il lease e si ripaga.
 """
 
+import asyncio
+import logging
 import time
 import uuid
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -37,10 +45,13 @@ from typing import Any
 from spesometro_core import StatoJob
 from spesometro_core.numeri import decimale_dal_json
 from sqlalchemy import ColumnElement, and_, case, func, insert, or_, select, update
+from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.models import Job
+
+log = logging.getLogger(__name__)
 
 DURATA_LEASE = timedelta(minutes=5)
 TENTATIVI_MASSIMI = 3
@@ -50,6 +61,8 @@ ERRORE_LEASE_SCADUTO = "lease scaduto: tentativi esauriti"
 # deploy il vecchio processo lavora ancora per qualche istante (rifiniture 04, 9/12).
 RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=90)
 ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
+# Breve: il worker è uno, e il pool ha già aspettato una connessione prima di arrendersi.
+ATTESA_SECONDO_TENTATIVO_S = 1.5
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
 
@@ -115,6 +128,35 @@ def _con_misure(risultato: dict[str, Any]) -> dict[str, Any]:
     if esecuzione.orologio is not None and costo > 0:
         misure[CHIAVE_PAGATO_IL] = istante_pagamento(esecuzione.orologio())
     return risultato | misure
+
+
+def _errore_di_connessione(errore: Exception) -> bool:
+    """La connessione è caduta, è rifiutata o non si libera: riprovare ha senso. Un vincolo
+    violato o un valore sbagliato no. asyncpg non traduce il rifiuto di rete (`OSError`)."""
+    if isinstance(errore, sqlalchemy_exc.DBAPIError) and errore.connection_invalidated:
+        return True
+    return isinstance(
+        errore,
+        (
+            sqlalchemy_exc.OperationalError,
+            sqlalchemy_exc.InterfaceError,
+            sqlalchemy_exc.TimeoutError,
+            OSError,
+        ),
+    )
+
+
+async def con_secondo_tentativo[T](operazione: Callable[[], Awaitable[T]]) -> T:
+    """`operazione`, ripetuta una volta sola se cade la connessione al database. Deve potersi
+    ripetere senza danni e non contenere mai una chiamata a un modello."""
+    try:
+        return await operazione()
+    except (sqlalchemy_exc.DBAPIError, sqlalchemy_exc.TimeoutError, OSError) as errore:
+        if not _errore_di_connessione(errore):
+            raise
+        log.warning("Database non raggiungibile (%s): secondo tentativo", type(errore).__name__)
+    await asyncio.sleep(ATTESA_SECONDO_TENTATIVO_S)
+    return await operazione()
 
 
 def condizione_da_chiudere(tipo: str) -> ColumnElement[bool]:
@@ -302,17 +344,31 @@ async def fallisci(
     senza, resta comunque la spesa dell'esecuzione, se c'è stata.
     Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
-    valori: dict[str, Any] = {}
+    return await _aggiorna_se_running(session_factory, job, **_valori_fallito(errore, risultato))
+
+
+async def fallisci_in_sessione(
+    session: AsyncSession,
+    job: JobDaChiudere,
+    errore: str,
+    *,
+    risultato: dict[str, Any] | None = None,
+) -> bool:
+    """Come `fallisci`, nella transazione già aperta di chi chiama."""
+    return await _aggiorna_se_running_in_sessione(
+        session, job, **_valori_fallito(errore, risultato)
+    )
+
+
+def _valori_fallito(errore: str, risultato: dict[str, Any] | None) -> dict[str, Any]:
+    valori: dict[str, Any] = {
+        "stato": StatoJob.FAILED.value,
+        "errore": errore,
+        "lease_scade_il": None,
+    }
     if risultato is not None or spesa_esecuzione() > 0:
         valori["risultato"] = _con_misure(risultato or {})
-    return await _aggiorna_se_running(
-        session_factory,
-        job,
-        stato=StatoJob.FAILED.value,
-        errore=errore,
-        lease_scade_il=None,
-        **valori,
-    )
+    return valori
 
 
 async def rimetti_in_coda(
@@ -328,34 +384,45 @@ async def rimetti_in_coda(
     La spesa dell'esecuzione si somma ai tentativi precedenti (`costo_tentativi_usd`) e conta nel
     giorno di `adesso`.
     """
+
+    async def scrivi() -> StatoJob | None:
+        async with session_factory() as session, session.begin():
+            return await rimetti_in_coda_in_sessione(session, job, errore, adesso=adesso)
+
+    return await con_secondo_tentativo(scrivi)
+
+
+async def rimetti_in_coda_in_sessione(
+    session: AsyncSession, job: JobDaChiudere, errore: str, *, adesso: datetime
+) -> StatoJob | None:
+    """Come `rimetti_in_coda`, nella transazione già aperta di chi chiama."""
     job_id = _id_di(job)
-    async with session_factory() as session, session.begin():
-        riga = (
-            await session.execute(
-                select(Job.stato, Job.tentativi, Job.risultato)
-                .where(Job.id == job_id)
-                .with_for_update()
-            )
-        ).one_or_none()
-        if riga is None:
-            raise LookupError(f"Job {job_id} inesistente")
-        if riga.stato != StatoJob.RUNNING.value or (
-            isinstance(job, JobPreso) and riga.tentativi != job.tentativi
-        ):
-            return None
-        tentativi = riga.tentativi
-        stato = stato_dopo_interruzione(tentativi)
-        valori = _valori_interruzione(stato, errore)
-        if stato is StatoJob.PENDING:
-            valori["lease_scade_il"] = adesso + attesa_prima_del_nuovo_tentativo(tentativi)
-        speso = spesa_esecuzione()
-        if speso > 0:
-            prima = decimale_dal_json((riga.risultato or {}).get(CHIAVE_COSTO_TENTATIVI))
-            valori["risultato"] = {
-                CHIAVE_COSTO_TENTATIVI: str((prima or Decimal(0)) + speso),
-                CHIAVE_PAGATO_IL: istante_pagamento(adesso),
-            }
-        await session.execute(update(Job).where(Job.id == job_id).values(**valori))
+    riga = (
+        await session.execute(
+            select(Job.stato, Job.tentativi, Job.risultato)
+            .where(Job.id == job_id)
+            .with_for_update()
+        )
+    ).one_or_none()
+    if riga is None:
+        raise LookupError(f"Job {job_id} inesistente")
+    if riga.stato != StatoJob.RUNNING.value or (
+        isinstance(job, JobPreso) and riga.tentativi != job.tentativi
+    ):
+        return None
+    tentativi = riga.tentativi
+    stato = stato_dopo_interruzione(tentativi)
+    valori = _valori_interruzione(stato, errore)
+    if stato is StatoJob.PENDING:
+        valori["lease_scade_il"] = adesso + attesa_prima_del_nuovo_tentativo(tentativi)
+    speso = spesa_esecuzione()
+    if speso > 0:
+        prima = decimale_dal_json((riga.risultato or {}).get(CHIAVE_COSTO_TENTATIVI))
+        valori["risultato"] = {
+            CHIAVE_COSTO_TENTATIVI: str((prima or Decimal(0)) + speso),
+            CHIAVE_PAGATO_IL: istante_pagamento(adesso),
+        }
+    await session.execute(update(Job).where(Job.id == job_id).values(**valori))
     return stato
 
 
@@ -478,8 +545,11 @@ def _id_di(job: JobDaChiudere) -> uuid.UUID:
 async def _aggiorna_se_running(
     session_factory: FabbricaSessioni, job: JobDaChiudere, **valori: Any
 ) -> bool:
-    async with session_factory() as session, session.begin():
-        return await _aggiorna_se_running_in_sessione(session, job, **valori)
+    async def scrivi() -> bool:
+        async with session_factory() as session, session.begin():
+            return await _aggiorna_se_running_in_sessione(session, job, **valori)
+
+    return await con_secondo_tentativo(scrivi)
 
 
 async def _aggiorna_se_running_in_sessione(

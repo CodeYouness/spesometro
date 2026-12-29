@@ -11,6 +11,9 @@ Nella stessa passata oraria del worker che pulisce gli scontrini. Una passata:
    (volantino eliminato). Una pagina fallita di un volantino che esiste tiene il suo file per
    la riprova.
 
+Nella stessa passata, `recupera_abbinamenti`: un volantino finito a cui non è mai partito
+l'abbinamento lo riceve (S5-13).
+
 Ogni `Job` pulito viene annotato nel `payload` (`file_eliminati`), così le passate seguenti non
 lo riguardano (lo Storage non elenca gli oggetti). Un file già assente non è un errore; un
 errore dello Storage lascia il `Job` per la passata dopo. Nei log solo id e tipi.
@@ -18,9 +21,11 @@ errore dello Storage lascia il `Job` per la passata dopo. Nei log solo id e tipi
 
 import logging
 import uuid
+from collections.abc import Collection
 from datetime import datetime
 
 from spesometro_core import StatoJob
+from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Flyer, Job
 from spesometro_db.volantini import (
@@ -29,7 +34,9 @@ from spesometro_db.volantini import (
     TIPO_PAGINA,
     TIPO_PREPARAZIONE,
     EsitoPreparazione,
+    accoda_matching_se_finito,
     file_della_preparazione,
+    volantini_senza_abbinamento,
 )
 from sqlalchemy import Text, cast, func, select, update
 
@@ -63,6 +70,23 @@ async def esegui_pulizie_volantini(
     await scadi_preparazioni(session_factory, adesso=adesso)
     await elimina_file_delle_preparazioni(session_factory, storage)
     await elimina_file_delle_pagine(session_factory, storage)
+
+
+async def recupera_abbinamenti(
+    session_factory: FabbricaSessioni, *, adesso: datetime, esclusi: Collection[uuid.UUID]
+) -> int:
+    """Accoda il `matching_volantino` ai volantini finiti che non ne hanno mai avuto uno;
+    restituisce a quanti. `esclusi`: l'account demo, che non paga modelli (ADR 0028)."""
+    recuperati = 0
+    for user_id, flyer_id in await volantini_senza_abbinamento(
+        session_factory, oggi=oggi_in_italia(adesso), esclusi=esclusi
+    ):
+        if await accoda_matching_se_finito(
+            session_factory, user_id=user_id, flyer_id=flyer_id, solo_se_mai=True
+        ):
+            recuperati += 1
+            log.warning("Volantino %s: abbinamento mai partito, ora in coda", flyer_id)
+    return recuperati
 
 
 async def scadi_preparazioni(session_factory: FabbricaSessioni, *, adesso: datetime) -> int:

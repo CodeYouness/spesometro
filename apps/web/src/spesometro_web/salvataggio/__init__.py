@@ -223,8 +223,21 @@ async def _pulizie(
         except Exception as errore:
             log.warning("Consegna del catalogo non riuscita: %s", type(errore).__name__)
     if storage_volantini is not None:
-        from spesometro_web.volantini.pulizie import esegui_pulizie_volantini
+        from spesometro_web.volantini.pulizie import (
+            esegui_pulizie_volantini,
+            recupera_abbinamenti,
+        )
 
+        try:
+            await recupera_abbinamenti(
+                session_factory,
+                adesso=adesso,
+                esclusi=() if demo_user_id is None else (demo_user_id,),
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            log.warning("Recupero degli abbinamenti non riuscito: %s", type(errore).__name__)
         await esegui_pulizie_volantini(
             session_factory=session_factory, storage=storage_volantini, adesso=adesso
         )
