@@ -46,3 +46,10 @@ def test_gli_asset_interni_di_nicegui_non_sono_rimandati_al_login(client) -> Non
     risposta = client.get("/_nicegui/0/qualcosa-che-non-esiste")
 
     assert "location" not in risposta.headers
+
+
+def test_il_cookie_di_sessione_viaggia_solo_su_https(client) -> None:
+    cookie = client.get("/login").headers["set-cookie"].lower()
+
+    assert "secure" in cookie
+    assert "httponly" in cookie

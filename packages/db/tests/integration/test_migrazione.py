@@ -50,6 +50,7 @@ def test_rls_abilitata_su_ogni_tabella(migrated: Config, sql: Sql) -> None:
         "mcp_client",
         "mcp_collegamento",
         "catalogo_consegna",
+        "sessione_accesso",
         "checkpoint_migrations",
         "checkpoints",
         "checkpoint_blobs",
@@ -74,6 +75,13 @@ def test_vector_attiva_nello_schema_extensions(migrated: Config, sql: Sql) -> No
         " WHERE e.extname = 'vector'"
     )
     assert [r["nspname"] for r in righe] == ["extensions"]
+
+
+def test_downgrade_a_0009_toglie_le_sessioni(migrated: Config, sql: Sql) -> None:
+    command.downgrade(migrated, "0009")
+    tabelle = {r["tablename"] for r in sql("SELECT tablename FROM pg_tables")}
+    assert "sessione_accesso" not in tabelle
+    assert "mcp_collegamento" in tabelle
 
 
 def test_downgrade_a_0008_toglie_connettore_e_catalogo(migrated: Config, sql: Sql) -> None:

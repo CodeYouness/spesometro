@@ -3,7 +3,7 @@
 Ogni pagina autenticata chiama `cornice(user_id)` in cima, al livello della pagina (testata e piè
 di pagina sono elementi di layout). Dentro:
 - la testata: logotipo (alla home), su desktop le sezioni e «Carica scontrino», l'email e il
-  menu (Volantini, Revisione, Preferenze, Assistenti collegati se il
+  menu (Volantini, I tuoi prezzi, Revisione, Preferenze, Assistenti collegati se il
   connettore è acceso, Come funziona, Privacy, Esci);
 - il piè di pagina: su desktop i link «Come funziona» e «Privacy», su telefono la barra fissa
   con Offerte, Lista, «Foto», Casa (magazzino) e Chat.
@@ -12,9 +12,9 @@ senza cornice. I percorsi sono scritti qui per non importare le pagine (che impo
 un test controlla che coincidano con le costanti delle pagine.
 
 Selettori: `link-home`, `link-offerte`, `link-lista`, `link-magazzino`, `link-volantini`,
-`link-chat`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`, `link-preferenze`,
-`link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`, `esci`,
-`barra-<voce>`, `barra-foto`.
+`link-chat`, `link-prezzi`, `link-caricamento`, `email-utente`, `menu`, `link-revisione`,
+`link-preferenze`, `link-collegamenti`, `link-privacy`, `link-come-funziona`, `menu-come-funziona`,
+`esci`, `barra-<voce>`, `barra-foto`.
 """
 
 import uuid
@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from nicegui import app, ui
 
+from spesometro_web.archivio_sessioni import ArchivioSessioni
 from spesometro_web.privacy.testi import PERCORSO_PRIVACY
 from spesometro_web.sessione import CHIAVE_EMAIL
 
@@ -30,6 +31,7 @@ OFFERTE = "/offerte"
 LISTA = "/lista"
 MAGAZZINO = "/magazzino"
 VOLANTINI = "/volantini"
+PREZZI = "/prezzi"
 CHAT = "/chat"
 CARICAMENTO = "/scontrini/carica"
 REVISIONE = "/revisione"
@@ -38,7 +40,16 @@ COME_FUNZIONA = "/come-funziona"
 COLLEGAMENTI = "/collegamenti"
 LOGIN = "/login"
 
+TESTO_USCITA_NON_RIUSCITA = "Non riesco a farti uscire ora: riprova tra poco."
+
 _connettore_acceso = False
+_archivio: ArchivioSessioni | None = None
+
+
+def imposta_archivio(archivio: ArchivioSessioni) -> None:
+    """Lo chiama `mount_ui`: «Esci» cancella la sessione anche da lì (ADR 0042)."""
+    global _archivio
+    _archivio = archivio
 
 
 def imposta_connettore(*, acceso: bool) -> None:
@@ -120,7 +131,11 @@ def piede_di_pagina(percorso: str) -> None:
 
 
 def testata(percorso: str, user_id: uuid.UUID) -> None:
-    def esci() -> None:
+    async def esci() -> None:
+        # Prima l'archivio: se la riga restasse, la pagina dopo riaprirebbe la sessione.
+        if _archivio is not None and not await _archivio.elimina(app.storage.browser["id"]):
+            ui.notify(TESTO_USCITA_NON_RIUSCITA, type="negative")
+            return
         app.storage.user.clear()
         ui.navigate.to(LOGIN)
 
@@ -150,6 +165,7 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
             ui.separator()
             for testo, destinazione, marker in (
                 ("Volantini", VOLANTINI, "menu-volantini"),
+                ("I tuoi prezzi", PREZZI, "link-prezzi"),
                 ("Revisione", REVISIONE, "link-revisione"),
                 ("Preferenze", PREFERENZE, "link-preferenze"),
                 *(

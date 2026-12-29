@@ -193,6 +193,7 @@ Niente ombre morbide, niente vetro, niente gradienti. Una sola ombra, dura: `0 1
 - **Etichetta della macchina** (`sc-macchina`): «non rivisto», «abbinamento automatico», «stima provvisoria»: rettangolo con bordo tratteggiato, mono maiuscolo grigio. Mai un'azione.
 - **Scontrino** (`sc-scontrino`): una catena, righe con quantità, gruppo, prezzo e motivo sotto in mono; totale in doppia altezza; tratteggiato da proposta, pieno da approvato con «Approvata da te» in blu penna.
 - **Riga di registro** (`sc-registro`): una voce per riga, filetto tratteggiato tra le righe, numeri allineati a destra.
+- **I tuoi prezzi** (`/prezzi`): percentuale e distanza nel titolo, registro «Aumentati», «Calati», «Uguali» con segno ▲ ▼ = in inchiostro (mai giallo né rosso: un rincaro non è un verdetto), prezzi di allora e di adesso in mono; «Da controllare» in un riquadro tratteggiato.
 - **Confidenza**: tacche ▮▮▮ alta, ▮▮▯ media, ▮▯▯ bassa, sempre con la parola accanto. Quantità con «≈» sotto il livello 2; al livello 0 in grigio, sottolineata a trattini.
 - **Bottoni**: primario nero pieno, testo normale (mai maiuscolo); secondari come link blu. Un'azione non è mai un badge («non è questo» è un link).
 - **Fascia demo** (`sc-fascia-demo`): non più mostrata dal 18/12 (ADR 0028, seconda precisazione); lo stile resta nel CSS. Era la prima riga di ogni pagina della demo, come la striscia «copia non fiscale».

@@ -15,15 +15,17 @@ from spesometro_web import (
     lista,
     magazzino,
     preferenze,
+    prezzi,
     privacy,
     revisione,
     salvataggio,
     volantini,
 )
+from spesometro_web.archivio_sessioni import ArchivioPostgres, ArchivioSessioni
 from spesometro_web.come_funziona.testi import ModelliInUso
 from spesometro_web.connettore import Connettore
 from spesometro_web.connettore.server import monta_spento
-from spesometro_web.cornice import imposta_connettore
+from spesometro_web.cornice import imposta_archivio, imposta_connettore
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
@@ -40,6 +42,7 @@ from spesometro_web.pagine import FunzioneAccesso, registra_pagine
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio import crea_worker
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
+from spesometro_web.sessione import DURATA_SESSIONE
 from spesometro_web.stile import applica_tema
 from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
@@ -71,6 +74,8 @@ def mount_ui(
     privacy_contatto: str | None = None,
     modelli: ModelliInUso | None = None,
     connettore_mcp: Connettore | None = None,
+    archivio_sessioni: ArchivioSessioni | None = None,
+    solo_https: bool = False,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -92,15 +97,20 @@ def mount_ui(
     configurati, nominati in `/come-funziona`; senza, la pagina resta generica.
     `connettore_mcp` (ADR 0038): se c'è, i suoi percorsi si registrano qui, prima di NiceGUI, e
     `/collegamenti` spiega come usarlo; chi crea l'app ne tiene aperto `acceso`. Senza, quei
-    percorsi danno 404 e il menu non ne parla.
+    percorsi danno 404 e il menu non ne parla. `archivio_sessioni` (ADR 0042) tiene le sessioni
+    aperte oltre il container: di default su Postgres. `solo_https`: il cookie di sessione non
+    viaggia mai in chiaro (in produzione).
     """
     imposta_account_demo(
         demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
     )
+    archivio = archivio_sessioni or ArchivioPostgres(session_factory, orologio)
+    imposta_archivio(archivio)
     applica_tema()
     registra_pagine(
         accedi=accedi,
         orologio=orologio,
+        archivio=archivio,
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
@@ -120,6 +130,7 @@ def mount_ui(
     )
     revisione.registra_pagine(session_factory=session_factory, orologio=orologio)
     magazzino.registra_pagine(session_factory=session_factory, orologio=orologio)
+    prezzi.registra_pagine(session_factory=session_factory, orologio=orologio)
     lista.registra_pagine(
         servizio=servizio_lista
         or ServizioLista(session_factory=session_factory, ricalcolo=ricalcola_magazzino_dopo),
@@ -142,12 +153,16 @@ def mount_ui(
         connettore_mcp.monta(app)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
-    nicegui_app.add_middleware(AuthMiddleware, orologio=orologio)
+    nicegui_app.add_middleware(AuthMiddleware, orologio=orologio, archivio=archivio)
     registra_404(nicegui_app)
     ui.run_with(
         app,
         mount_path="/",
         storage_secret=storage_secret,
+        session_middleware_kwargs={
+            "max_age": int(DURATA_SESSIONE.total_seconds()),
+            "https_only": solo_https,
+        },
         title="Spesometro",
         language="it",
     )

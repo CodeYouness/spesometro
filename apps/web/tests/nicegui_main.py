@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from langgraph.checkpoint.memory import InMemorySaver
 from nicegui import app, ui
 from spesometro_db import create_engine, create_session_factory
+from spesometro_db.sessioni import SessioneAperta
 from spesometro_web import ServizioLista, mount_ui
 from spesometro_web.demo import LetturaLavori
 from spesometro_web.esiti import (
@@ -68,6 +69,29 @@ async def database_giu(user_id: uuid.UUID) -> int:
     raise ConnectionRefusedError("nessun database nei test unitari")
 
 
+class ArchivioInMemoria:
+    """Le sessioni aperte senza database; `guasto` lo mettono i test del database giù."""
+
+    def __init__(self) -> None:
+        self.aperte: dict[str, SessioneAperta] = {}
+        self.letture = 0
+        self.guasto = False
+
+    async def salva(self, id_sessione: str, aperta: SessioneAperta) -> bool:
+        if not self.guasto:
+            self.aperte[id_sessione] = aperta
+        return not self.guasto
+
+    async def leggi(self, id_sessione: str) -> SessioneAperta | None:
+        self.letture += 1
+        return None if self.guasto else self.aperte.get(id_sessione)
+
+    async def elimina(self, id_sessione: str) -> bool:
+        if not self.guasto:
+            self.aperte.pop(id_sessione, None)
+        return not self.guasto
+
+
 dipendenze = getattr(app.state, "dipendenze_di_test", None)
 if dipendenze is None:
     session_factory = create_session_factory(create_engine(DATABASE_URL_FINTO, pool_size=1))
@@ -84,12 +108,15 @@ if dipendenze is None:
     volantini_home: LetturaVolantiniHome | None = nessun_volantino
     # I lavori della fascia demo: come col database giù (la fascia resta senza conteggio).
     lavori_demo: LetturaLavori | None = database_giu
+    archivio: ArchivioInMemoria | None = ArchivioInMemoria()
 else:
     session_factory, storage = dipendenze
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
     matching_home = None
     volantini_home = None
     lavori_demo = None
+    archivio = None
+app.state.archivio_di_test = archivio
 
 # Il grafo della lista con un checkpointer in memoria, salvo i test che ne tolgono uno
 # (`None` in `app.state.checkpointer_di_test`) per la pagina «non disponibile».
@@ -126,6 +153,7 @@ mount_ui(
     privacy_contatto=getattr(app.state, "privacy_contatto_di_test", None),
     # Connettore MCP spento, salvo i test che ne mettono uno in `app.state`.
     connettore_mcp=getattr(app.state, "connettore_di_test", None),
+    archivio_sessioni=archivio,
 )
 
 

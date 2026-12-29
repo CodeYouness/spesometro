@@ -1,10 +1,11 @@
 """Middleware di autenticazione (`BaseHTTPMiddleware` + `app.storage.user`).
 
-La sessione scade 30 giorni dopo il login (istante salvato in sessione, nessuna lettura
-del database): una sessione scaduta o senza istante valido viene svuotata e trattata come assente.
+La sessione scade 30 giorni dopo il login (istante salvato in sessione): una
+sessione scaduta o senza istante valido viene svuotata e trattata come assente. Il database si
+legge solo se lo storage è vuoto e il browser ha già un cookie: è il caso di un container nuovo
+dopo un deploy, e la sessione si ricrea dall'archivio (ADR 0042).
 """
 
-from datetime import timedelta
 from urllib.parse import quote
 
 from nicegui import app
@@ -13,16 +14,23 @@ from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 from starlette.types import ASGIApp
 
+from spesometro_web.archivio_sessioni import ArchivioSessioni
 from spesometro_web.connettore.indirizzi import PERCORSO_CONSENSO
 from spesometro_web.orologio import Orologio
-from spesometro_web.sessione import istante_login, sessione_presente
+from spesometro_web.sessione import (
+    DURATA_SESSIONE,
+    apri_sessione,
+    istante_login,
+    sessione_presente,
+)
 
 # Lista unica dei percorsi pubblici (aggiungere qui, ad es., il webhook Telegram).
 PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/privacy", "/favicon.ico"})
 # Asset statici e socket.io di NiceGUI (`/_nicegui/...`, `/_nicegui_ws/...`) e il tema con i
 # font (`/stile/...`, servono anche al login).
 PREFISSI_PUBBLICI = ("/_nicegui", "/stile/")
-DURATA_SESSIONE = timedelta(days=30)
+# Il nome predefinito del cookie di `SessionMiddleware` (Starlette), che NiceGUI non cambia.
+COOKIE_DI_SESSIONE = "session"
 
 
 def percorso_pubblico(percorso: str) -> bool:
@@ -30,13 +38,19 @@ def percorso_pubblico(percorso: str) -> bool:
 
 
 class AuthMiddleware(BaseHTTPMiddleware):
-    def __init__(self, app_: ASGIApp, *, orologio: Orologio) -> None:
+    def __init__(self, app_: ASGIApp, *, orologio: Orologio, archivio: ArchivioSessioni) -> None:
         super().__init__(app_)
         self._orologio = orologio
+        self._archivio = archivio
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
         if not request.url.path.startswith(PREFISSI_PUBBLICI):
-            self._scarta_se_scaduta()
+            await self._scarta_se_scaduta(request)
+            await self._ripristina(request)
+            if sessione_presente(app.storage.user):
+                # Starlette rimanda il cookie solo se la sessione cambia: senza questa riga
+                # scadrebbe contando dalla prima visita, non dall'ultima.
+                request.session["id"] = request.session["id"]
         if percorso_pubblico(request.url.path) or sessione_presente(app.storage.user):
             risposta = await call_next(request)
             if request.url.path == PERCORSO_CONSENSO:
@@ -48,10 +62,19 @@ class AuthMiddleware(BaseHTTPMiddleware):
         richiesto = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         return RedirectResponse(f"/login?redirect_to={quote(richiesto, safe='')}")
 
-    def _scarta_se_scaduta(self) -> None:
+    async def _scarta_se_scaduta(self, request: Request) -> None:
         sessione = app.storage.user
         if not sessione_presente(sessione):
             return
         login = istante_login(sessione)
         if login is None or self._orologio() - login >= DURATA_SESSIONE:
             sessione.clear()
+            await self._archivio.elimina(request.session["id"])
+
+    async def _ripristina(self, request: Request) -> None:
+        # `request.session` ha sempre un id: solo il cookie dice se il browser era già venuto.
+        if sessione_presente(app.storage.user) or COOKIE_DI_SESSIONE not in request.cookies:
+            return
+        aperta = await self._archivio.leggi(request.session["id"])
+        if aperta is not None and not sessione_presente(app.storage.user):
+            apri_sessione(app.storage.user, aperta.user_id, aperta.email, aperta.login_at)

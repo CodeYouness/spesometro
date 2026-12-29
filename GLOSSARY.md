@@ -102,6 +102,13 @@ _Avoid_: storico prezzi come tabella separata
 Mediana dei prezzi unitari pagati dall'utente per un `ProductGroup` negli ultimi acquisti (solo scontrini); è il termine di confronto del verdetto sulle offerte.
 _Avoid_: mediana storica (quella dei volantini contiene solo promozioni)
 
+**Indice dei prezzi personale**:
+Di quanto sono cambiati i prezzi di ciò che l'utente compra: stesso `Product` nella stessa catena, 8 settimane contro 8, con le quantità di allora; si mostra per `ProductGroup` in `/prezzi` (ADR 0043).
+_Avoid_: inflazione (è una media nazionale su un altro paniere), spesa in più (cambia anche con le abitudini)
+
+**Copertura (dell'indice)**:
+Quota della spesa di allora fatta di prodotti che si possono confrontare; sotto il 30% l'indice non si mostra. Con il numero di gruppi decide il suo `livello_confidenza`.
+
 **Verdetto**:
 Giudizio su una `Offer` rispetto al prezzo di riferimento e al miglior prezzo dello stesso gruppo negli altri volantini della settimana.
 
