@@ -5,7 +5,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from nicegui import app
 from nicegui.testing import User
-from spesometro_web.archivio_sessioni import ArchivioPostgres
+from spesometro_web.archivio_sessioni import ArchivioPostgres, Guasto
+from spesometro_web.controllo_sessioni import VALIDITA_GUASTO
 from spesometro_web.cornice import TESTO_USCITA_NON_RIUSCITA
 from spesometro_web.pagine import MESSAGGIO_SERVIZIO_NON_DISPONIBILE
 
@@ -104,6 +105,7 @@ async def test_col_database_giu_dopo_un_deploy_si_va_al_login(user: User) -> Non
     await user.should_see(marker="accedi")
 
     app.state.archivio_di_test.guasto = False
+    app.state.orologio_di_test.adesso += VALIDITA_GUASTO
     await user.open("/altra")
 
     await user.should_see(marker="pagina-altra")
@@ -130,7 +132,7 @@ async def test_l_archivio_non_solleva_e_non_scrive_dati_nel_log(
 
     archivio = ArchivioPostgres(fabbrica_guasta, lambda: ADESSO)  # type: ignore[arg-type]
 
-    assert await archivio.leggi("s") is None
+    assert await archivio.leggi("s") == Guasto()
     assert await archivio.elimina("s") is False
     assert "ConnectionRefusedError" in caplog.text
     assert "a@b.it" not in caplog.text

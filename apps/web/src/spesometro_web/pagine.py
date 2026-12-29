@@ -14,7 +14,7 @@ from spesometro_db.sessioni import SessioneAperta
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
-from spesometro_web.archivio_sessioni import ArchivioSessioni
+from spesometro_web.controllo_sessioni import ControlloSessioni
 from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
@@ -147,7 +147,7 @@ def registra_pagine(
     *,
     accedi: FunzioneAccesso,
     orologio: Orologio,
-    archivio: ArchivioSessioni,
+    controllo: ControlloSessioni,
     bozze_aperte: LetturaBozzeAperte,
     matching_home: LetturaMatchingHome,
     riprova_matching: FunzioneRiprova,
@@ -171,7 +171,7 @@ def registra_pagine(
                 aperta = SessioneAperta(esito.user_id, esito.email, orologio())
                 # Prima l'archivio: ogni sessione aperta ha la sua riga, e quella di un altro
                 # account rimasta dallo stesso browser non può tornare dopo un deploy.
-                if not await archivio.salva(app.storage.browser["id"], aperta):
+                if not await controllo.salva(app.storage.browser["id"], aperta):
                     errore.set_text(MESSAGGIO_SERVIZIO_NON_DISPONIBILE)
                     return
                 apri_sessione(app.storage.user, aperta.user_id, aperta.email, aperta.login_at)

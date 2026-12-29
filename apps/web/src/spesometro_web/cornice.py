@@ -22,9 +22,10 @@ from dataclasses import dataclass
 
 from nicegui import app, ui
 
-from spesometro_web.archivio_sessioni import ArchivioSessioni
+from spesometro_web.controllo_sessioni import ControlloSessioni, StatoSessione
 from spesometro_web.privacy.testi import PERCORSO_PRIVACY
-from spesometro_web.sessione import CHIAVE_EMAIL
+from spesometro_web.schede import chiudi_schede
+from spesometro_web.sessione import CHIAVE_EMAIL, sessione_presente
 
 HOME = "/"
 OFFERTE = "/offerte"
@@ -38,18 +39,18 @@ REVISIONE = "/revisione"
 PREFERENZE = "/preferenze"
 COME_FUNZIONA = "/come-funziona"
 COLLEGAMENTI = "/collegamenti"
-LOGIN = "/login"
 
+INTERVALLO_RICONTROLLO_S = 60.0
 TESTO_USCITA_NON_RIUSCITA = "Non riesco a farti uscire ora: riprova tra poco."
 
 _connettore_acceso = False
-_archivio: ArchivioSessioni | None = None
+_controllo: ControlloSessioni | None = None
 
 
-def imposta_archivio(archivio: ArchivioSessioni) -> None:
-    """Lo chiama `mount_ui`: «Esci» cancella la sessione anche da lì (ADR 0042)."""
-    global _archivio
-    _archivio = archivio
+def imposta_controllo(controllo: ControlloSessioni) -> None:
+    """Lo chiama `mount_ui`: serve a «Esci» e al ricontrollo delle pagine aperte (ADR 0042)."""
+    global _controllo
+    _controllo = controllo
 
 
 def imposta_connettore(*, acceso: bool) -> None:
@@ -133,11 +134,12 @@ def piede_di_pagina(percorso: str) -> None:
 def testata(percorso: str, user_id: uuid.UUID) -> None:
     async def esci() -> None:
         # Prima l'archivio: se la riga restasse, la pagina dopo riaprirebbe la sessione.
-        if _archivio is not None and not await _archivio.elimina(app.storage.browser["id"]):
+        id_sessione = app.storage.browser["id"]
+        if _controllo is not None and not await _controllo.elimina(id_sessione):
             ui.notify(TESTO_USCITA_NON_RIUSCITA, type="negative")
             return
         app.storage.user.clear()
-        ui.navigate.to(LOGIN)
+        chiudi_schede(id_sessione)  # questa e le altre dello stesso browser, verso il login
 
     with (
         ui.header(fixed=False).classes("sc-testata column no-wrap q-pa-none"),
@@ -181,8 +183,33 @@ def testata(percorso: str, user_id: uuid.UUID) -> None:
             ui.menu_item("Esci", esci).mark("esci")
 
 
+def _ricontrolla_la_sessione() -> None:
+    """Una pagina aperta non passa dal middleware: ogni minuto chiede se la sessione vale ancora,
+    e se no chiude tutte le schede. Prima lo storage, che non costa nulla, poi il controllo in
+    memoria. Non crea elementi e non parte subito: la pagina può essere ancora in costruzione."""
+    controllo = _controllo
+    if controllo is None:
+        return
+    id_sessione = app.storage.browser["id"]
+
+    async def ricontrolla() -> None:
+        sessione = app.storage.user
+        if not sessione_presente(sessione):
+            chiudi_schede(id_sessione)
+            return
+        stato = await controllo.stato(id_sessione)
+        if stato is StatoSessione.CHIUSA:
+            await controllo.chiudi(id_sessione, sessione)
+        elif stato is StatoSessione.NON_DISPONIBILE:
+            chiudi_schede(id_sessione)  # la sessione resta: tornato il database si rientra
+
+    ui.timer(INTERVALLO_RICONTROLLO_S, ricontrolla, immediate=False).mark("ricontrollo-sessione")
+
+
 def cornice(user_id: uuid.UUID) -> None:
-    """Testata e piè di pagina della pagina corrente (voce attiva dal percorso)."""
+    """Testata e piè di pagina della pagina corrente (voce attiva dal percorso), e il ricontrollo
+    della sessione."""
     percorso = _percorso_corrente()
     testata(percorso, user_id)
     piede_di_pagina(percorso)
+    _ricontrolla_la_sessione()

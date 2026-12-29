@@ -96,7 +96,11 @@ async def test_la_home_si_aggiorna_a_matching_finito_e_il_timer_si_spegne(
 
     await user.should_see("Nessuna riga da abbinare", retries=60)
     await user.should_not_see(marker="matching-in-corso")
-    timer = [t for t in user.find(ui.timer).elements if t.active]
+    timer = [
+        t
+        for t in user.find(ui.timer).elements
+        if t.active and "ricontrollo-sessione" not in t._markers
+    ]
     assert timer == []
 
 

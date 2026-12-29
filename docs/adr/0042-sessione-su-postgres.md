@@ -8,3 +8,5 @@
 - Un deploy non chiude più le sessioni, neanche dopo un cambio di password. Per chiudere quelle di un utente si cancellano le sue righe di `sessione_accesso` e si fa un nuovo deploy.
 - Le sessioni aperte prima di questa versione non hanno una riga: il primo deploy fa uscire tutti un'ultima volta.
 - Chi sta usando l'app durante un deploy vede la pagina ricaricarsi: quello che non aveva ancora salvato si perde.
+
+**Precisazione del 29/12 (S5-16):** la stessa lettura che ricrea la sessione la ricontrolla mentre è in uso: riga presente, conto non bloccato (`app_user.bloccato_il`), login entro 30 giorni. L'esito vale 60 secondi, e una pagina aperta lo chiede ogni minuto: cancellare le righe di un utente, o bloccarne il conto, vale quindi entro 60 secondi per le richieste ed entro 2 minuti per le schede aperte, senza deploy. Le schede si chiudono sul server; «Esci» chiude tutte quelle dello stesso browser. Database giù: nessuno esce; dopo 30 minuti senza un controllo riuscito le pagine rispondono «servizio non disponibile» e la sessione resta. Serve la migrazione 0011, da applicare prima del merge: senza, nessuno entra.

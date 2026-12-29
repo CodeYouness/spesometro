@@ -26,7 +26,8 @@ from spesometro_web.archivio_sessioni import ArchivioPostgres, ArchivioSessioni
 from spesometro_web.come_funziona.testi import ModelliInUso
 from spesometro_web.connettore import Connettore
 from spesometro_web.connettore.server import monta_spento
-from spesometro_web.cornice import imposta_archivio, imposta_connettore
+from spesometro_web.controllo_sessioni import ControlloSessioni
+from spesometro_web.cornice import imposta_connettore, imposta_controllo
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import imposta_limiti, lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
@@ -111,13 +112,16 @@ def mount_ui(
     imposta_account_demo(
         demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
     )
-    archivio = archivio_sessioni or ArchivioPostgres(session_factory, orologio)
-    imposta_archivio(archivio)
+    # Uno solo per middleware, pagine e login: gli esiti in memoria valgono per tutti.
+    controllo = ControlloSessioni(
+        archivio_sessioni or ArchivioPostgres(session_factory, orologio), orologio
+    )
+    imposta_controllo(controllo)
     applica_tema()
     registra_pagine(
         accedi=accedi,
         orologio=orologio,
-        archivio=archivio,
+        controllo=controllo,
         bozze_aperte=bozze_aperte or lettura_bozze_aperte(session_factory),
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
@@ -163,7 +167,7 @@ def mount_ui(
         connettore_mcp.monta(app)
     # Prima di `run_with`: così SessionMiddleware di NiceGUI è più esterno e
     # `app.storage.user` funziona dentro il middleware.
-    nicegui_app.add_middleware(AuthMiddleware, orologio=orologio, archivio=archivio)
+    nicegui_app.add_middleware(AuthMiddleware, orologio=orologio, controllo=controllo)
     registra_404(nicegui_app)
     ui.run_with(
         app,

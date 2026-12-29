@@ -12,6 +12,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.conti import conto_attivo
 from spesometro_db.models import SessioneAccesso
 
 
@@ -22,7 +23,7 @@ class SessioneAperta:
     login_at: datetime
 
 
-def _impronta(id_sessione: str) -> str:
+def impronta(id_sessione: str) -> str:
     return hashlib.sha256(id_sessione.encode()).hexdigest()
 
 
@@ -34,7 +35,7 @@ async def salva_sessione(
     async with session_factory() as session, session.begin():
         await session.execute(
             insert(SessioneAccesso)
-            .values(impronta=_impronta(id_sessione), **valori)
+            .values(impronta=impronta(id_sessione), **valori)
             .on_conflict_do_update(index_elements=[SessioneAccesso.impronta], set_=valori)
         )
 
@@ -42,12 +43,14 @@ async def salva_sessione(
 async def leggi_sessione(
     session_factory: FabbricaSessioni, id_sessione: str, *, login_dopo: datetime
 ) -> SessioneAperta | None:
-    """La sessione con quell'id, se il login è successivo a `login_dopo`."""
+    """La sessione con quell'id, se il login è successivo a `login_dopo` e il conto è attivo.
+    L'unica lettura: ricrea la sessione dopo un deploy e la ricontrolla mentre è in uso."""
     async with session_factory() as session:
         riga = await session.scalar(
             select(SessioneAccesso).where(
-                SessioneAccesso.impronta == _impronta(id_sessione),
+                SessioneAccesso.impronta == impronta(id_sessione),
                 SessioneAccesso.login_at > login_dopo,
+                conto_attivo(SessioneAccesso.user_id),
             )
         )
     return None if riga is None else SessioneAperta(riga.user_id, riga.email, riga.login_at)
@@ -56,7 +59,7 @@ async def leggi_sessione(
 async def elimina_sessione(session_factory: FabbricaSessioni, id_sessione: str) -> None:
     async with session_factory() as session, session.begin():
         await session.execute(
-            delete(SessioneAccesso).where(SessioneAccesso.impronta == _impronta(id_sessione))
+            delete(SessioneAccesso).where(SessioneAccesso.impronta == impronta(id_sessione))
         )
 
 

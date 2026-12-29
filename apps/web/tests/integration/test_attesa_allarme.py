@@ -131,7 +131,11 @@ async def test_il_giorno_dopo_la_coda_riparte_anche_se_la_stima_supera_l_allarme
 
 def _intervalli(user: User) -> list[float]:
     assert user.client is not None
-    return [e.interval for e in user.client.elements.values() if isinstance(e, ui.timer)]
+    return [
+        e.interval
+        for e in user.client.elements.values()
+        if isinstance(e, ui.timer) and "ricontrollo-sessione" not in e._markers
+    ]
 
 
 async def test_la_pagina_dello_scontrino_dice_che_aspetta_e_rilegge_piano(

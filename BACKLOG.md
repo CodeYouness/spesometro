@@ -93,6 +93,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-11 | Grafico generale su `/prezzi`: una barra con le voci aumentate, uguali e calate, anche senza percentuale | 1 h | fatto (29/12): PR #57 | — |
 | S5-12 | Tetti e quote alla conferma: 1 $ per utente (coda compresa), allarme a 5 $ che ferma anche il worker, quote al giorno, limiti della chat per tutti, costo dei tentativi (ADR 0030, precisazione del 29/12; nessuna migrazione) | 16–18 h | fatto (29/12): PR #58 | — |
 | S5-13 | Caricamenti e coda con più utenti: 40 MB e sessione controllati dal server, immagini grandi decodificate già ridotte, secondo tentativo di salvataggio, fine pagina e abbinamento insieme, recupero orario (ADR 0044; nessuna migrazione) | 11,5 h | fatto (29/12): PR #58 | — |
+| S5-16 | Conto bloccabile e sessione ricontrollata: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011) | 12,5 h | in corso (29/12): PR #61, ticket 01 e 02 fatti; 03, 04, 05 e 06 da fare | — |
 
 ## Facoltativi
 

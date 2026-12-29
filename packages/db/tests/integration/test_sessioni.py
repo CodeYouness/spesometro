@@ -14,7 +14,7 @@ from spesometro_db.sessioni import (
     pulisci_sessioni,
     salva_sessione,
 )
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -94,3 +94,13 @@ async def test_senza_utente_la_sessione_sparisce(fabbrica: Fabbrica) -> None:
         await session.execute(delete(User).where(User.id == sessione.user_id))
 
     assert await quante(fabbrica) == 0
+
+
+async def test_la_sessione_di_un_conto_bloccato_non_si_legge(fabbrica: Fabbrica) -> None:
+    sessione = await aperta(fabbrica)
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            update(User).where(User.id == sessione.user_id).values(bloccato_il=LOGIN)
+        )
+
+    assert await leggi_sessione(fabbrica, "s1", login_dopo=PRIMA) is None

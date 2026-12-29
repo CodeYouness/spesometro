@@ -219,10 +219,10 @@ type Ammissione = Ammesso | Rifiutato
 def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool, limiti: Limiti) -> Ammissione:
     """Se l'azione è ammessa, nell'ordine del modulo. Da un conto non attivo, mai. L'allarme
     globale vale a pagato già raggiunto. Il tetto dell'utente anche quando il previsto della
-    coda più quello dell'azione lo farebbe superare. Le quote valgono se il consumo di oggi più l'azione le passa: la demo
-    ha la sua, in lavori e domande, gli altri quella in pagine, scontrini e domande. I limiti
-    sulle bozze e preparazioni aperte non valgono per la demo, che è un account solo per molte
-    persone; tetti e caricamenti all'ora valgono per tutti."""
+    coda più quello dell'azione lo farebbe superare. Le quote valgono se il consumo di
+    oggi più l'azione le passa: la demo ha la sua, in lavori e domande, gli altri quella
+    in pagine, scontrini e domande. I limiti sulle bozze e preparazioni aperte non valgono per la
+    demo, che è un account solo per molte persone; tetti e caricamenti all'ora valgono per tutti."""
 
     def rifiutato(
         motivo: Motivo,
