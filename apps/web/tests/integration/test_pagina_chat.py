@@ -173,7 +173,7 @@ async def test_domanda_rifiutata_dai_limiti_non_chiama_il_modello_ne_si_salva(
 
 # --- Limiti della chat (ticket 07): rifiuto prima del modello, nulla salvato ------------------
 
-TETTO_UTENTE = "Hai raggiunto il limite di spesa di oggi (0,50 $). Riprova domani."
+TETTO_UTENTE = "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
 QUOTA_DOMANDE = "L'account demo ha fatto le 40 domande di oggi. Riprova domani."
 
 
@@ -211,8 +211,8 @@ async def test_oltre_il_tetto_utente_la_domanda_e_rifiutata_senza_modello(
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    # La spesa di oggi viene dalle sole risposte della chat: 0,50 $.
-    await _scambi_di_oggi(fabbrica, 2, costo="0.25")
+    # La spesa di oggi viene dalle sole risposte della chat: 1 $.
+    await _scambi_di_oggi(fabbrica, 2, costo="0.50")
     monkeypatch.setattr("spesometro_db.guardrail._segnalati", set())
     await entra(user)
     await user.open(PERCORSO)
@@ -239,7 +239,7 @@ async def test_il_tetto_conta_anche_i_job(
                 tipo="matching_scontrino",
                 payload={},
                 stato="done",
-                risultato={"costo_usd": "0.40"},
+                risultato={"costo_usd": "0.90"},
                 creato_il=ADESSO - timedelta(hours=2),
             )
         )

@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
 from spesometro_db.models import ChatMessage, Job
@@ -49,7 +50,10 @@ async def _job(fabbrica: Fabbrica, user_id: uuid.UUID, **valori) -> None:
 
 async def _chiavi(fabbrica: Fabbrica, adesso: datetime = ADESSO) -> list[str]:
     async with fabbrica() as session:
-        return [g.chiave for g in await guasti_del_database(session, adesso=adesso)]
+        guasti = await guasti_del_database(
+            session, adesso=adesso, allarme=LIMITI_DEFAULT.allarme_globale_usd
+        )
+        return [g.chiave for g in guasti]
 
 
 async def test_tutto_a_posto(fabbrica, user_id):
@@ -100,7 +104,7 @@ async def test_ricalcolo_notturno_mancante_solo_dopo_le_cinque(fabbrica, user_id
 
 
 async def test_spesa_oltre_l_ottanta_per_cento(fabbrica, user_id):
-    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "1.59"})
+    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "3.99"})
     assert await _chiavi(fabbrica) == []
     await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "0.01"})
     assert await _chiavi(fabbrica) == ["spesa:2026-12-25"]

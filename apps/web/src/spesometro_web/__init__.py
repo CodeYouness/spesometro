@@ -5,6 +5,7 @@ import uuid
 from fastapi import FastAPI
 from nicegui import app as nicegui_app
 from nicegui import ui
+from spesometro_core.guardrail import LIMITI_DEFAULT, Limiti
 from spesometro_core.provider.chat import Incorporatore, ProviderChat
 from spesometro_db.coda import FabbricaSessioni
 
@@ -27,7 +28,7 @@ from spesometro_web.connettore import Connettore
 from spesometro_web.connettore.server import monta_spento
 from spesometro_web.cornice import imposta_archivio, imposta_connettore
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
-from spesometro_web.guardrail import lettura_lavori_di_oggi
+from spesometro_web.guardrail import imposta_limiti, lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
 from spesometro_web.lista import ServizioLista
 from spesometro_web.matching.riprova import (
@@ -76,6 +77,8 @@ def mount_ui(
     connettore_mcp: Connettore | None = None,
     archivio_sessioni: ArchivioSessioni | None = None,
     solo_https: bool = False,
+    limiti: Limiti = LIMITI_DEFAULT,
+    catalogo_user_id: uuid.UUID | None = None,
 ) -> None:
     """Monta la UI sull'app FastAPI: un solo processo, un solo worker (SPEC §7).
 
@@ -99,8 +102,10 @@ def mount_ui(
     `/collegamenti` spiega come usarlo; chi crea l'app ne tiene aperto `acceso`. Senza, quei
     percorsi danno 404 e il menu non ne parla. `archivio_sessioni` (ADR 0042) tiene le sessioni
     aperte oltre il container: di default su Postgres. `solo_https`: il cookie di sessione non
-    viaggia mai in chiaro (in produzione).
+    viaggia mai in chiaro (in produzione). `limiti` (ADR 0030) vale per ogni ingresso e per il
+    worker; `catalogo_user_id` è l'account del catalogo comune, con la sua quota di pagine.
     """
+    imposta_limiti(limiti, catalogo_user_id=catalogo_user_id)
     imposta_account_demo(
         demo_user_id, lavori_demo or lettura_lavori_di_oggi(session_factory, orologio)
     )
@@ -144,7 +149,7 @@ def mount_ui(
         incorporatore=incorporatore,
     )
     privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
-    come_funziona.registra(modelli=modelli)
+    come_funziona.registra(modelli=modelli, limiti=limiti)
     connettore.registra_pagine(session_factory=session_factory, connettore=connettore_mcp)
     imposta_connettore(acceso=connettore_mcp is not None)
     if connettore_mcp is None:

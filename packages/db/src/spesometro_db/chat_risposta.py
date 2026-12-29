@@ -32,6 +32,7 @@ from spesometro_core.chat import (
 from spesometro_core.enumerazioni import RuoloChat
 from spesometro_core.guardrail import (
     DOMANDA_IN_CHAT,
+    Limiti,
     Rifiutato,
     ammissione,
     messaggio_rifiuto,
@@ -64,18 +65,23 @@ log = logging.getLogger(__name__)
 
 
 async def controlla_ammissione_chat(
-    session_factory: FabbricaSessioni, *, user_id: uuid.UUID, adesso: datetime, demo: bool
+    session_factory: FabbricaSessioni,
+    *,
+    user_id: uuid.UUID,
+    adesso: datetime,
+    demo: bool,
+    limiti: Limiti,
 ) -> str | None:
     """Il messaggio di rifiuto della domanda, o `None` se è ammessa (ADR 0030, 0031).
 
     Regola pura `ammissione` con la richiesta «domanda in chat»: tetti di spesa del giorno
-    italiano (`Job` più messaggi della chat), poi per la demo `QUOTA_DEMO_DOMANDE` domande al
-    giorno; non conta nei caricamenti né nei `Job` della demo. `log.warning` al primo rifiuto
-    del giorno per tetto, come gli altri ingressi.
+    italiano (`Job` più messaggi della chat), poi le domande del giorno (`DOMANDE_GIORNO`, per
+    la demo `QUOTA_DEMO_DOMANDE`); non conta nei caricamenti né nei `Job` della demo.
+    `log.warning` al primo rifiuto del giorno per tetto, come gli altri ingressi.
     """
     async with session_factory() as session:
         letto = await consumo(session, user_id=user_id, adesso=adesso)
-    esito = ammissione(letto, DOMANDA_IN_CHAT, demo=demo)
+    esito = ammissione(letto, DOMANDA_IN_CHAT, demo=demo, limiti=limiti)
     if isinstance(esito, Rifiutato):
         segnala_rifiuto(esito, user_id=user_id, adesso=adesso)
         return messaggio_rifiuto(esito)
@@ -146,6 +152,7 @@ async def rispondi(
     strumenti: StrumentiChat,
     orologio: Callable[[], datetime],
     oggi: date,
+    limiti: Limiti,
     demo: bool = False,
 ) -> Risposto | Rifiutata:
     """Risponde a `domanda` nella conversazione aperta dell'utente e salva lo scambio. Prima
@@ -153,7 +160,7 @@ async def rispondi(
     domanda rifiutata non chiama il modello e non si salva."""
     testo_domanda = redigi_domanda(domanda)
     rifiuto = await controlla_ammissione_chat(
-        session_factory, user_id=user_id, adesso=orologio(), demo=demo
+        session_factory, user_id=user_id, adesso=orologio(), demo=demo, limiti=limiti
     )
     if rifiuto is not None:
         return Rifiutata(rifiuto)

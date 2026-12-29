@@ -11,6 +11,7 @@ from decimal import Decimal
 import pytest
 from spesometro_core import RuoloChat
 from spesometro_core.chat import GIRI_DI_TOOL_MASSIMI, MESSAGGIO_ERRORE
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.provider.finto import ProviderChatFinto, risposta_testo, risposta_tool
 from spesometro_core.provider.listino import costo_usd
 from spesometro_db import create_engine, create_session_factory
@@ -58,6 +59,7 @@ async def _chiedi(
         # Un secondo in più a ogni lettura: domande e risposte in ordine come nella realtà.
         orologio=lambda: ADESSO + timedelta(seconds=next(_SECONDI)),
         oggi=OGGI,
+        limiti=LIMITI_DEFAULT,
     )
     assert isinstance(esito, Risposto)
     return esito

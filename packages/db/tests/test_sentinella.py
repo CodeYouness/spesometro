@@ -76,7 +76,7 @@ def test_backup_vecchio_o_mai_riuscito():
 def giro(monkeypatch, tmp_path):
     """Un giro completo con un `Job` fallito e senza rete; `avvia_claude` si sostituisce."""
 
-    async def database(adesso):
+    async def database(adesso, allarme):
         return [FALLITO], Decimal("0.31")
 
     monkeypatch.setenv("HEALTH_URL", "u")
@@ -110,8 +110,15 @@ def test_se_l_avviso_non_parte_lo_stato_non_si_salva(giro, monkeypatch):
     assert not giro.exists()
 
 
+def test_un_allarme_non_valido_ferma_il_comando(giro, monkeypatch, capsys):
+    monkeypatch.setenv("ALLARME_GLOBALE_USD", "tanto")
+    assert main(["--stato", str(giro)]) == 1
+    assert not giro.exists()
+    assert "ValueError" in capsys.readouterr().err
+
+
 def test_il_database_illeggibile_non_porta_il_messaggio(giro, monkeypatch, capsys):
-    async def rotto(adesso):
+    async def rotto(adesso, allarme):
         raise RuntimeError("postgresql://utente:segreto@host")
 
     avvisi: list[str] = []

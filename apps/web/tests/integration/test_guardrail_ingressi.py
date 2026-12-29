@@ -41,7 +41,7 @@ from apps.web.tests.integration.aiuti_volantini import (
 SINTETICI = Path(__file__).parents[4] / "packages" / "core" / "tests" / "sintetici"
 ALTRO = uuid.UUID("99999999-8888-7777-6666-555555555555")
 
-TETTO_UTENTE = "Hai raggiunto il limite di spesa di oggi (0,50 $). Riprova domani."
+TETTO_UTENTE = "Hai raggiunto il limite di spesa di oggi (1,00 $). Riprova domani."
 TETTO_GLOBALE = "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
 
 
@@ -97,7 +97,7 @@ async def _carica_scontrino(user: User) -> None:
 async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_job(
     user: User, fabbrica: Fabbrica, storage: StorageFinto, caplog: pytest.LogCaptureFixture
 ) -> None:
-    await _job(fabbrica, costo="0.50")
+    await _job(fabbrica, costo="1.00")
     await entra(user)
 
     with caplog.at_level(logging.WARNING, logger="spesometro_db.guardrail"):
@@ -114,7 +114,7 @@ async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_jo
 async def test_oltre_il_tetto_globale_lo_scontrino_e_respinto(
     user: User, fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
-    await _job(fabbrica, user_id=ALTRO, costo="2.00")
+    await _job(fabbrica, user_id=ALTRO, costo="5.00")
     await entra(user)
 
     await _carica_scontrino(user)
@@ -144,7 +144,7 @@ async def test_al_decimo_caricamento_dell_ora_si_dice_quando_riprovare(
 async def test_entro_i_limiti_lo_scontrino_si_carica_come_prima(
     user: User, fabbrica: Fabbrica, storage: StorageFinto
 ) -> None:
-    await _job(fabbrica, costo="0.49")
+    await _job(fabbrica, costo="0.98")
     await _job(fabbrica, tipo="estrazione_scontrino", fa=timedelta(minutes=5), quanti=9)
     await entra(user)
 
@@ -161,7 +161,7 @@ async def test_entro_i_limiti_lo_scontrino_si_carica_come_prima(
 async def test_oltre_il_tetto_il_volantino_e_respinto_senza_storage_ne_job(
     user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
 ) -> None:
-    await _job(fabbrica, costo="0.75")
+    await _job(fabbrica, costo="1.75")
     await entra(user)
 
     await invia(user, immagini(2))
@@ -266,7 +266,7 @@ async def test_oltre_il_tetto_la_conferma_e_respinta(
     user: User, fabbrica: Fabbrica, storage_volantini: StorageFinto
 ) -> None:
     job_id = await _preparazione_da_confermare(fabbrica, storage_volantini, pagine=2)
-    await _job(fabbrica, costo="0.60")
+    await _job(fabbrica, costo="1.60")
     await entra(user)
 
     await _conferma(user, job_id)
@@ -312,7 +312,7 @@ async def test_oltre_il_tetto_riprova_non_accoda_il_matching(
     user: User, fabbrica: Fabbrica
 ) -> None:
     receipt_id = await _scontrino_da_abbinare(fabbrica)
-    await _job(fabbrica, costo="0.50")
+    await _job(fabbrica, costo="1.00")
     await entra(user)
     await user.open("/")
 
@@ -368,7 +368,7 @@ async def test_demo_a_quota_piena_riabbina_accoda_lo_stesso(
 async def test_oltre_il_tetto_riabbina_non_accoda_nulla(user: User, fabbrica: Fabbrica) -> None:
     await crea_profilo(fabbrica, UID)
     flyer_id = await crea_flyer(fabbrica, UID)
-    await _job(fabbrica, user_id=ALTRO, costo="3")
+    await _job(fabbrica, user_id=ALTRO, costo="5")
     await entra(user)
     await user.open(f"/volantini/{flyer_id}")
 
@@ -428,7 +428,7 @@ async def test_oltre_il_tetto_le_pagine_fallite_restano_fallite(
     user: User, fabbrica: Fabbrica
 ) -> None:
     flyer_id = await _pagina_fallita(fabbrica)
-    await _job(fabbrica, user_id=ALTRO, costo="3")
+    await _job(fabbrica, user_id=ALTRO, costo="5")
     await entra(user)
     await user.open(f"/volantini/{flyer_id}")
 

@@ -46,6 +46,7 @@ from spesometro_web.chat import testi
 from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
 from spesometro_web.demo import e_account_demo
+from spesometro_web.guardrail import limiti_di
 from spesometro_web.orologio import Orologio
 from spesometro_web.sessione import utente_corrente_id
 from spesometro_web.stile.componenti import bottone_primario, etichetta, link_azione, titolo
@@ -208,6 +209,7 @@ def registra(
                     ),
                     orologio=orologio,
                     oggi=oggi,
+                    limiti=limiti_di(user_id),
                     demo=e_account_demo(user_id),
                 )
             except DomandaNonValida:

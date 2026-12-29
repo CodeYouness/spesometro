@@ -34,7 +34,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from spesometro_core.enumerazioni import StatoJob
-from spesometro_core.guardrail import FUSO_DEI_LIMITI, TETTO_GLOBALE_USD, giorno_italiano
+from spesometro_core.guardrail import FUSO_DEI_LIMITI, allarme_da_ambiente, giorno_italiano
 from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -51,7 +51,7 @@ ATTESA_MASSIMA = timedelta(hours=2)
 LEASE_SCADUTO_DA = timedelta(minutes=30)
 ORA_CONTROLLO_NOTTURNO = 5  # il ricalcolo si accoda alle 3 in Italia
 ERRORI_CHAT = 2
-SOGLIA_SPESA = TETTO_GLOBALE_USD * Decimal("0.8")
+SOGLIA_SPESA = Decimal("0.8")  # dell'allarme globale
 ETA_MASSIMA_BACKUP = timedelta(days=8)
 # Errori del file caricato, non dell'app: chi l'ha caricato vede già il messaggio.
 ERRORI_DEL_FILE = frozenset({"ErrorePdf", "ErroreImmagine", "ErroreScontrinoTroppoLungo"})
@@ -87,8 +87,11 @@ def tipo_errore(errore: str | None) -> str:
     return "altro errore"
 
 
-async def guasti_del_database(session: AsyncSession, *, adesso: datetime) -> list[Guasto]:
-    """`Job` falliti e fermi, ricalcolo notturno mancante, chat in errore, spesa vicina al tetto."""
+async def guasti_del_database(
+    session: AsyncSession, *, adesso: datetime, allarme: Decimal
+) -> list[Guasto]:
+    """`Job` falliti e fermi, ricalcolo notturno mancante, chat in errore, spesa vicina
+    all'`allarme` globale."""
     guasti = [
         *await _falliti(session, adesso),
         *await _fermi(session, adesso),
@@ -114,12 +117,12 @@ async def guasti_del_database(session: AsyncSession, *, adesso: datetime) -> lis
     if errori_chat >= ERRORI_CHAT:
         guasti.append(Guasto(f"chat:{giorno}", f"Chat: {errori_chat} risposte in errore oggi."))
     spesa = await spesa_del_giorno(session, adesso)
-    if spesa >= SOGLIA_SPESA:
+    if spesa >= allarme * SOGLIA_SPESA:
         guasti.append(
             Guasto(
                 f"spesa:{giorno}",
-                f"Spesa dei modelli di oggi: {spesa:.2f} $ su un tetto di "
-                f"{TETTO_GLOBALE_USD} $ (oltre l'80%).",
+                f"Spesa dei modelli di oggi: {spesa:.2f} $ su un allarme di "
+                f"{allarme} $ (oltre l'80%).",
             )
         )
     return guasti
@@ -285,11 +288,11 @@ def avvia_claude(testo: str) -> None:
         pass
 
 
-async def _leggi_database(adesso: datetime) -> tuple[list[Guasto], Decimal]:
+async def _leggi_database(adesso: datetime, allarme: Decimal) -> tuple[list[Guasto], Decimal]:
     engine = create_engine(pool_size=1)
     try:
         async with asyncio.timeout(60), create_session_factory(engine)() as session:
-            guasti = await guasti_del_database(session, adesso=adesso)
+            guasti = await guasti_del_database(session, adesso=adesso, allarme=allarme)
             spesa = Decimal(0)
             for giorni in range(7):
                 spesa += await spesa_del_giorno(session, adesso - timedelta(days=giorni))
@@ -299,13 +302,15 @@ async def _leggi_database(adesso: datetime) -> tuple[list[Guasto], Decimal]:
 
 
 def _controlla(percorso_stato: Path, adesso: datetime) -> int:
+    # Un valore non valido ferma il comando prima di tutto: il run fallisce e GitHub lo scrive.
+    allarme = allarme_da_ambiente(os.environ)
     prima = set(json.loads(percorso_stato.read_text())) if percorso_stato.exists() else set()
     attivi: list[Guasto] = []
     sito = guasto_del_sito(os.environ["HEALTH_URL"], leggi=_status)
     if sito:
         attivi.append(sito)
     try:
-        del_database, spesa = asyncio.run(_leggi_database(adesso))
+        del_database, spesa = asyncio.run(_leggi_database(adesso, allarme))
     except Exception as errore:
         # Solo il tipo: il messaggio potrebbe portare host e utente del database.
         database_letto = False
@@ -348,7 +353,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         return _controlla(args.stato, datetime.now(UTC))
-    except (OSError, SegretiMancanti) as errore:  # `HTTPError` di Claude compreso
+    except (OSError, SegretiMancanti, ValueError) as errore:  # `HTTPError` di Claude compreso
         codice = getattr(errore, "code", "")
         print(f"::error::Sentinella: {type(errore).__name__} {codice}".rstrip(), file=sys.stderr)
         return 1
