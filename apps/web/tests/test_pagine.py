@@ -102,6 +102,24 @@ async def test_troppi_tentativi_hanno_un_messaggio_proprio(user: User) -> None:
     await user.should_not_see("Servizio di accesso non disponibile")
 
 
+async def test_un_tentativo_gia_in_corso_ha_un_messaggio_proprio(user: User) -> None:
+    await user.open("/login")
+
+    await _entra(user, "in corso")
+
+    await user.should_see("Un altro tentativo di accesso è in corso")
+    await user.should_not_see("Email o password non corrette")
+
+
+async def test_l_indirizzo_del_login_e_l_ultima_voce_dell_intestazione(user: User) -> None:
+    user.http_client.headers["X-Forwarded-For"] = "198.51.100.7, 203.0.113.9"
+    await user.open("/login")
+
+    await _entra(user, "indirizzo")
+
+    await user.should_see("203.0.113.9")
+
+
 async def test_dopo_il_login_si_torna_alla_pagina_richiesta(user: User) -> None:
     await user.open("/altra?x=1")
 

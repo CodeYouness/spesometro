@@ -30,6 +30,7 @@ from spesometro_web.esiti import (
     Esito,
     Riuscito,
     ServizioNonDisponibile,
+    TentativoInCorso,
     TroppiTentativi,
 )
 from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
@@ -51,6 +52,10 @@ async def accedi_finto(email: str, password: str, indirizzo: str) -> Esito:
         return ServizioNonDisponibile()
     if password == "bloccato":
         return TroppiTentativi()
+    if password == "in corso":
+        return TentativoInCorso()
+    if password == "indirizzo":  # l'indirizzo passato dalla pagina si legge nell'intestazione
+        return Riuscito(user_id=UID, email=indirizzo)
     return CredenzialiErrate()
 
 

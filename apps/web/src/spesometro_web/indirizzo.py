@@ -1,8 +1,7 @@
 """L'indirizzo di chi chiama, per i limiti di login e registrazione (S5-16).
 
-Vale l'ultima voce di `X-Forwarded-For`, scritta dal salto più vicino a noi; le altre le può
-scrivere chiunque. Se l'intestazione c'è, `client` non si usa mai: uvicorn lo ricava dalla prima
-voce. Se il salto più vicino mettesse un indirizzo solo per tutti, i limiti sarebbero comuni.
+Una funzione sola per tutti: vale l'ultima voce di `X-Forwarded-For`, quella del salto più vicino a
+noi. `client` conta solo se l'intestazione manca (in locale e nei test).
 """
 
 from starlette.requests import HTTPConnection

@@ -19,10 +19,13 @@ from spesometro_web.cornice import cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
+    EsitoNegativo,
     Riuscito,
     ServizioNonDisponibile,
+    TentativoInCorso,
     TroppiTentativi,
 )
+from spesometro_web.indirizzo import indirizzo_del_chiamante
 from spesometro_web.matching.riprova import (
     TESTO_MATCHING_FALLITO,
     FunzioneRiprova,
@@ -73,6 +76,7 @@ TESTO_OFFERTE_NON_LETTE = "Le offerte non si possono leggere ora: riprova tra po
 MESSAGGIO_CREDENZIALI_ERRATE = "Email o password non corrette."
 MESSAGGIO_SERVIZIO_NON_DISPONIBILE = "Servizio di accesso non disponibile. Riprova tra poco."
 MESSAGGIO_TROPPI_TENTATIVI = "Troppi tentativi di accesso. Riprova più tardi."
+MESSAGGIO_TENTATIVO_IN_CORSO = "Un altro tentativo di accesso è in corso. Riprova tra poco."
 # Home (rifiniture 07): rilettura del matching finché un abbinamento è in corso.
 INTERVALLO_MATCHING_S = 3.0
 TESTO_RIPROVA_NON_RIUSCITA = (
@@ -81,7 +85,7 @@ TESTO_RIPROVA_NON_RIUSCITA = (
 TESTO_IN_ESTRAZIONE = "In estrazione"
 
 
-def messaggio_per(esito: CredenzialiErrate | ServizioNonDisponibile | TroppiTentativi) -> str:
+def messaggio_per(esito: EsitoNegativo) -> str:
     match esito:
         case CredenzialiErrate():
             return MESSAGGIO_CREDENZIALI_ERRATE
@@ -89,6 +93,8 @@ def messaggio_per(esito: CredenzialiErrate | ServizioNonDisponibile | TroppiTent
             return MESSAGGIO_SERVIZIO_NON_DISPONIBILE
         case TroppiTentativi():
             return MESSAGGIO_TROPPI_TENTATIVI
+        case TentativoInCorso():
+            return MESSAGGIO_TENTATIVO_IN_CORSO
         case _:
             assert_never(esito)
 
@@ -162,8 +168,7 @@ def registra_pagine(
     def login(redirect_to: str = HOME) -> RedirectResponse | None:
         if sessione_presente(app.storage.user):
             return RedirectResponse(HOME)
-        client = ui.context.client.request.client
-        indirizzo = client.host if client else ""
+        indirizzo = indirizzo_del_chiamante(ui.context.client.request)
 
         async def prova() -> None:
             esito = await accedi(email.value, password.value, indirizzo)

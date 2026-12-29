@@ -1,7 +1,7 @@
 """Chiusura sul server delle schede aperte di una sessione (S5-16).
 
-Mandare il browser al login non basta: la pagina resta viva finché il server non ne elimina il
-client. Da quel momento NiceGUI scarta ogni suo evento.
+Il browser va al login e il server elimina i client delle pagine: da lì NiceGUI scarta ogni loro
+evento.
 """
 
 import asyncio
