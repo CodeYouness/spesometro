@@ -1,12 +1,14 @@
 """Sessione in `app.storage.user`: solo `user_id`, email e istante del login.
 
+Dopo un deploy lo storage è vuoto: il middleware la ricrea dall'archivio (ADR 0042).
+
 L'istante è una stringa ISO 8601 con fuso UTC: il ticket 04 la confronta con
 `orologio()` nel middleware (scadenza a 30 giorni) tramite `istante_login`.
 """
 
 import uuid
 from collections.abc import MutableMapping
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from nicegui import app
@@ -14,14 +16,15 @@ from nicegui import app
 CHIAVE_USER_ID = "user_id"
 CHIAVE_EMAIL = "email"
 CHIAVE_LOGIN = "login_at"
+DURATA_SESSIONE = timedelta(days=30)  # dal login, anche attraverso i deploy
 
 
 def apri_sessione(
-    sessione: MutableMapping[str, Any], user_id: uuid.UUID, email: str, adesso: datetime
+    sessione: MutableMapping[str, Any], user_id: uuid.UUID, email: str, login_at: datetime
 ) -> None:
     sessione.clear()  # nessun residuo di sessioni precedenti
     sessione.update(
-        {CHIAVE_USER_ID: str(user_id), CHIAVE_EMAIL: email, CHIAVE_LOGIN: adesso.isoformat()}
+        {CHIAVE_USER_ID: str(user_id), CHIAVE_EMAIL: email, CHIAVE_LOGIN: login_at.isoformat()}
     )
 
 

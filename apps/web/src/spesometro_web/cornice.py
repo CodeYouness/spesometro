@@ -22,6 +22,7 @@ from dataclasses import dataclass
 
 from nicegui import app, ui
 
+from spesometro_web.archivio_sessioni import ArchivioSessioni
 from spesometro_web.privacy.testi import PERCORSO_PRIVACY
 from spesometro_web.sessione import CHIAVE_EMAIL
 
@@ -39,7 +40,16 @@ COME_FUNZIONA = "/come-funziona"
 COLLEGAMENTI = "/collegamenti"
 LOGIN = "/login"
 
+TESTO_USCITA_NON_RIUSCITA = "Non riesco a farti uscire ora: riprova tra poco."
+
 _connettore_acceso = False
+_archivio: ArchivioSessioni | None = None
+
+
+def imposta_archivio(archivio: ArchivioSessioni) -> None:
+    """Lo chiama `mount_ui`: «Esci» cancella la sessione anche da lì (ADR 0042)."""
+    global _archivio
+    _archivio = archivio
 
 
 def imposta_connettore(*, acceso: bool) -> None:
@@ -121,7 +131,11 @@ def piede_di_pagina(percorso: str) -> None:
 
 
 def testata(percorso: str, user_id: uuid.UUID) -> None:
-    def esci() -> None:
+    async def esci() -> None:
+        # Prima l'archivio: se la riga restasse, la pagina dopo riaprirebbe la sessione.
+        if _archivio is not None and not await _archivio.elimina(app.storage.browser["id"]):
+            ui.notify(TESTO_USCITA_NON_RIUSCITA, type="negative")
+            return
         app.storage.user.clear()
         ui.navigate.to(LOGIN)
 

@@ -21,7 +21,7 @@ Il lavoro è diviso in sessioni separate, una per feature o per tema (per esempi
 
 ## Deploy raggruppati
 
-Ogni merge su `main` va in produzione e, finché la sessione di NiceGUI vive su file nel container, fa uscire tutti gli utenti (BACKLOG, «Seguiti»). Per questo le pull request pronte non si uniscono una alla volta: si raccolgono e si uniscono insieme in un solo deploy, con l'ok dell'autore, seguito dalla verifica sul deploy. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione (ADR 0011).
+Ogni merge su `main` va in produzione: ricarica le pagine aperte e interrompe le estrazioni in corso, che poi ripartono. Fino all'ADR 0042 faceva anche uscire tutti gli utenti. Per questo le pull request pronte non si uniscono una alla volta: si raccolgono e si uniscono insieme in un solo deploy, con l'ok dell'autore, seguito dalla verifica sul deploy. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione (ADR 0011).
 
 ## Cosa non fa l'assistente
 

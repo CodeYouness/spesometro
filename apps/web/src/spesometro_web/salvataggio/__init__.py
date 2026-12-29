@@ -15,6 +15,7 @@ from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import Incorporatore
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.connettore import pulisci_connettore
+from spesometro_db.sessioni import pulisci_sessioni
 from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
 from spesometro_web.catalogo_comune import consegna_catalogo
@@ -29,6 +30,7 @@ from spesometro_web.salvataggio import pagina_caricamento, pagina_job
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Worker
+from spesometro_web.sessione import DURATA_SESSIONE
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -179,8 +181,9 @@ async def _pulizie(
     catalogo_user_id: uuid.UUID | None = None,
     demo_user_id: uuid.UUID | None = None,
 ) -> None:
-    """La passata oraria: scontrini, connettore, catalogo comune se è acceso, poi volantini.
-    Un errore in un passo non salta i successivi (`CancelledError` sale)."""
+    """La passata oraria: scontrini, connettore, sessioni scadute, catalogo comune se è
+    acceso, poi volantini. Un errore in un passo non salta i successivi
+    (`CancelledError` sale)."""
     try:
         await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)
     except asyncio.CancelledError:
@@ -193,6 +196,12 @@ async def _pulizie(
         raise
     except Exception as errore:
         log.warning("Pulizia del connettore non riuscita: %s", type(errore).__name__)
+    try:
+        await pulisci_sessioni(session_factory, login_fino_a=adesso - DURATA_SESSIONE)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Pulizia delle sessioni non riuscita: %s", type(errore).__name__)
     if catalogo_user_id is not None:
         try:
             await consegna_catalogo(

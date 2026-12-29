@@ -1,7 +1,7 @@
 """Funzione di accesso unica: email, password e indirizzo del client -> `Esito`.
 
 Le dipendenze arrivano dall'esterno, compreso lo stato del limite dei tentativi.
-Il login non scrive mai nel database.
+Qui non si scrive nel database: la sessione la salva la pagina (ADR 0042).
 """
 
 import logging

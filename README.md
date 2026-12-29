@@ -217,7 +217,7 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 ### Deploy
 
-L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy fa uscire gli utenti. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
+L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy ricarica le pagine aperte e interrompe le estrazioni in corso. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
 
 ### Backup e ripristino
 
@@ -246,7 +246,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 - **Golden set piccolo e di una famiglia:** 10 scontrini (nessuno Eurospin o Coop), 7 pagine di volantino, 78 righe di matching, precompilati da un modello e verificati a mano; gli intervalli sono larghi e i numeri di estrazione sono di un giro solo.
 - **Simulatore:** magazzino, verdetto e carrello sono misurati su famiglie simulate, senza errori di estrazione né di matching.
 - **Magazzino al livello 0:** con un solo acquisto la stima viene da una durata tipica e produce molti falsi «finito».
-- **Sessione su file nel container:** ogni deploy fa uscire gli utenti.
+- **Deploy con l'app aperta:** la sessione resta ([ADR 0042](docs/adr/0042-sessione-su-postgres.md)), ma la pagina si ricarica e quello che non era salvato si perde.
 - **Matching:** golden set annotato durante l'implementazione, non prima; l'apprendimento dagli alias è visibile ma ancora debole sui 10 scontrini.
 - **Esclusioni alimentari:** gli attributi derivano dal nome del prodotto, non dagli ingredienti, e non sostituiscono la lettura dell'etichetta.
 - Gli altri seguiti aperti (concorrenza con più worker, resi in magazzino, messaggi d'errore mancanti) sono in [BACKLOG.md](BACKLOG.md).
@@ -255,7 +255,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 
 - Annotare il golden set prima del codice e tenerne una parte da parte: prompt `chat-v3` e `volantino-v2` sono misurati sugli stessi dati usati per scriverli.
 - Ripetere i giri fin dal primo eval: un giro solo di matching (84,8%) è sembrato migliore di quanto fosse (72,1% ± 14,0 su 6 giri a effort `medium`).
-- Mettere subito la sessione su Postgres invece che su file nel container, per non far uscire gli utenti a ogni deploy.
+- Tenere fin dall'inizio le sessioni su Postgres e non solo su file nel container: fino al ticket S5-9 ogni deploy faceva uscire gli utenti.
 
 ### Lavoro futuro (SPEC §1)
 

@@ -10,3 +10,5 @@
 **Precisazione (30/11):** R2 non offre token di sola scrittura: il workflow usa un token Object Read & Write limitato al solo bucket dei backup. Un token rubato legge solo file cifrati con `age`, ma può cancellare o sovrascrivere i backup: rischio accettato, senza Bucket Lock.
 **Precisazione (26/11):** il test di ripristino slitta al 29/11, perché il backup non esisteva ancora il 25; la procedura sta in `docs/ripristino.md`. La retention di 30 giorni è una regola di ciclo di vita del bucket R2, non un compito del workflow. Il workflow usa la stessa `DATABASE_URL` dell'app, senza un ruolo dedicato.
 **Precisazione (25/11):** "nessun dato reale nel repo pubblico" riguarda immagini e contenuti grezzi (foto, PDF, cassette). Le annotazioni del golden set, anche degli scontrini reali, stanno nel repo come da SPEC §5: scelta confermata sapendo che contengono catena, data, ora, totale e acquisti.
+
+**Precisazione (28/12):** dall'ADR 0042 un deploy non fa più uscire gli utenti; resta che ricarica le pagine aperte e interrompe le estrazioni in corso.

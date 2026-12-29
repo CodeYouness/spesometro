@@ -7,3 +7,5 @@
 **Precisazione (25/11):** un login riuscito su Supabase Auth non basta: il server ammette solo chi ha una riga `User` in `public`, creata a mano con un comando. La riga fa da lista degli ammessi anche se la registrazione su Supabase restasse aperta per errore; il login non la crea mai. In sessione restano `user_id`, email e istante del login; i token di Supabase vengono scartati.
 
 **Precisazione (25/12):** un client esterno ora esiste, il connettore MCP (ADR 0038). La verifica via JWKS non serve lo stesso: i suoi token li emette l'app, sono opachi e si controllano sul database.
+
+**Precisazione (28/12):** i tre dati della sessione stanno anche nella tabella `sessione_accesso`, che la ricrea dopo un deploy (ADR 0042).
