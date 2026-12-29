@@ -256,6 +256,19 @@ async def test_la_finestra_dei_caricamenti_attraversa_la_mezzanotte(fabbrica: Fa
     assert letto.job_quota_oggi == 1
 
 
+async def test_la_spesa_somma_l_ultima_esecuzione_e_i_tentativi_di_prima(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await utente(fabbrica)
+    await _job(fabbrica, io, ADESSO, risultato={"costo_usd": "0.04", "costo_tentativi_usd": "0.03"})
+    await _job(fabbrica, io, ADESSO, stato="pending", risultato={"costo_tentativi_usd": "0.01"})
+
+    letto = await _consumo(fabbrica, io)
+
+    assert letto.spesa_utente == letto.spesa_globale == D("0.08")
+    assert letto.previsto_utente == D("0.003")  # il prossimo tentativo si stima lo stesso
+
+
 # --- Messaggi della chat (ticket 07): spesa e domande del giorno ------------------------------
 
 

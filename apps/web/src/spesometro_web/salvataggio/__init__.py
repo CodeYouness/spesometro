@@ -32,6 +32,7 @@ from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estraz
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.sessione import DURATA_SESSIONE
+from spesometro_web.spesa_modelli import IncorporatoreContato, ProviderContato
 from spesometro_web.storage import Storage
 
 log = logging.getLogger(__name__)
@@ -104,6 +105,11 @@ def crea_worker(
     `catalogo_user_id` (ADR 0039): l'account del catalogo comune; con lui la passata oraria
     consegna i suoi volantini agli altri account, demo esclusa. `None`, catalogo spento.
     """
+    provider = ProviderContato(provider)
+    if provider_testo is not None:
+        provider_testo = ProviderContato(provider_testo)
+    if incorporatore is not None:
+        incorporatore = IncorporatoreContato(incorporatore)
     esecutori: dict[str, Esecutore] = {
         TIPO_ESTRAZIONE: partial(
             esegui_estrazione,

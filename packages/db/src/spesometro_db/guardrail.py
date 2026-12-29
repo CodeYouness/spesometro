@@ -3,8 +3,9 @@ guardrail S4, ADR 0030 e 0031).
 
 Nessuna tabella e nessuna migrazione. Tre letture diverse degli stessi `Job` (S5-12):
 
-- **pagato**: i `costo_usd` nel `risultato` dei `Job` pagati nel giorno italiano (`pagato_il`, o
-  `creato_il` per quelli che non ce l'hanno) più i `costo_usd` dei `chat_message` del giorno;
+- **pagato**: `costo_usd` e `costo_tentativi_usd` nel `risultato` dei `Job` pagati nel giorno
+  italiano (`pagato_il`, o `creato_il` per quelli che non ce l'hanno) più i `costo_usd` dei
+  `chat_message` del giorno;
 - **previsto**: la stima per tipo di ogni `Job` `pending` o `running` che chiama un modello,
   qualunque sia il giorno in cui è nato e anche se un tentativo ha già speso;
 - **conteggi**: quota demo, pagine e scontrini creati nel giorno, caricamenti negli ultimi 60
@@ -42,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_db.coda import (
     CHIAVE_COSTO,
+    CHIAVE_COSTO_TENTATIVI,
     CHIAVE_PAGATO_IL,
     condizione_da_chiudere,
     istante_pagamento,
@@ -67,9 +69,14 @@ _ISTANTE = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
 _RIGHE = r"^[0-9]{1,4}$"
 
 
-def _costo_del_job() -> ColumnElement[Decimal]:
-    testo = Job.risultato[CHIAVE_COSTO].astext
+def _importo(chiave: str) -> ColumnElement[Decimal]:
+    testo = Job.risultato[chiave].astext
     return case((testo.regexp_match(_NUMERO), cast(testo, Numeric)), else_=literal(0))
+
+
+def costo_del_job() -> ColumnElement[Decimal]:
+    """L'ultima esecuzione più i tentativi precedenti."""
+    return _importo(CHIAVE_COSTO) + _importo(CHIAVE_COSTO_TENTATIVI)
 
 
 def _pagato_tra(inizio: datetime, fine: datetime) -> ColumnElement[bool]:
@@ -103,7 +110,7 @@ async def spesa_pagata(session: AsyncSession, *, adesso: datetime) -> Decimal:
     non rientrerebbe a mezzanotte."""
     inizio, fine = giorno_italiano(adesso)
     dei_job = await session.scalar(
-        select(func.coalesce(func.sum(_costo_del_job()), 0)).where(_pagato_tra(inizio, fine))
+        select(func.coalesce(func.sum(costo_del_job()), 0)).where(_pagato_tra(inizio, fine))
     )
     della_chat = await session.scalar(
         select(func.coalesce(func.sum(ChatMessage.costo_usd), 0)).where(
@@ -120,7 +127,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
     giorno. I caricamenti sono i `Job` di estrazione scontrino e di preparazione volantino creati
     dopo `adesso` − 60 minuti."""
     inizio, fine = giorno_italiano(adesso)
-    costo = _costo_del_job()
+    costo = costo_del_job()
     suo = Job.user_id == user_id
     a_suo_carico = and_(suo, func.coalesce(Job.payload[CHIAVE_CATALOGO].astext, "") != "true")
     creato_oggi = and_(Job.creato_il >= inizio, Job.creato_il < fine)

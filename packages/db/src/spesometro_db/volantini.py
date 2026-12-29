@@ -34,6 +34,7 @@ from sqlalchemy import (
     Select,
     Text,
     and_,
+    case,
     cast,
     delete,
     exists,
@@ -47,8 +48,13 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_db.coda import accoda_in_sessione, condizione_da_chiudere
-from spesometro_db.guardrail import ControlloSpesa, oltre_i_tetti
+from spesometro_db.coda import (
+    CHIAVE_COSTO_TENTATIVI,
+    CHIAVE_PAGATO_IL,
+    accoda_in_sessione,
+    condizione_da_chiudere,
+)
+from spesometro_db.guardrail import ControlloSpesa, costo_del_job, oltre_i_tetti
 from spesometro_db.models import Flyer, Job, Offer, ProductGroup
 
 type FabbricaSessioni = async_sessionmaker[AsyncSession]
@@ -846,7 +852,17 @@ async def riprova_pagine_fallite(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
 ) -> int:
     """Rimette in coda solo i `Job` di pagina `failed` del volantino dell'utente, con i tentativi
-    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`."""
+    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`. Il costo
+    del giro fallito passa tra i tentativi precedenti, nel giorno in cui si è pagato."""
+    costo = costo_del_job()
+    pagato = func.jsonb_strip_nulls(
+        func.jsonb_build_object(
+            CHIAVE_COSTO_TENTATIVI,
+            case((costo > 0, cast(costo, Text))),
+            CHIAVE_PAGATO_IL,
+            Job.risultato[CHIAVE_PAGATO_IL],
+        )
+    )
     async with session_factory() as session, session.begin():
         righe = await session.execute(
             update(Job)
@@ -855,7 +871,13 @@ async def riprova_pagine_fallite(
                 Job.stato == StatoJob.FAILED.value,
                 del_volantino(flyer_id),
             )
-            .values(stato=StatoJob.PENDING.value, tentativi=0, errore=None, lease_scade_il=None)
+            .values(
+                stato=StatoJob.PENDING.value,
+                tentativi=0,
+                errore=None,
+                lease_scade_il=None,
+                risultato=pagato,
+            )
             .returning(Job.id)
         )
         return len(righe.all())

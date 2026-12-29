@@ -11,6 +11,11 @@ nuova: il dato sta nel JSON, solo per i `Job` eseguiti da qui in avanti. Se l'es
 aggiungono anche `pagato_il` (S5-12): la spesa appartiene al giorno in cui si paga, non a quello
 in cui il lavoro è nato.
 
+Costo dei tentativi (S5-12): i modelli segnano la spesa di ogni chiamata nell'esecuzione in corso
+(`segna_spesa`). `costo_usd` è il costo dell'ultima esecuzione; quello delle precedenti sta in
+`costo_tentativi_usd`, che `rimetti_in_coda` accumula e `completa` e `fallisci` conservano. Un
+lease scaduto, un riavvio o un timeout del client non lasciano costo.
+
 Esecuzione tardiva (code review, 9/12): le scritture d'esito (`completa`, `fallisci`,
 `rimetti_in_coda`, `riaccoda_interrotto`) ricevono il `JobPreso` e scrivono solo se il `Job` è
 ancora `running` con gli stessi `tentativi`. Con un deploy sovrapposto il nuovo processo rimette
@@ -26,11 +31,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from typing import Any
 
 from spesometro_core import StatoJob
 from spesometro_core.numeri import decimale_dal_json
-from sqlalchemy import ColumnElement, and_, case, insert, or_, select, update
+from sqlalchemy import ColumnElement, and_, case, func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.models import Job
@@ -48,6 +55,7 @@ type FabbricaSessioni = async_sessionmaker[AsyncSession]
 
 CHIAVE_DURATA = "durata_s"
 CHIAVE_COSTO = "costo_usd"
+CHIAVE_COSTO_TENTATIVI = "costo_tentativi_usd"
 CHIAVE_PAGATO_IL = "pagato_il"
 CHIAVE_ESITO = "esito"
 ESITO_DA_CONFERMARE = "da_confermare"
@@ -56,10 +64,11 @@ ESITO_DA_CONFERMARE = "da_confermare"
 FORMATO_PAGATO_IL = "%Y-%m-%dT%H:%M:%SZ"
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _Esecuzione:
     inizio: float
     orologio: Callable[[], datetime] | None
+    speso: Decimal = Decimal(0)
 
 
 _esecuzione: ContextVar[_Esecuzione | None] = ContextVar("esecuzione", default=None)
@@ -76,19 +85,34 @@ def misura_esecuzione(orologio: Callable[[], datetime] | None = None) -> Iterato
         _esecuzione.reset(token)
 
 
+def segna_spesa(costo: Decimal) -> None:
+    """Una chiamata pagata durante l'esecuzione in corso; fuori da un `Job` non fa nulla."""
+    esecuzione = _esecuzione.get()
+    if esecuzione is not None:
+        esecuzione.speso += costo
+
+
+def spesa_esecuzione() -> Decimal:
+    esecuzione = _esecuzione.get()
+    return Decimal(0) if esecuzione is None else esecuzione.speso
+
+
 def istante_pagamento(istante: datetime) -> str:
     return istante.astimezone(UTC).strftime(FORMATO_PAGATO_IL)
 
 
 def _con_misure(risultato: dict[str, Any]) -> dict[str, Any]:
+    """Il `risultato` con le misure dell'esecuzione. `costo_usd` non è mai meno di quanto si è
+    speso davvero: chi chiude il `Job` può non sapere di una chiamata riuscita prima dell'errore."""
     esecuzione = _esecuzione.get()
     if esecuzione is None:
         return risultato
     misure: dict[str, Any] = {CHIAVE_DURATA: round(time.perf_counter() - esecuzione.inizio, 1)}
-    if (
-        esecuzione.orologio is not None
-        and (decimale_dal_json(risultato.get(CHIAVE_COSTO)) or 0) > 0
-    ):
+    costo = decimale_dal_json(risultato.get(CHIAVE_COSTO)) or Decimal(0)
+    if esecuzione.speso > costo:
+        costo = esecuzione.speso
+        misure[CHIAVE_COSTO] = str(costo)
+    if esecuzione.orologio is not None and costo > 0:
         misure[CHIAVE_PAGATO_IL] = istante_pagamento(esecuzione.orologio())
     return risultato | misure
 
@@ -274,10 +298,13 @@ async def fallisci(
 ) -> bool:
     """`failed` subito con l'`errore`, qualunque sia il numero di tentativi.
 
-    `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo).
+    `risultato` facoltativo: ciò che il lavoro ha prodotto prima di fallire (per esempio il costo);
+    senza, resta comunque la spesa dell'esecuzione, se c'è stata.
     Come `completa`, solo un `Job` ancora `running`; restituisce `True` se ha scritto.
     """
-    valori: dict[str, Any] = {"risultato": _con_misure(risultato)} if risultato is not None else {}
+    valori: dict[str, Any] = {}
+    if risultato is not None or spesa_esecuzione() > 0:
+        valori["risultato"] = _con_misure(risultato or {})
     return await _aggiorna_se_running(
         session_factory,
         job,
@@ -297,12 +324,17 @@ async def rimetti_in_coda(
     (`lease_scade_il` fa da «non prima di»). Restituisce lo stato in cui il `Job` è finito, o
     `None` se il `Job` non è più `running` o, col `JobPreso`, ha altri `tentativi` (esecuzione
     arrivata tardi): allora non scrive nulla.
+
+    La spesa dell'esecuzione si somma ai tentativi precedenti (`costo_tentativi_usd`) e conta nel
+    giorno di `adesso`.
     """
     job_id = _id_di(job)
     async with session_factory() as session, session.begin():
         riga = (
             await session.execute(
-                select(Job.stato, Job.tentativi).where(Job.id == job_id).with_for_update()
+                select(Job.stato, Job.tentativi, Job.risultato)
+                .where(Job.id == job_id)
+                .with_for_update()
             )
         ).one_or_none()
         if riga is None:
@@ -316,6 +348,13 @@ async def rimetti_in_coda(
         valori = _valori_interruzione(stato, errore)
         if stato is StatoJob.PENDING:
             valori["lease_scade_il"] = adesso + attesa_prima_del_nuovo_tentativo(tentativi)
+        speso = spesa_esecuzione()
+        if speso > 0:
+            prima = decimale_dal_json((riga.risultato or {}).get(CHIAVE_COSTO_TENTATIVI))
+            valori["risultato"] = {
+                CHIAVE_COSTO_TENTATIVI: str((prima or Decimal(0)) + speso),
+                CHIAVE_PAGATO_IL: istante_pagamento(adesso),
+            }
         await session.execute(update(Job).where(Job.id == job_id).values(**valori))
     return stato
 
@@ -417,6 +456,21 @@ def _valori_interruzione(stato: StatoJob, errore: str) -> dict[str, Any]:
     return valori
 
 
+def _spesa_dei_tentativi() -> ColumnElement[Any]:
+    """Ciò che del `risultato` di prima resta sotto quello nuovo: il costo dei tentativi e il
+    giorno in cui si è pagato (quello nuovo, se c'è, prevale). Mai il vecchio intero, che può
+    essere un `null` JSON."""
+    return func.jsonb_strip_nulls(
+        func.jsonb_build_object(
+            CHIAVE_COSTO_TENTATIVI,
+            Job.risultato[CHIAVE_COSTO_TENTATIVI],
+            CHIAVE_PAGATO_IL,
+            Job.risultato[CHIAVE_PAGATO_IL],
+        ),
+        type_=JSONB,
+    )
+
+
 def _id_di(job: JobDaChiudere) -> uuid.UUID:
     return job.id if isinstance(job, JobPreso) else job
 
@@ -434,6 +488,8 @@ async def _aggiorna_se_running_in_sessione(
     condizioni = [Job.id == _id_di(job), Job.stato == StatoJob.RUNNING.value]
     if isinstance(job, JobPreso):
         condizioni.append(Job.tentativi == job.tentativi)
+    if "risultato" in valori:
+        valori["risultato"] = _spesa_dei_tentativi().op("||")(valori["risultato"])
     risultato = await session.execute(
         update(Job).where(*condizioni).values(**valori).returning(Job.id)
     )
