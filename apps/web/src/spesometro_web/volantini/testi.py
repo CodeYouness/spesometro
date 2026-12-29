@@ -68,6 +68,19 @@ def testo_pagine_fallite(numero: int) -> str:
     return f"{numero} {'pagina fallita' if numero == 1 else 'pagine fallite'}"
 
 
+def testo_senza_file(numero: int) -> str:
+    """Le pagine fallite che non si possono riprovare: il file si tiene al più 7 giorni."""
+    if numero == 1:
+        return (
+            "1 pagina non letta: il file non c'è più. Per rileggerla elimina il volantino e "
+            "ricaricalo."
+        )
+    return (
+        f"{numero} pagine non lette: i file non ci sono più. Per rileggerle elimina il volantino "
+        "e ricaricalo."
+    )
+
+
 def testo_costo(costo_usd: Decimal) -> str:
     """Il costo in dollari con due decimali (mai sotto un centesimo se c'è un costo)."""
     if 0 < costo_usd < Decimal("0.01"):

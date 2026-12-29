@@ -96,6 +96,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-16 | Conto bloccabile, sessione ricontrollata, conto eliminabile: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011), indirizzo del client da `X-Real-IP`, comandi `blocca`, `sblocca` ed `elimina` (ADR 0045), cookie legato all'host e intestazioni di sicurezza | 23,5 h | fatto (30/12): PR #61, #62 e la PR dei ticket 03 e 06 | — |
+| S5-17 | Pulizie del database, prima parte: tre indici su `job` (migrazione 0012), embedding tolti alla scadenza dell'offerta, file delle pagine fallite via dopo 7 giorni, avviso sullo spazio a 350, 425 e 475 MB. La cancellazione delle righe vecchie e dei file orfani viene dopo, con un ADR suo | 10,5 h | fatto (30/12): PR della prima parte | — |
 
 ## Facoltativi
 

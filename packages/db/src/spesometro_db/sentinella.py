@@ -9,7 +9,7 @@ modello chiamato, nessun `Job` rimesso in coda.
 Gli eventi immediati (CI, Backup o deploy falliti) li avvisa il workflow da solo, con `curl`.
 
 Il log è pubblico (repo pubblico) e l'avviso esce verso Claude: solo tipi di lavoro, tipi di
-errore, conteggi e la spesa. Mai id, messaggi d'errore, righe di scontrini, URL del database.
+errore, conteggi, la spesa e i MB del database. Mai id, messaggi d'errore, righe di scontrini, URL del database.
 
 Un guasto ha una chiave. Lo stato, tra un giro e l'altro, è l'insieme delle chiavi attive: si
 avvisa solo per quelle nuove, e una chiave che sparisce (guasto rientrato) può avvisare di nuovo.
@@ -40,7 +40,7 @@ from spesometro_core.guardrail import (
     allarme_da_ambiente,
     giorno_italiano,
 )
-from sqlalchemy import and_, exists, func, or_, select
+from sqlalchemy import and_, exists, func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -60,6 +60,12 @@ ORA_CONTROLLO_NOTTURNO = 5  # il ricalcolo si accoda alle 3 in Italia
 ERRORI_CHAT = 2
 SOGLIA_SPESA = Decimal("0.8")  # dell'allarme globale
 ETA_MASSIMA_BACKUP = timedelta(days=8)
+# Il piano gratuito di Supabase dà 500 MB all'organizzazione, tutti i progetti insieme (pagina
+# «Database size» letta il 30/12): qui si vede solo il nostro. Più gradini e non uno: dopo una
+# pulizia lo spazio torna riusabile ma la dimensione non scende, e un guasto attivo avvisa una
+# volta sola.
+LIMITE_SPAZIO_MB = 500
+GRADINI_SPAZIO_MB = (350, 425, 475)
 # Errori del file caricato, non dell'app: chi l'ha caricato vede già il messaggio.
 ERRORI_DEL_FILE = frozenset({"ErrorePdf", "ErroreImmagine", "ErroreScontrinoTroppoLungo"})
 
@@ -70,6 +76,7 @@ TIMEOUT_HTTP_S = 15.0
 CHIAVE_SPESA = "spesa"  # oltre l'80% dell'allarme globale
 CHIAVE_ALLARME = "allarme"  # allarme globale raggiunto
 CHIAVE_SITO = "sito"
+CHIAVE_SPAZIO = "spazio"
 CHIAVE_DATABASE = "database"
 CHIAVE_BACKUP = "backup"
 _CHIAVI_FUORI_DAL_DATABASE = frozenset({CHIAVE_SITO, CHIAVE_DATABASE, CHIAVE_BACKUP})
@@ -322,6 +329,30 @@ def _status(url: str) -> int:
         return errore.code
 
 
+async def spazio_mb(session: AsyncSession) -> int:
+    """I MB che Supabase conta: la somma di tutti i database del progetto, non solo il nostro.
+    Un database senza permesso di accesso si salta: la misura non deve far fallire il giro."""
+    byte = await session.scalar(
+        text(
+            "SELECT sum(pg_database_size(oid)) FROM pg_database"
+            " WHERE has_database_privilege(oid, 'CONNECT')"
+        )
+    )
+    return int(byte or 0) // (1024 * 1024)
+
+
+def guasti_dello_spazio(mb: int) -> list[Guasto]:
+    """Un guasto per ogni gradino superato, così ognuno avvisa la sua volta."""
+    return [
+        Guasto(
+            f"{CHIAVE_SPAZIO}:{gradino}",
+            f"Spazio del database: {mb} MB, sopra i {gradino} (il piano ne dà {LIMITE_SPAZIO_MB}).",
+        )
+        for gradino in GRADINI_SPAZIO_MB
+        if mb >= gradino
+    ]
+
+
 def _ultimo_backup(repo: str, token: str) -> datetime | None:
     richiesta = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/actions/workflows/backup.yml/runs"
@@ -354,7 +385,7 @@ def avvia_claude(testo: str) -> None:
         pass
 
 
-async def _leggi_database(adesso: datetime, allarme: Decimal) -> tuple[list[Guasto], Decimal]:
+async def _leggi_database(adesso: datetime, allarme: Decimal) -> tuple[list[Guasto], Decimal, int]:
     engine = create_engine(pool_size=1)
     try:
         async with asyncio.timeout(60), create_session_factory(engine)() as session:
@@ -362,7 +393,8 @@ async def _leggi_database(adesso: datetime, allarme: Decimal) -> tuple[list[Guas
             spesa = Decimal(0)
             for giorni in range(7):
                 spesa += await spesa_pagata(session, adesso=adesso - timedelta(days=giorni))
-            return guasti, spesa
+            spazio = await spazio_mb(session)
+            return guasti + guasti_dello_spazio(spazio), spesa, spazio
     finally:
         await engine.dispose()
 
@@ -376,7 +408,7 @@ def _controlla(percorso_stato: Path, adesso: datetime) -> int:
     if sito:
         attivi.append(sito)
     try:
-        del_database, spesa = asyncio.run(_leggi_database(adesso, allarme))
+        del_database, spesa, spazio = asyncio.run(_leggi_database(adesso, allarme))
     except Exception as errore:
         # Solo il tipo: il messaggio potrebbe portare host e utente del database.
         database_letto = False
@@ -385,6 +417,7 @@ def _controlla(percorso_stato: Path, adesso: datetime) -> int:
         database_letto = True
         attivi += del_database
         print(f"Spesa dei modelli negli ultimi 7 giorni: {spesa:.2f} $")
+        print(f"Spazio del database: {spazio} MB su {LIMITE_SPAZIO_MB}")
     try:
         ultimo = _ultimo_backup(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"])
     except Exception as errore:

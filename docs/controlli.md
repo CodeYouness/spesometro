@@ -24,3 +24,15 @@ WHERE f.incluso
       AND (j.tipo = 'matching_volantino'
            OR (j.tipo = 'estrazione_pagina_volantino' AND j.stato IN ('pending', 'running'))));
 ```
+
+## Quanto spazio occupa il database
+
+Il piano gratuito dà 500 MB all'organizzazione. La sentinella avvisa a 350, 425 e 475 (ADR 0040) e scrive i MB nel log a ogni giro. **Quando:** prima di una pulizia nuova, o dopo un avviso, per sapere quale tabella cresce.
+
+```sql
+SELECT relname AS tabella, pg_size_pretty(pg_total_relation_size(oid)) AS spazio, reltuples::bigint AS righe
+FROM pg_class
+WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+ORDER BY pg_total_relation_size(oid) DESC
+LIMIT 10;
+```

@@ -13,8 +13,10 @@ from functools import partial
 
 from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import Incorporatore
+from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.connettore import pulisci_connettore
+from spesometro_db.pulizie import azzera_embedding_scaduti
 from spesometro_db.sessioni import pulisci_sessioni
 from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
@@ -199,10 +201,10 @@ async def _pulizie(
     catalogo_user_id: uuid.UUID | None = None,
     demo_user_id: uuid.UUID | None = None,
 ) -> None:
-    """La passata oraria: scontrini, connettore, sessioni scadute, catalogo comune se è
-    acceso, poi volantini: l'abbinamento dei volantini finiti che non ne hanno mai avuto uno
-    (`recupera_abbinamenti`), poi scadenze e file. Un errore in un passo non salta i successivi
-    (`CancelledError` sale)."""
+    """La passata oraria: scontrini, connettore, sessioni scadute, embedding delle offerte
+    scadute, catalogo comune se è acceso, poi volantini: l'abbinamento dei volantini finiti che
+    non ne hanno mai avuto uno (`recupera_abbinamenti`), poi scadenze e file. Un errore in un
+    passo non salta i successivi (`CancelledError` sale)."""
     try:
         await esegui_pulizie(session_factory=session_factory, storage=storage, adesso=adesso)
     except asyncio.CancelledError:
@@ -221,6 +223,14 @@ async def _pulizie(
         raise
     except Exception as errore:
         log.warning("Pulizia delle sessioni non riuscita: %s", type(errore).__name__)
+    try:
+        azzerati = await azzera_embedding_scaduti(session_factory, oggi=oggi_in_italia(adesso))
+        if azzerati:
+            log.info("Offerte scadute: %s embedding azzerati", azzerati)
+    except asyncio.CancelledError:
+        raise
+    except Exception as errore:
+        log.warning("Pulizia degli embedding non riuscita: %s", type(errore).__name__)
     if catalogo_user_id is not None:
         try:
             await consegna_catalogo(

@@ -3,9 +3,9 @@
 #
 # - `evento`: subito, quando fallisce CI o Backup su `main` o un deploy di Railway.
 # - `controllo`: ogni mezz'ora (GitHub può ritardare): sito, `Job` falliti o fermi, ricalcolo
-#   notturno, chat, spesa, età del backup. Regole in packages/db/src/spesometro_db/sentinella.py.
+#   notturno, chat, spesa, spazio del database, età del backup. Regole in packages/db/src/spesometro_db/sentinella.py.
 # - Prova: «Run workflow» con `prova` attivo.
-# - Il log è pubblico: solo tipi, conteggi e spesa.
+# - Il log è pubblico: solo tipi, conteggi, spesa e MB del database.
 
 name: Sentinella
 

@@ -136,7 +136,7 @@ async def _esegui(
         return
     risultato = risultato_matching_offerte(esito)
     embedding = await embedding_dopo_il_matching(
-        session_factory, incorporatore, job=job, flyer_id=flyer_id
+        session_factory, incorporatore, job=job, oggi=oggi_in_italia(orologio()), flyer_id=flyer_id
     )
     if embedding is not None:
         risultato["embedding_offerte"] = embedding.offerte

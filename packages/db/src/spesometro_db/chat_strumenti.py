@@ -477,7 +477,8 @@ class StrumentiChat:
                 session,
                 user_id=self._user_id,
                 vettore=vettore,
-                valide_il=self._oggi if arg.solo_valide else None,
+                oggi=self._oggi,
+                solo_valide=arg.solo_valide,
                 limite=OFFERTE_DALLA_RICERCA,
                 catena=arg.catena,
             )

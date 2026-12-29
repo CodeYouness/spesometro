@@ -87,6 +87,20 @@ def test_la_0011_aggiunge_lo_stato_del_conto_nullo(alembic_cfg: Config, sql: Sql
     assert sql("SELECT count(*) AS n FROM app_user")[0]["n"] == 1
 
 
+def test_la_0012_aggiunge_solo_i_tre_indici_su_job(alembic_cfg: Config, sql: Sql) -> None:
+    indici = "SELECT indexname FROM pg_indexes WHERE tablename = 'job' ORDER BY indexname"
+    command.upgrade(alembic_cfg, "0011")
+    prima = {r["indexname"] for r in sql(indici)}
+    command.upgrade(alembic_cfg, "0012")
+    assert {r["indexname"] for r in sql(indici)} - prima == {
+        "ix_job_da_prendere",
+        "ix_job_in_corso",
+        "ix_job_user_id_creato_il",
+    }
+    command.downgrade(alembic_cfg, "0011")
+    assert {r["indexname"] for r in sql(indici)} == prima
+
+
 def test_downgrade_a_0009_toglie_le_sessioni(migrated: Config, sql: Sql) -> None:
     command.downgrade(migrated, "0009")
     tabelle = {r["tablename"] for r in sql("SELECT tablename FROM pg_tables")}

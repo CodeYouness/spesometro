@@ -9,7 +9,7 @@ Nella stessa passata oraria del worker che pulisce gli scontrini. Una passata:
    volantino non incluso);
 3. **file delle pagine**: di un `Job` `done`, e di un `Job` `failed` il cui `Flyer` non c'è più
    (volantino eliminato). Una pagina fallita di un volantino che esiste tiene il suo file per
-   la riprova.
+   la riprova, fino a 7 giorni dal caricamento (`job.creato_il` della preparazione).
 
 Nella stessa passata, `recupera_abbinamenti`: un volantino finito a cui non è mai partito
 l'abbinamento lo riceve (S5-13), al più `RECUPERI_PER_PASSATA` per volta e dentro i tetti di
@@ -31,6 +31,7 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.models import Flyer, Job
 from spesometro_db.volantini import (
     CHIAVE_ESITO,
+    CHIAVE_FILE_ELIMINATI,
     CHIAVE_FLYER_ID,
     TIPO_PAGINA,
     TIPO_PREPARAZIONE,
@@ -40,6 +41,7 @@ from spesometro_db.volantini import (
     volantini_senza_abbinamento,
 )
 from sqlalchemy import Text, cast, func, select, update
+from sqlalchemy.orm import aliased
 
 from spesometro_web.guardrail import controllo_spesa
 from spesometro_web.salvataggio.pulizie import DURATA_BOZZA
@@ -50,7 +52,6 @@ log = logging.getLogger(__name__)
 # Un arretrato si smaltisce in più ore: le sue chiamate non arrivano tutte insieme.
 RECUPERI_PER_PASSATA = 5
 DURATA_PREPARAZIONE = DURATA_BOZZA  # 7 giorni, come la bozza dello scontrino
-CHIAVE_FILE_ELIMINATI = "file_eliminati"
 ESITI_CHIUSI = frozenset(
     {
         EsitoPreparazione.SCARTATA.value,
@@ -74,6 +75,7 @@ async def esegui_pulizie_volantini(
     await scadi_preparazioni(session_factory, adesso=adesso)
     await elimina_file_delle_preparazioni(session_factory, storage)
     await elimina_file_delle_pagine(session_factory, storage)
+    await elimina_file_delle_pagine_fallite(session_factory, storage, adesso=adesso)
 
 
 async def recupera_abbinamenti(
@@ -197,6 +199,54 @@ async def elimina_file_delle_pagine(session_factory: FabbricaSessioni, storage: 
     for riga in righe:
         file = [riga.percorso] if riga.percorso else []
         if await _elimina_e_annota(session_factory, storage, riga.id, file):
+            pulite += 1
+    return pulite
+
+
+async def elimina_file_delle_pagine_fallite(
+    session_factory: FabbricaSessioni, storage: Storage, *, adesso: datetime
+) -> int:
+    """I file delle pagine `failed` di volantini caricati da più di 7 giorni (`/privacy`): da
+    lì «Riprova» non le prende più. Il `Job` resta bloccato mentre il file va via, così una
+    riprova arrivata insieme aspetta e lo trova annotato, mai in coda senza file."""
+    preparazione = aliased(Job)
+    caricato_il = func.coalesce(
+        select(func.min(preparazione.creato_il))
+        .where(
+            preparazione.user_id == Job.user_id,
+            preparazione.tipo == TIPO_PREPARAZIONE,
+            preparazione.risultato[CHIAVE_FLYER_ID].astext == Job.payload[CHIAVE_FLYER_ID].astext,
+        )
+        .scalar_subquery(),
+        Job.creato_il,
+    )
+    da_pulire = (
+        Job.tipo == TIPO_PAGINA,
+        Job.stato == StatoJob.FAILED.value,
+        ~Job.payload.has_key(CHIAVE_FILE_ELIMINATI),
+    )
+    async with session_factory() as session:
+        scadute = (
+            await session.scalars(
+                select(Job.id).where(*da_pulire, caricato_il < adesso - DURATA_PREPARAZIONE)
+            )
+        ).all()
+    pulite = 0
+    for job_id in scadute:
+        async with session_factory() as session, session.begin():
+            job = await session.scalar(
+                select(Job).where(Job.id == job_id, *da_pulire).with_for_update(skip_locked=True)
+            )
+            if job is None:
+                continue  # rimessa in coda nel frattempo
+            percorso = (job.payload or {}).get("percorso")
+            try:
+                if percorso:
+                    await storage.elimina(percorso)
+            except ErroreStorage as errore:
+                log.warning("Job %s: file non eliminato (%s)", job_id, type(errore).__name__)
+                continue
+            job.payload = {**(job.payload or {}), CHIAVE_FILE_ELIMINATI: True}
             pulite += 1
     return pulite
 

@@ -11,8 +11,8 @@ from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
 from spesometro_db.eliminazione import blocca, sblocca
 from spesometro_db.models import ChatMessage, Job, User
-from spesometro_db.sentinella import guasti_del_database
-from sqlalchemy import func, insert, update
+from spesometro_db.sentinella import guasti_del_database, spazio_mb
+from sqlalchemy import func, insert, select, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -224,3 +224,9 @@ async def test_dopo_un_giorno_sopra_l_allarme_la_coda_che_non_riparte_e_un_guast
         "fermo:matching_scontrino",
         "fermo:matching_volantino",
     ]
+
+
+async def test_lo_spazio_e_la_somma_dei_database_leggibili(fabbrica):
+    async with fabbrica() as session:
+        nostro = await session.scalar(select(func.pg_database_size(func.current_database())))
+        assert await spazio_mb(session) > nostro // (1024 * 1024)

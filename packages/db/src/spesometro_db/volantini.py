@@ -74,6 +74,8 @@ CHIAVE_FLYER_ID = "flyer_id"
 CHIAVE_PAGINE = "pagine"
 CHIAVE_IMPRONTA = "impronta"
 CHIAVE_OFFERTE_RIUSATE = "offerte_riusate"
+# Nel `payload` di un `Job`: i suoi file nel bucket non ci sono più.
+CHIAVE_FILE_ELIMINATI = "file_eliminati"
 
 # Riuso della lettura (ADR 0036): le colonne di contenuto di un'`Offer` che si copiano dal
 # volantino di un altro account; le altre prendono valori nuovi o restano `NULL`.
@@ -709,10 +711,16 @@ class ConteggiPagine:
     totale: int = 0
     fatte: int = 0
     fallite: int = 0
+    senza_file: int = 0
+    """Le fallite di cui non c'è più il file: non si possono riprovare (S5-17)."""
 
     @property
     def in_corso(self) -> int:
         return self.totale - self.fatte - self.fallite
+
+    @property
+    def riprovabili(self) -> int:
+        return self.fallite - self.senza_file
 
 
 @dataclass(frozen=True, slots=True)
@@ -755,7 +763,12 @@ async def _conteggi_pagine(
 ) -> dict[uuid.UUID, tuple[ConteggiPagine, dict[str, int], "ConsumoPagine | None"]]:
     righe = (
         await session.execute(
-            select(Job.payload[CHIAVE_FLYER_ID].astext, Job.stato, Job.risultato).where(
+            select(
+                Job.payload[CHIAVE_FLYER_ID].astext,
+                Job.stato,
+                Job.risultato,
+                Job.payload.has_key(CHIAVE_FILE_ELIMINATI),
+            ).where(
                 Job.user_id == user_id,
                 Job.tipo == TIPO_PAGINA,
                 Job.payload[CHIAVE_FLYER_ID].astext.in_([str(f) for f in flyer_ids]),
@@ -763,10 +776,17 @@ async def _conteggi_pagine(
         )
     ).all()
     grezzi: dict[uuid.UUID, dict[str, Any]] = {
-        f: {"totale": 0, "fatte": 0, "fallite": 0, "scartate": {}, "consumo": [None, None, None]}
+        f: {
+            "totale": 0,
+            "fatte": 0,
+            "fallite": 0,
+            "senza_file": 0,
+            "scartate": {},
+            "consumo": [None, None, None],
+        }
         for f in flyer_ids
     }
-    for flyer, stato, risultato in righe:
+    for flyer, stato, risultato, senza_file in righe:
         conto = grezzi[uuid.UUID(flyer)]
         conto["totale"] += 1
         _somma_consumo(conto["consumo"], risultato or {})
@@ -776,9 +796,10 @@ async def _conteggi_pagine(
                 conto["scartate"][motivo] = conto["scartate"].get(motivo, 0) + int(n)
         elif stato == StatoJob.FAILED.value:
             conto["fallite"] += 1
+            conto["senza_file"] += senza_file
     return {
         f: (
-            ConteggiPagine(c["totale"], c["fatte"], c["fallite"]),
+            ConteggiPagine(c["totale"], c["fatte"], c["fallite"], c["senza_file"]),
             c["scartate"],
             ConsumoPagine(
                 c["consumo"][0],
@@ -990,9 +1011,10 @@ async def chiudi_preparazione(
 async def riprova_pagine_fallite(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, flyer_id: uuid.UUID
 ) -> int:
-    """Rimette in coda solo i `Job` di pagina `failed` del volantino dell'utente, con i tentativi
-    azzerati; restituisce quanti. A fine giro si accoda un nuovo `matching_volantino`. Il costo
-    del giro fallito passa tra i tentativi precedenti, nel giorno in cui si è pagato."""
+    """Rimette in coda solo i `Job` di pagina `failed` del volantino dell'utente che hanno ancora
+    il file, con i tentativi azzerati; restituisce quanti. A fine giro si accoda un nuovo
+    `matching_volantino`. Il costo del giro fallito passa tra i tentativi precedenti, nel giorno
+    in cui si è pagato."""
     costo = costo_del_job()
     pagato = func.jsonb_strip_nulls(
         func.jsonb_build_object(
@@ -1008,6 +1030,7 @@ async def riprova_pagine_fallite(
             .where(
                 Job.user_id == user_id,
                 Job.stato == StatoJob.FAILED.value,
+                ~Job.payload.has_key(CHIAVE_FILE_ELIMINATI),
                 del_volantino(flyer_id),
             )
             .values(

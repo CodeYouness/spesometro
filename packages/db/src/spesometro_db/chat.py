@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_db.base import DIMENSIONI_EMBEDDING, VettoreEmbedding
+from spesometro_db.embedding import non_scaduta
 from spesometro_db.lista import prezzi_pagati
 from spesometro_db.magazzino import RigaValida, righe_valide, voci_magazzino
 from spesometro_db.models import ChatConversation, ChatMessage, Flyer, Offer, Product, ProductGroup
@@ -244,17 +245,20 @@ async def offerte_vicine(
     *,
     user_id: uuid.UUID,
     vettore: Sequence[float],
-    valide_il: date | None,
+    oggi: date,
+    solo_valide: bool,
     limite: int,
     catena: Catena | None = None,
 ) -> list[tuple[uuid.UUID, float]]:
     """Le `limite` offerte dell'utente con embedding più vicine a `vettore` (distanza coseno,
-    scansione esatta: nessun indice, ADR 0010), valide il giorno `valide_il` se dato, solo di
-    `catena` se data."""
+    scansione esatta: nessun indice, ADR 0010): valide `oggi`, o con `solo_valide` falso anche le
+    future, mai le scadute (non hanno più l'embedding, S5-17); solo di `catena` se data."""
     distanza = _distanza(vettore).label("distanza")
-    query = select(Offer.id, distanza).where(Offer.user_id == user_id, Offer.embedding.is_not(None))
-    if valide_il is not None:
-        query = query.where(Offer.validita_da <= valide_il, Offer.validita_a >= valide_il)
+    query = select(Offer.id, distanza).where(
+        Offer.user_id == user_id, Offer.embedding.is_not(None), non_scaduta(oggi)
+    )
+    if solo_valide:
+        query = query.where(Offer.validita_da <= oggi, Offer.validita_a >= oggi)
     if catena is not None:
         query = query.join(Flyer, Flyer.id == Offer.flyer_id).where(Flyer.catena == catena.value)
     righe = await session.execute(query.order_by(distanza, Offer.id).limit(limite))

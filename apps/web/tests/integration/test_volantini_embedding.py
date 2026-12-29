@@ -1,11 +1,13 @@
 """Embedding delle offerte (ticket 03 della chat): a fine `matching_volantino`, nel `Job`
 `embedding_offerte` e nella pianificazione notturna. Incorporatore finto, nessuna rete."""
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from spesometro_core.provider.finto import IncorporatoreFinto
 from spesometro_db.embedding import TIPO_EMBEDDING_OFFERTE, accoda_embedding
+from spesometro_db.volantini import accoda_matching_se_finito
+from spesometro_web.salvataggio import _pulizie
 from spesometro_web.storage import StorageFinto
 
 from apps.web.tests.integration.aiuti_volantini import (
@@ -48,6 +50,36 @@ async def test_a_fine_matching_le_offerte_del_volantino_hanno_l_embedding(
     assert matching["risultato"]["embedding_offerte"] == 2
     # Nessuna zona grigia: il costo è solo quello dell'embedding.
     assert Decimal(matching["risultato"]["costo_usd"]) > 0
+
+
+async def test_la_passata_oraria_azzera_gli_embedding_e_un_nuovo_abbinamento_non_li_rimette(
+    fabbrica: Fabbrica, storage_volantini: StorageFinto
+) -> None:
+    flyer_id = await volantino_in_estrazione(fabbrica, storage_volantini, pagine=1)
+    incorporatore = IncorporatoreFinto()
+    letta = [risposta_pagina(offerta("Latte"))]
+    w, _ = worker(fabbrica, storage_volantini, letta, incorporatore=incorporatore)
+    await esegui_tutto(w)
+
+    async def passata(adesso: datetime) -> list[bool]:
+        await _pulizie(
+            session_factory=fabbrica,
+            storage=storage_volantini,
+            storage_volantini=storage_volantini,
+            adesso=adesso,
+        )
+        return [o["ha"] for o in await righe(fabbrica, CON_EMBEDDING)]
+
+    # Il volantino vale fino al 29/11: le 23:30 UTC di quel giorno sono già il 30 in Italia.
+    assert await passata(datetime(2026, 11, 29, 22, 30, tzinfo=UTC)) == [True]
+    scaduto = datetime(2026, 11, 29, 23, 30, tzinfo=UTC)
+    assert await passata(scaduto) == [False]
+
+    assert await accoda_matching_se_finito(fabbrica, user_id=UID, flyer_id=flyer_id)
+    w, _ = worker(fabbrica, storage_volantini, incorporatore=incorporatore, adesso=scaduto)
+    assert await esegui_tutto(w) == 1
+    assert [o["ha"] for o in await righe(fabbrica, CON_EMBEDDING)] == [False]
+    assert len(incorporatore.chiamate) == 1
 
 
 async def test_un_errore_dell_embedding_non_fa_fallire_il_matching(
