@@ -7,7 +7,7 @@ import io
 import os
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageOps
 from spesometro_core.riduzione_immagine import (
     FETTE_MAX,
     LATO_MAX_PX,
@@ -73,8 +73,8 @@ def test_oltre_il_massimo_errore_tipizzato_scontrino_troppo_lungo() -> None:
 
 
 def test_larghezza_ridotta_prima_di_contare_le_fette() -> None:
-    # 3080 x 12000 -> 1540 x 6000 dopo la riduzione di larghezza: 5 fette, non troppo lungo.
-    fette = fette_scontrino(_codifica(Image.new("RGB", (3080, 12000), (255, 255, 255))))
+    # 2310 x 9000 -> 1540 x 6000 dopo la riduzione di larghezza: 5 fette, non troppo lungo.
+    fette = fette_scontrino(_codifica(Image.new("RGB", (2310, 9000), (255, 255, 255))))
 
     assert len(fette) == 5
     assert all(f.larghezza == LATO_MAX_PX for f in fette)
@@ -153,3 +153,37 @@ def test_nessun_metadato_in_uscita_e_orientamento_exif_applicato() -> None:
 def test_file_non_immagine_da_errore_gia_esistente() -> None:
     with pytest.raises(ErroreImmagine, match="non è un'immagine"):
         fette_scontrino(b"questo non e' un file immagine")
+
+
+# --- Foto da telefono: decodificate quanto serve alla larghezza (S5-13) -----------------------
+
+
+def _foto(larghezza: int, altezza: int, orientamento: int = 1) -> bytes:
+    grana = Image.effect_noise((larghezza // 16, altezza // 16), 40).resize((larghezza, altezza))
+    exif = Image.Exif()
+    exif[0x0112] = orientamento
+    return _codifica(grana.convert("RGB"), "JPEG", quality=80, exif=exif)
+
+
+@pytest.mark.parametrize("orientamento", [1, 6], ids=["dritta", "ruotata"])
+def test_una_foto_da_12_mpx_e_decodificata_per_intero(orientamento: int) -> None:
+    # Il telefono salva la foto in orizzontale e scrive la rotazione nell'EXIF.
+    foto = _foto(4032, 3024, orientamento)
+    attesa = ImageOps.exif_transpose(_apri(foto)).convert("RGB")
+    altezza = round(attesa.height * LATO_MAX_PX / attesa.width)
+    attesa = attesa.resize((LATO_MAX_PX, altezza), Image.Resampling.LANCZOS)
+
+    fette = fette_scontrino(foto)
+
+    assert {f.larghezza for f in fette} == {LATO_MAX_PX}
+    prima = attesa.crop((0, 0, LATO_MAX_PX, fette[0].altezza))
+    assert fette[0].jpeg == _codifica(prima, "JPEG", quality=85)
+
+
+@pytest.mark.parametrize("orientamento", [1, 6], ids=["dritta", "ruotata"])
+def test_una_foto_da_48_mpx_conserva_la_larghezza_piena(orientamento: int) -> None:
+    misure = (6000, 8000) if orientamento == 1 else (8000, 6000)
+
+    fette = fette_scontrino(_foto(*misure, orientamento))
+
+    assert {f.larghezza for f in fette} == {LATO_MAX_PX}

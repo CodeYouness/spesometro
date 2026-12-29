@@ -17,7 +17,8 @@ QUALITA_JPEG = 85
 
 
 class ErrorePdf(Exception):
-    """Il file non si legge come PDF (corrotto, cifrato, vuoto). Il messaggio è per l'utente."""
+    """Il file non si legge come PDF (corrotto, cifrato, vuoto) o ha una pagina senza dimensioni.
+    Il messaggio è per l'utente."""
 
 
 class TroppePagine(Exception):
@@ -50,6 +51,8 @@ def rasterizza_pdf(
 def _pagina(pagina: pdfium.PdfPage, lato_max: int) -> bytes:
     try:
         larghezza, altezza = pagina.get_size()  # in punti (1/72 di pollice)
+        if min(larghezza, altezza) <= 0:
+            raise ErrorePdf("pagina senza dimensioni")
         bitmap = pagina.render(scale=lato_max / max(larghezza, altezza))
         immagine = bitmap.to_pil().convert("RGB")
     finally:

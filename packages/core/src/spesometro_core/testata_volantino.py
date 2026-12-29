@@ -5,6 +5,7 @@ vive nel `risultato` del `Job` di preparazione; il `Flyer` nasce solo dalla conf
 da `leggi_conferma`. Nessun database; il `Provider` arriva da fuori.
 """
 
+import asyncio
 import json
 import time
 from dataclasses import dataclass
@@ -174,7 +175,7 @@ async def proponi_testata(provider: Provider, prima_pagina: bytes) -> EsitoTesta
     non valido danno `testata` `None` col costo pagato: la testata si compila a mano. Errori
     dell'immagine e dell'SDK salgono così come sono."""
     inizio = time.perf_counter()
-    immagine = riduci_immagine(prima_pagina)
+    immagine = await asyncio.to_thread(riduci_immagine, prima_pagina)
     risposta = await provider.genera([immagine.jpeg], PROMPT_TESTATA, json_schema_testata())
     costo = costo_usd(risposta.modello, risposta.token_ingresso, risposta.token_uscita)
     testata: TestataProposta | None = None

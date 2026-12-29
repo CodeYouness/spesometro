@@ -2,6 +2,11 @@
 
 Sempre ricodificata (anche se già nei limiti): prima l'orientamento EXIF, poi nessun metadato
 viene riportato in uscita. Nessun legame con upload o provider (lo fa il ticket 08).
+
+Memoria (ADR 0044): fino a `PIXEL_PER_INTERO` ogni immagine si decodifica per intero. Oltre, un
+JPEG si decodifica già ridotto (1/2, 1/4, 1/8), mai sotto la misura che serve all'uscita, e il
+tetto vale sul risultato; PNG e WEBP non possono e sono respinti. Le trasparenze si
+compongono su bianco dopo la riduzione, a immagine piccola.
 """
 
 import io
@@ -17,11 +22,13 @@ QUALITA_INIZIALE = 85
 QUALITA_MINIMA = 60
 PASSO_QUALITA = 5
 PASSO_RIDUZIONE = 0.85
-PIXEL_MAX = 50_000_000
+PIXEL_MAX = 50_000_000  # JPEG, dopo la riduzione in decodifica
+PIXEL_PER_INTERO = 30_000_000  # tetto di PNG e WEBP; sopra, un JPEG si riduce in decodifica
 SOVRAPPOSIZIONE_PX = 100
 FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
-_MESSAGGIO_TROPPI_PIXEL = f"immagine con troppi pixel (massimo {PIXEL_MAX})"
+# I valori EXIF che scambiano larghezza e altezza.
+_ORIENTAMENTI_DI_LATO = frozenset({5, 6, 7, 8})
 
 
 class ErroreImmagine(ValueError):
@@ -40,11 +47,9 @@ class ImmagineRidotta:
 
 
 def riduci_immagine(dati: bytes) -> ImmagineRidotta:
-    immagine = _carica(dati)
-    immagine = ImageOps.exif_transpose(immagine)
-    immagine = _in_rgb_su_bianco(immagine)
+    immagine = _carica(dati, serve=(LATO_MAX_PX, LATO_MAX_PX))
     immagine.thumbnail((LATO_MAX_PX, LATO_MAX_PX))  # mai ingrandisce
-    return _codifica_entro_il_peso(immagine)
+    return _codifica_entro_il_peso(_su_bianco(immagine))
 
 
 def fette_scontrino(dati: bytes) -> list[ImmagineRidotta]:
@@ -53,12 +58,12 @@ def fette_scontrino(dati: bytes) -> list[ImmagineRidotta]:
     Larghezza portata a `LATO_MAX_PX` senza mai ingrandire; fette alte al più `LATO_MAX_PX`,
     con altezze uniformi. Oltre `FETTE_MAX` fette: `ErroreScontrinoTroppoLungo`.
     """
-    immagine = _carica(dati)
-    immagine = ImageOps.exif_transpose(immagine)
-    immagine = _in_rgb_su_bianco(immagine)
+    # Qui conta solo la larghezza: l'altezza si taglia a fette.
+    immagine = _carica(dati, serve=(LATO_MAX_PX, 1))
     if immagine.width > LATO_MAX_PX:
         altezza = max(1, round(immagine.height * LATO_MAX_PX / immagine.width))
         immagine = immagine.resize((LATO_MAX_PX, altezza), Image.Resampling.LANCZOS)
+    immagine = _su_bianco(immagine)
 
     totale = immagine.height
     if totale <= LATO_MAX_PX:
@@ -90,18 +95,29 @@ def _codifica_entro_il_peso(immagine: Image.Image) -> ImmagineRidotta:
         immagine = immagine.resize((larghezza, altezza), Image.Resampling.LANCZOS)
 
 
-def _carica(dati: bytes) -> Image.Image:
+def _carica(dati: bytes, *, serve: tuple[int, int]) -> Image.Image:
+    """L'immagine dritta e pronta da ridurre: RGB, oppure RGBA o LA se ha trasparenze. `serve`
+    sono larghezza e altezza minime, viste da dritta, che la decodifica deve lasciare."""
     # Pillow, di default, non tollera i file troncati: li segnala con OSError al caricamento.
     immagine = _apri(dati)
-    if immagine.width * immagine.height > PIXEL_MAX:
-        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL)
+    massimo = PIXEL_PER_INTERO
+    if immagine.format == "JPEG" and immagine.width * immagine.height > PIXEL_PER_INTERO:
+        massimo = PIXEL_MAX
+        di_lato = immagine.getexif().get(0x0112) in _ORIENTAMENTI_DI_LATO
+        immagine.draft("RGB", (serve[1], serve[0]) if di_lato else serve)
+    if immagine.width * immagine.height > massimo:
+        raise _troppi_pixel(massimo)
     try:
         immagine.load()
     except Image.DecompressionBombError as errore:
-        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL) from errore
+        raise _troppi_pixel(massimo) from errore
     except (OSError, SyntaxError, ValueError) as errore:
         raise ErroreImmagine("immagine corrotta o troncata") from errore
-    return immagine
+    return _riducibile(ImageOps.exif_transpose(immagine))
+
+
+def _troppi_pixel(massimo: int) -> ErroreImmagine:
+    return ErroreImmagine(f"immagine con troppi pixel (massimo {massimo})")
 
 
 def formato_ammesso(dati: bytes) -> str | None:
@@ -120,7 +136,7 @@ def formato_ammesso(dati: bytes) -> str | None:
 def _apri(dati: bytes) -> Image.Image:
     """Apre l'immagine leggendo l'intestazione e controlla che il formato sia ammesso.
 
-    Il limite è `PIXEL_MAX`, non quello di Pillow: il suo DecompressionBombWarning (sopra
+    Il limite è quello di `_carica`, non quello di Pillow: il suo DecompressionBombWarning (sopra
     ~89 Mpx) non deve uscire; oltre ~178 Mpx Pillow solleva un errore, stesso messaggio.
     """
     try:
@@ -130,7 +146,7 @@ def _apri(dati: bytes) -> Image.Image:
     except (UnidentifiedImageError, OSError) as errore:
         raise ErroreImmagine("il file non è un'immagine riconoscibile") from errore
     except Image.DecompressionBombError as errore:
-        raise ErroreImmagine(_MESSAGGIO_TROPPI_PIXEL) from errore
+        raise _troppi_pixel(PIXEL_MAX) from errore
     if immagine.format not in FORMATI_AMMESSI:
         raise ErroreImmagine(f"formato non ammesso: {immagine.format} (solo JPEG, PNG, WebP)")
     return immagine
@@ -142,13 +158,22 @@ def _codifica(immagine: Image.Image, qualita: int) -> bytes:
     return buffer.getvalue()
 
 
-def _in_rgb_su_bianco(immagine: Image.Image) -> Image.Image:
-    """Appiattisce le trasparenze su bianco e porta ogni modalità a RGB (compatibile con JPEG)."""
+def _riducibile(immagine: Image.Image) -> Image.Image:
+    """Una modalità che Pillow riduce mediando i pixel: con la tavolozza o a un bit prenderebbe
+    il pixel più vicino, e il testo si rovinerebbe. RGBA e LA restano: la riduzione pesa già il
+    colore con la trasparenza."""
     if immagine.mode == "P" and "transparency" in immagine.info:
-        immagine = immagine.convert("RGBA")
+        return immagine.convert("RGBA")
     if immagine.mode in ("RGBA", "LA"):
-        immagine = immagine.convert("RGBA")
-        fondo = Image.new("RGB", immagine.size, (255, 255, 255))
-        fondo.paste(immagine, mask=immagine.getchannel("A"))
-        return fondo
+        return immagine
     return immagine.convert("RGB")
+
+
+def _su_bianco(immagine: Image.Image) -> Image.Image:
+    """Le trasparenze appiattite su bianco: RGB, compatibile con JPEG."""
+    if immagine.mode not in ("RGBA", "LA"):
+        return immagine
+    immagine = immagine.convert("RGBA")
+    fondo = Image.new("RGB", immagine.size, (255, 255, 255))
+    fondo.paste(immagine, mask=immagine.getchannel("A"))
+    return fondo
