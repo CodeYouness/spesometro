@@ -91,7 +91,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-9 | La sessione regge ai deploy: tabella `sessione_accesso`, cookie a 30 giorni (ADR 0042; migrazione 0010) | 2 h | fatto (29/12): PR #54, unita con la #55 | — |
 | S5-10 | Indice dei prezzi personale: pagina `/prezzi`, stesso prodotto nella stessa catena, 8 settimane contro 8 (ADR 0043; nessuna migrazione) | 3 h | fatto (29/12): PR #55, unita con la #54 | — |
 | S5-11 | Grafico generale su `/prezzi`: una barra con le voci aumentate, uguali e calate, anche senza percentuale | 1 h | fatto (29/12): PR #57 | — |
-| S5-12 | Tetti e quote alla conferma: 1 $ per utente (coda compresa), allarme a 5 $ che ferma anche il worker, quote al giorno, limiti della chat per tutti, costo dei tentativi (ADR 0030, precisazione del 29/12; nessuna migrazione) | 16–18 h | in corso (29/12): PR #58 | — |
+| S5-12 | Tetti e quote alla conferma: 1 $ per utente (coda compresa), allarme a 5 $ che ferma anche il worker, quote al giorno, limiti della chat per tutti, costo dei tentativi (ADR 0030, precisazione del 29/12; nessuna migrazione) | 16–18 h | fatto (29/12): PR #58 | — |
 
 ## Facoltativi
 
