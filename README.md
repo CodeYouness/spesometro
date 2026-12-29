@@ -2,6 +2,17 @@
 
 [![CI](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/CodeYouness/spesometro/actions/workflows/ci.yml)
 
+> **English summary.** The rest of this README, the code and the commit history are in Italian.
+>
+> Spesometro is a grocery assistant for one household. It reads photos of receipts and supermarket flyers (Lidl, Eurospin, Coop), builds a history of the prices the household really pays, estimates what is running out at home and proposes a shopping list split by store. The list has no effect until the user approves it. It runs at [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com); registration is closed and a demo account with synthetic data is available on request.
+>
+> - **The model reads, the code decides.** A vision model extracts receipts and flyer pages as schema-validated JSON, and a text model matches receipt lines to products. Reference prices, stock levels, the "good deal" verdict and the choice of store are pure, tested functions in [`packages/core`](packages/core/src/spesometro_core/), with no model call.
+> - **Human approval.** The list is a fixed [LangGraph workflow](apps/web/src/spesometro_web/lista/grafo.py) that stops at an `interrupt()`, checkpoints to Postgres and survives a deploy. It is a workflow with approval, not an autonomous agent.
+> - **One process, one database.** NiceGUI mounted on FastAPI, an asyncio worker and a job queue in Postgres (`FOR UPDATE SKIP LOCKED`, leases, retries, cost recorded per job), `pg_trgm` for fuzzy matching, pgvector for search in the flyers, Alembic migrations, Docker image deployed on Railway (EU).
+> - **Evaluation that states its limits.** Product matching was measured with repeated runs, because a single run looked like 85% F1 while six runs gave 72% ± 14. Raising the model's reasoning effort gave 86% ± 3.5 at about twice the cost, and the configuration was chosen for its stability. The golden set is small: 10 receipts of one household, 78 lines, and the F1 is pairwise over 14 same-product pairs, so a single pair moves it by three to six points. Stock, verdict and basket are measured on simulated households. Details in [section 5](#5-valutazione) and in the [final report](eval/reports/report-finale-2026-12-09.md).
+> - **Tests.** About 2,200 unit tests run offline on recorded cassettes, and about 840 integration tests run against a throwaway Postgres; both run in [CI](.github/workflows/ci.yml).
+> - **How it was written.** Final project of Boolean's AI Engineering master (December 2026), written with an AI coding assistant (Claude Code) from a written spec, with one short decision record per choice ([docs/adr/](docs/adr/README.md)). The method is in [docs/ai-workflow.md](docs/ai-workflow.md).
+
 > **Guida rapida.** L'app è su [spesometro.younesslijassi.com](https://spesometro.younesslijassi.com) e si entra con un account demo, su richiesta all'autore. Per farsi un'idea in dieci minuti:
 >
 > 1. il [percorso di 5 minuti](#percorso-di-5-minuti) sull'app, che finisce sulla pagina `/come-funziona`;
@@ -163,6 +174,8 @@ La chat ha cinque tool, tutti **in sola lettura**: acquisti, offerte valide, con
 
 **Un giro solo.** I numeri di estrazione della tabella vengono da un giro di `make eval`. Tra un giro e l'altro il tasso di cifre errate di Haiku cambia molto: 16,8% ± 17,0 su 3 giri il 5/12 (da 4,8% a 36,2%), 21,9% l'8/12, 29,4% il 9/12. Il bootstrap ricampiona gli scontrini di un giro e non copre questa varianza tra giri: l'incertezza vera è più larga dell'intervallo in tabella.
 
+**F1 prodotto su 14 coppie.** L'F1 del matching è a coppie: conta le coppie di righe che sono lo stesso prodotto. Nelle 78 righe del golden set i prodotti distinti sono 60 e solo 9 tornano più di una volta: le coppie attese sono **14** (47 per il gruppo). Una coppia sbagliata in più o una mancata sposta l'F1 di 3–6 punti: tra 84,8% e 93,3% ci sono tre coppie. Il risultato solido dei 6 giri è la variabilità, scesa da 59–85% (`medium`) a 85–93% (`xhigh`), più della differenza tra le medie.
+
 **Matching senza modello.** Il 14,1% del report non è un F1: è la quota di righe risolte senza chiamare il modello (regole «non prodotto» 9,0%, alias 5,1%, trigrammi 0,0%). Il golden set parte da un catalogo quasi vuoto, quindi i trigrammi non trovano candidati buoni e il 76,9% delle righe finisce al modello come «prodotto nuovo»; la quota senza modello dovrebbe crescere con gli alias, ma su 10 scontrini resta bassa.
 
 **Magazzino e baseline.** Una baseline che dice sempre «in casa» ha un'accuratezza più alta dell'app (90,8% contro 82,9%), perché il giorno della misura è finito circa un gruppo su dieci. Per questo l'accuratezza non è la metrica giusta: a chi fa la spesa serve sapere cosa manca, e la baseline non trova nessun prodotto finito (recall 0%), mentre l'app ne trova 8 su 10. Il prezzo è nei falsi allarmi: due «probabilmente finito» su tre sono ancora in casa, molti al livello 0, dove la stima viene da una durata tipica e non dai consumi della famiglia.
@@ -217,7 +230,7 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 
 ### Deploy
 
-L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy ricarica le pagine aperte e interrompe le estrazioni in corso. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
+L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, test di integrazione su un Postgres usa e getta, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy ricarica le pagine aperte e interrompe le estrazioni in corso. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
 
 ### Backup e ripristino
 
@@ -236,7 +249,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 | Notebook di forecasting (statsforecast, Chronos-2, Timestral) | no |
 | Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
 | Test Playwright sulle pagine critiche (§7, rischio 13) | no: test delle pagine col plugin `user` di NiceGUI, senza browser |
-| CI con mypy e test di integrazione (§8) | no: la CI esegue ruff, i test unitari con cassette e la build dell'immagine; i test di integrazione su Postgres girano in locale |
+| CI con mypy e test di integrazione (§8) | in parte: la CI esegue ruff, i test unitari con cassette, i test di integrazione su un Postgres usa e getta (dal 29/12) e la build dell'immagine; mypy no |
 | Immagine su GHCR (§8) | no: Railway costruisce dal Dockerfile |
 | `apps/worker` e `apps/bot` separati (§7) | no: coda e ricalcolo notturno vivono in `apps/web`, nello stesso processo; il bot non è stato fatto |
 | LangChain (§7) | no: solo LangGraph e LangSmith; i modelli passano dal `Provider` proprio ([ADR 0012](docs/adr/0012-provider-proprio.md)) |
@@ -278,7 +291,7 @@ L'app risponde su `http://localhost:8000`; `/health` dice se è viva e se il dat
 uv run pytest            # senza rete e senza chiavi: le chiamate ai modelli sono cassette registrate
 uv run ruff check .
 uv run ruff format --check .
-uv run pytest -m integration   # Postgres usa e getta in Docker, fuori dal default e dalla CI
+uv run pytest -m integration   # Postgres usa e getta in Docker: fuori dal default, in CI nel job `integration`
 ```
 
 ### Come è stato scritto

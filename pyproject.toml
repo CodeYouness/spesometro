@@ -35,7 +35,7 @@ addopts = "--import-mode=importlib -m 'not integration' -p nicegui.testing.user_
 main_file = "apps/web/tests/nicegui_main.py"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
-markers = ["integration: richiede un Postgres usa e getta in Docker (fuori dal default e dalla CI)"]
+markers = ["integration: richiede un Postgres usa e getta in Docker (fuori dal default; in CI nel job `integration`)"]
 
 [tool.ruff]
 line-length = 100
