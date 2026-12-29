@@ -92,7 +92,7 @@ class Prova:
         self.registrazioni += 1
         return await self.http.post(
             "/register",
-            headers={"X-Forwarded-For": f"203.0.113.9, {da or f'indirizzo-{self.registrazioni}'}"},
+            headers={"X-Forwarded-For": f"100.0.1.9, {da or f'indirizzo-{self.registrazioni}'}"},
             json={"client_name": "Claude", "redirect_uris": list(ritorni or (RITORNO,))} | campi,
         )
 
@@ -205,13 +205,13 @@ async def test_la_registrazione_da_solo_client_pubblici(fabbrica: Fabbrica) -> N
 async def test_ogni_indirizzo_registra_cinque_client_l_ora(fabbrica: Fabbrica) -> None:
     async with Prova(fabbrica).accesa() as p:
         for _ in range(REGISTRAZIONI_PER_INDIRIZZO):
-            assert (await p.registra(da="198.51.100.1")).status_code == 201
-        rifiutata = await p.registra(da="198.51.100.1")
+            assert (await p.registra(da="100.0.0.1")).status_code == 201
+        rifiutata = await p.registra(da="100.0.0.1")
         assert rifiutata.status_code == 429
         assert rifiutata.headers["retry-after"] == "3600"
-        assert (await p.registra(da="198.51.100.2")).status_code == 201
+        assert (await p.registra(da="100.0.0.2")).status_code == 201
         p.orologio.avanti = timedelta(hours=1, seconds=1)
-        assert (await p.registra(da="198.51.100.1")).status_code == 201
+        assert (await p.registra(da="100.0.0.1")).status_code == 201
 
 
 async def test_un_tetto_comune_alle_registrazioni_conta_solo_quelle_ammesse(
@@ -219,7 +219,7 @@ async def test_un_tetto_comune_alle_registrazioni_conta_solo_quelle_ammesse(
 ) -> None:
     async with Prova(fabbrica).accesa() as p:
         for _ in range(REGISTRAZIONI_L_ORA):  # quasi tutte rifiutate: un indirizzo solo
-            await p.registra(da="198.51.100.1")
+            await p.registra(da="100.0.0.1")
         for _ in range(REGISTRAZIONI_L_ORA - REGISTRAZIONI_PER_INDIRIZZO):
             assert (await p.registra()).status_code == 201
         assert (await p.registra()).status_code == 429

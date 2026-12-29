@@ -9,9 +9,10 @@ Tre conteggi in 15 minuti (rifiniture 03, 9/12; S5-16):
 
 Il tentativo si conta prima della verifica (`prenota`) e il posto si restituisce solo se l'accesso
 riesce o se il servizio non ha giudicato la password: ogni altra uscita, annullamento compreso, lo
-lascia contato. Per email c'è un tentativo in corso alla volta, e chi aspetta è al più
-`MASSIMO_IN_ATTESA` in tutto: gli altri sanno subito di dover riprovare, e non contano perché
-non arrivano alla verifica.
+lascia contato. Per email c'è una verifica in corso alla volta; chi aspetta non occupa l'email, ed
+è al più `MASSIMO_IN_ATTESA` in tutto: gli altri sanno subito di dover riprovare, e non contano
+perché non arrivano alla verifica. Senza un indirizzo riconosciuto (`indirizzo.py`) i conteggi per
+coppia e per indirizzo non si applicano.
 
 Un solo processo e un solo worker (SPEC §7): lo stato vive qui, in un'istanza creata
 una volta in `main.py` e iniettata; ogni test ne crea una nuova.
@@ -104,8 +105,11 @@ class LimiteTentativi:
         self._indirizzi: _Finestre[str] = _Finestre(massimo_chiavi)
         self._email: _Finestre[str] = _Finestre(massimo_chiavi)
         self._in_corso: dict[str, Posto] = {}
+        self._in_attesa: dict[int, Posto] = {}
 
     def bloccato(self, indirizzo: str, email: str, adesso: datetime) -> bool:
+        if not indirizzo:  # indirizzo non riconosciuto: restano l'attesa per email e i tetti
+            return False
         coppia = (indirizzo, normalizza_email(email))
         return (
             self._indirizzi.quanti(indirizzo, adesso) >= MAX_PER_INDIRIZZO
@@ -118,17 +122,34 @@ class LimiteTentativi:
         email = normalizza_email(email)
         if self.bloccato(indirizzo, email, adesso):
             return Rifiuto.TROPPI
-        if email in self._in_corso:
-            return Rifiuto.IN_CORSO
         attesa = self._attesa(email, adesso)
-        in_attesa = sum(p.attesa_s > 0 for p in self._in_corso.values())
-        if attesa and in_attesa >= MASSIMO_IN_ATTESA:
+        if attesa:
+            if len(self._in_attesa) >= MASSIMO_IN_ATTESA:
+                return Rifiuto.IN_CORSO
+        elif email in self._in_corso:
             return Rifiuto.IN_CORSO
-        posto = self._in_corso[email] = Posto(indirizzo, email, adesso, attesa)
-        self._coppie.segna((indirizzo, email), adesso)
-        self._indirizzi.segna(indirizzo, adesso)
+        posto = Posto(indirizzo, email, adesso, attesa)
+        if attesa:
+            self._in_attesa[id(posto)] = posto
+        else:
+            self._in_corso[email] = posto
+        if indirizzo:
+            self._coppie.segna((indirizzo, email), adesso)
+            self._indirizzi.segna(indirizzo, adesso)
         self._email.segna(email, adesso)
         return posto
+
+    def inizia(self, posto: Posto) -> bool:
+        """Finita l'attesa, il tentativo passa alla verifica. L'email si tiene solo da qui, per
+        il tempo della verifica: chi aspetta non la occupa. `False` se un altro la sta provando
+        in questo momento, e allora il tentativo non conta."""
+        if self._in_attesa.pop(id(posto), None) is None:
+            return True  # senza attesa: l'email è già sua da `prenota`
+        if posto.email in self._in_corso:
+            self.restituisci(posto)
+            return False
+        self._in_corso[posto.email] = posto
+        return True
 
     def _attesa(self, email: str, adesso: datetime) -> float:
         oltre = self._email.quanti(email, adesso) - ERRORI_PRIMA_DELL_ATTESA
@@ -148,7 +169,9 @@ class LimiteTentativi:
 
     def concludi(self, posto: Posto) -> None:
         """L'email può provare di nuovo. Non tocca i conteggi."""
-        self._in_corso.pop(posto.email, None)
+        self._in_attesa.pop(id(posto), None)
+        if self._in_corso.get(posto.email) is posto:
+            del self._in_corso[posto.email]
 
     def indirizzi_tracciati(self) -> set[str]:
         return self._indirizzi.chiavi()

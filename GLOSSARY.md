@@ -14,8 +14,12 @@ _Avoid_: account (è la credenziale, non il profilo), registrazione (non esiste:
 Il `User` con cui chi non ha un account proprio prova l'app, riconosciuto da `DEMO_USER_ID`; il suo storico è sintetico, scritto da `python -m spesometro_db.demo` (scenario deterministico, date relative al giorno del seed) e dichiarato nel README e in `/privacy` (ADR 0028).
 _Avoid_: utente di test, dati di esempio
 
+**conto bloccato**:
+Un `User` con `bloccato_il` impostato: non entra, le sue sessioni si chiudono entro due minuti, i suoi `Job` restano in coda senza essere eseguiti e i suoi collegamenti non valgono. Nel codice «conto» è il `User` visto dal lato dell'accesso (`conti.py`).
+_Avoid_: utente sospeso, ban
+
 **`collegamento`**:
-Il permesso dato da un `User` a un assistente (per esempio Claude) di usare gli strumenti del connettore MCP a suo nome; si toglie da «Assistenti collegati».
+Il permesso dato da un `User` a un assistente (per esempio Claude) di usare gli strumenti del connettore MCP a suo nome; si toglie da «Assistenti collegati». Vale al più 180 giorni dal consenso, poi serve ricollegare.
 _Avoid_: integrazione, sessione
 
 ### Catalogo

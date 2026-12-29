@@ -118,3 +118,37 @@ def test_chi_aspetta_ha_un_tetto_comune() -> None:
 
     assert limite.prenota("nuovo", f"u{MASSIMO_IN_ATTESA}@b.it", T0) is Rifiuto.IN_CORSO
     assert _prenota(limite, "nuovo", "senza-errori@b.it").attesa_s == 0
+
+
+def test_chi_aspetta_non_occupa_l_email() -> None:
+    limite = LimiteTentativi()
+    for i in range(10):
+        _fallito(limite, f"indirizzo-{i}", "a@b.it")
+    in_attesa = _prenota(limite, "lontano", "a@b.it")
+    assert in_attesa.attesa_s > 0
+
+    suo = _prenota(limite, "casa", "a@b.it")  # anche lui aspetta, ma non viene respinto
+    assert limite.inizia(suo)
+
+    assert not limite.inizia(in_attesa)  # una verifica alla volta per email
+    limite.concludi(in_attesa)
+    limite.concludi(suo)
+    assert limite.inizia(_prenota(limite, "casa", "a@b.it"))
+
+
+def test_senza_un_indirizzo_riconosciuto_non_ci_sono_blocchi_per_indirizzo() -> None:
+    limite = LimiteTentativi()
+    for i in range(MAX_PER_INDIRIZZO + 5):
+        _fallito(limite, "", f"u{i}@b.it")
+
+    assert not limite.bloccato("", "nuova@b.it", T0)
+    assert limite.indirizzi_tracciati() == set()
+    assert limite.coppie_tracciate() == set()
+
+
+def test_senza_indirizzo_resta_l_attesa_per_email() -> None:
+    limite = LimiteTentativi()
+    for _ in range(10):
+        _fallito(limite, "", "a@b.it")
+
+    assert _prenota(limite, "", "a@b.it").attesa_s > 0

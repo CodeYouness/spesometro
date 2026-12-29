@@ -118,7 +118,13 @@ class ControlloSessioni:
         prima = self._voci.pop(chiave, None)
         if isinstance(esito, Guasto):
             self._guasto_dal = self._guasto_dal or adesso
-            riuscito_il = self._guasto_dal if prima is None else prima.riuscito_il
+            # Mai prima dell'inizio del guasto: chi torna dopo ore non paga il tempo in cui
+            # non c'era.
+            riuscito_il = (
+                self._guasto_dal
+                if prima is None
+                else max(prima.riuscito_il, self._guasto_dal - VALIDITA_ESITO)
+            )
         else:
             self._guasto_dal = None
             riuscito_il = adesso

@@ -36,7 +36,7 @@ class LimiteRegistrazioni:
         adesso = self._orologio()
         return (
             not self._tutte.piena(_TUTTI, adesso)
-            and self._per_indirizzo.ammetti(indirizzo, adesso)
+            and (not indirizzo or self._per_indirizzo.ammetti(indirizzo, adesso))
             and self._tutte.ammetti(_TUTTI, adesso)
         )
 

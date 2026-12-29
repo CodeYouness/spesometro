@@ -109,6 +109,16 @@ async def test_chi_torna_durante_un_guasto_non_ricomincia_la_mezz_ora(prova: Pro
     assert await prova.controllo.stato("mai-vista") is StatoSessione.NON_DISPONIBILE
 
 
+async def test_chi_torna_dopo_ore_e_trova_un_guasto_appena_nato_non_e_respinto(
+    prova: Prova,
+) -> None:
+    assert await prova.controllo.stato("s") is StatoSessione.VALIDA
+    prova.adesso += LIMITE_SENZA_CONTROLLO * 3
+    prova.archivio.guasto = True
+
+    assert await prova.controllo.stato("s") is StatoSessione.NON_VERIFICATA
+
+
 async def test_dopo_l_uscita_non_si_ripristina(prova: Prova) -> None:
     assert await prova.controllo.ripristina("s") == APERTA
     assert await prova.controllo.elimina("s")

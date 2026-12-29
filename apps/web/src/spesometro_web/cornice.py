@@ -200,8 +200,7 @@ def _ricontrolla_la_sessione() -> None:
         stato = await controllo.stato(id_sessione)
         if stato is StatoSessione.CHIUSA:
             await controllo.chiudi(id_sessione, sessione)
-        elif stato is StatoSessione.NON_DISPONIBILE:
-            chiudi_schede(id_sessione)  # la sessione resta: tornato il database si rientra
+        # Database non raggiungibile: la scheda resta com'è, con ciò che la persona stava scrivendo.
 
     ui.timer(INTERVALLO_RICONTROLLO_S, ricontrolla, immediate=False).mark("ricontrollo-sessione")
 

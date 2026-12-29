@@ -129,6 +129,8 @@ async def test_col_database_giu_da_mezz_ora_servizio_non_disponibile_e_la_sessio
     await _entra(user)
     archivio = app.state.archivio_di_test
     archivio.guasto = True
+    _passa(VALIDITA_ESITO)
+    assert (await user.http_client.get("/altra")).status_code == 200  # il guasto comincia qui
     _passa(LIMITE_SENZA_CONTROLLO)
 
     risposta = await user.http_client.get("/altra")

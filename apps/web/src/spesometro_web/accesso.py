@@ -61,6 +61,8 @@ async def accedi(
     try:
         if posto.attesa_s:
             await aspetta(posto.attesa_s)
+        if not limite.inizia(posto):
+            return TentativoInCorso()
         esito = await _verifica(email, password, supabase=supabase, ammesso=ammesso)
         # Il posto torna solo qui: un errore imprevisto o un annullamento lo lasciano contato.
         if isinstance(esito, Riuscito):

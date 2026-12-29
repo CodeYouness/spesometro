@@ -112,12 +112,12 @@ async def test_un_tentativo_gia_in_corso_ha_un_messaggio_proprio(user: User) -> 
 
 
 async def test_l_indirizzo_del_login_e_l_ultima_voce_dell_intestazione(user: User) -> None:
-    user.http_client.headers["X-Forwarded-For"] = "198.51.100.7, 203.0.113.9"
+    user.http_client.headers["X-Forwarded-For"] = "100.0.0.7, 100.0.1.9"
     await user.open("/login")
 
     await _entra(user, "indirizzo")
 
-    await user.should_see("203.0.113.9")
+    await user.should_see("100.0.1.9")
 
 
 async def test_dopo_il_login_si_torna_alla_pagina_richiesta(user: User) -> None:
