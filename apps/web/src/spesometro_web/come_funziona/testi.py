@@ -116,6 +116,7 @@ def guardrail(limiti: Limiti) -> tuple[str, ...]:
 
 
 _ALTRI_GUARDRAIL = (
+    "Un caricamento pesa al massimo 40 MB in tutto: 5 MB per foto, 25 MB per un PDF.",
     "Lo schema dell'estrazione non chiede dati di pagamento; codici fiscali e numeri di carta "
     "letti per sbaglio sono cancellati prima di salvare o tracciare.",
     "Le tracce delle chiamate ai modelli non contengono input né output.",
