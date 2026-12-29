@@ -30,6 +30,23 @@ jobs:
       - run: uv run pytest
       - run: shellcheck scripts/backup.sh
 
+  # I test sul database (coda, isolamento tra utenti, tool della chat): `conftest.py` avvia da
+  # solo un Postgres usa e getta in Docker, che i runner hanno già.
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.13.6"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: docker pull pgvector/pgvector:pg17
+      - run: uv run pytest -m integration
+
   # L'immagine che Railway costruisce a ogni merge su main: se non si costruisce, si scopre qui.
   docker:
     runs-on: ubuntu-latest
