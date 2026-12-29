@@ -95,7 +95,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-13 | Caricamenti e coda con più utenti: 40 MB e sessione controllati dal server, immagini grandi decodificate già ridotte, secondo tentativo di salvataggio, fine pagina e abbinamento insieme, recupero orario (ADR 0044; nessuna migrazione) | 11,5 h | fatto (29/12): PR #58 | — |
 | S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #60 | — |
-| S5-16 | Conto bloccabile e sessione ricontrollata: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011) | 12,5 h | in corso (29/12): PR #61, ticket 01, 02, 04, 05 fatti; 03 e 06 da fare | — |
+| S5-16 | Conto bloccabile e sessione ricontrollata: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011) | 12,5 h | in corso (29/12): PR #61, ticket 01, 02, 04, 05 fatti; indirizzo del client da `X-Real-IP` in una PR a parte; 03 e 06 da fare | — |
 
 ## Facoltativi
 
