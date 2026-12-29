@@ -15,27 +15,27 @@ from decimal import Decimal
 
 from spesometro_core import Fonte, StatoProvenienza, TipoVolantino
 from spesometro_core.magazzino import da_comprare
-from sqlalchemy import delete, func, insert, select, text
+from sqlalchemy import exists, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from spesometro_db.demo.scenario import Scenario, scenario
+from spesometro_db.eliminazione import cancella_conto_in_sessione
+from spesometro_db.guardrail import TIPO_ESTRAZIONE_SCONTRINO, TIPO_PREPARAZIONE_VOLANTINO
 from spesometro_db.magazzino import ricalcola_magazzino, voci_magazzino
 from spesometro_db.models import (
     Exclusion,
     Flyer,
+    Job,
+    McpCollegamento,
     Offer,
     Product,
     ProductAlias,
     ProductGroup,
     Receipt,
     ReceiptLine,
-    ShoppingList,
+    SessioneAccesso,
     User,
 )
-
-# Tabelle del checkpointer LangGraph (migrazione 0006): `thread_id` è l'id della `shopping_list`
-# come testo, senza chiave esterna, quindi il cascade non le raggiunge.
-TABELLE_DEL_CHECKPOINTER = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
 
 _RIVISTO = StatoProvenienza.RIVISTO.value
 _CERTO = Decimal(1)
@@ -55,6 +55,18 @@ class NonSembraLaDemo(Exception):
         self.estranei = estranei
 
 
+class CaricamentiDaConfermare(Exception):
+    """L'utente ha caricato scontrini o volantini: si cancellano solo ripetendone il numero."""
+
+    def __init__(self, caricamenti: int) -> None:
+        super().__init__(caricamenti)
+        self.caricamenti = caricamenti
+
+
+class HaCollegamenti(Exception):
+    """L'utente ha collegato un assistente: la demo non può farlo, quindi non è la demo."""
+
+
 @dataclass(frozen=True, slots=True)
 class Riepilogo:
     """Conteggi da stampare: nessun dato sensibile."""
@@ -66,19 +78,26 @@ class Riepilogo:
     da_comprare: int
 
 
-async def _cancella(session: AsyncSession, user_id: uuid.UUID) -> None:
-    thread_ids = [
-        str(i)
-        for i in await session.scalars(
-            select(ShoppingList.id).where(ShoppingList.user_id == user_id)
-        )
-    ]
-    if thread_ids:
-        for tabella in TABELLE_DEL_CHECKPOINTER:
+async def _riscrivi(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> None:
+    """Lo scenario al posto dei dati del conto. Le sessioni aperte e lo stato del conto restano:
+    un ripristino non fa uscire chi sta guardando la demo, né la sblocca."""
+    sessioni = [
+        dict(r)
+        for r in (
             await session.execute(
-                text(f"DELETE FROM {tabella} WHERE thread_id = ANY(:ids)"), {"ids": thread_ids}
+                select(SessioneAccesso.__table__).where(SessioneAccesso.user_id == user_id)
             )
-    await session.execute(delete(User).where(User.id == user_id))
+        ).mappings()
+    ]
+    bloccato_il = await session.scalar(select(User.bloccato_il).where(User.id == user_id))
+    await cancella_conto_in_sessione(session, user_id)
+    await scrivi_scenario(session, user_id, s)
+    if sessioni:
+        await session.execute(insert(SessioneAccesso), sessioni)
+    if bloccato_il is not None:
+        await session.execute(
+            update(User).where(User.id == user_id).values(bloccato_il=bloccato_il)
+        )
 
 
 async def scrivi_scenario(session: AsyncSession, user_id: uuid.UUID, s: Scenario) -> None:
@@ -267,6 +286,7 @@ async def ripristina_demo(
     user_id: uuid.UUID,
     oggi: date,
     estranei_confermati: int | None = None,
+    caricamenti_confermati: int | None = None,
 ) -> Riepilogo:
     """Cancella i dati di `user_id` e riscrive lo scenario di `oggi`, in una transazione, poi
     ricalcola il magazzino nella stessa transazione. Chi chiama ha già controllato che
@@ -274,7 +294,9 @@ async def ripristina_demo(
     `MASSIMO_GRUPPI_ESTRANEI` gruppi fuori dallo scenario solleva `NonSembraLaDemo` senza
     scrivere nulla: protegge un account vero da un `DEMO_USER_ID` sbagliato. La guardia cede
     solo se `estranei_confermati` è il numero esatto di gruppi estranei contato qui: chi lancia
-    il comando l'ha letto nel rifiuto precedente e lo ripete (demo usata da più persone)."""
+    il comando l'ha letto nel rifiuto precedente e lo ripete (demo usata da più persone).
+    Lo stesso per i caricamenti con `caricamenti_confermati` (`CaricamentiDaConfermare`); un
+    collegamento MCP invece ferma sempre (`HaCollegamenti`)."""
     s = scenario(oggi)
     async with session_factory() as session, session.begin():
         estranei = await session.scalar(
@@ -288,8 +310,19 @@ async def ripristina_demo(
         estranei = estranei or 0
         if estranei > MASSIMO_GRUPPI_ESTRANEI and estranei != estranei_confermati:
             raise NonSembraLaDemo(estranei)
-        await _cancella(session, user_id)
-        await scrivi_scenario(session, user_id, s)
+        if await session.scalar(select(exists().where(McpCollegamento.user_id == user_id))):
+            raise HaCollegamenti
+        caricamenti = await session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(
+                Job.user_id == user_id,
+                Job.tipo.in_([TIPO_ESTRAZIONE_SCONTRINO, TIPO_PREPARAZIONE_VOLANTINO]),
+            )
+        )
+        if caricamenti and caricamenti != caricamenti_confermati:
+            raise CaricamentiDaConfermare(caricamenti)
+        await _riscrivi(session, user_id, s)
         await ricalcola_magazzino(session, user_id=user_id, oggi=oggi)
     async with session_factory() as session:
         voci = await voci_magazzino(session, user_id=user_id)

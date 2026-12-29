@@ -263,13 +263,61 @@ def test_molti_estranei_con_un_numero_diverso_non_si_tocca(
     assert _conteggi(sql, DEMO) == prima
 
 
-def test_il_reseed_cancella_i_job_della_demo(db, sql: Sql, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Quota demo e limiti si contano dai `Job` dell'utente: dopo il reseed ripartono da zero."""
+def test_il_reseed_cancella_i_job_della_demo(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    """Quota demo e limiti si contano dai `Job` dell'utente: dopo il reseed ripartono da zero.
+    Un caricamento si cancella solo ripetendone il numero."""
     assert _seed(monkeypatch) == 0
     sql(
         "INSERT INTO job (id, user_id, tipo) VALUES ($1, $2, 'estrazione_scontrino')",
         uuid.uuid4(),
         DEMO,
     )
-    assert _seed(monkeypatch) == 0
+    for argomenti in ([], ["--conferma-caricamenti", "2"]):
+        assert _seed(monkeypatch, *argomenti) == 2
+        assert "--conferma-caricamenti 1" in capsys.readouterr().err
+    assert _seed(monkeypatch, "--conferma-caricamenti", "1") == 0
     assert sql("SELECT count(*) AS n FROM job WHERE user_id = $1", DEMO)[0]["n"] == 0
+
+
+def test_il_reseed_tiene_le_sessioni_aperte_e_il_blocco(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _seed(monkeypatch) == 0
+    sql(
+        "INSERT INTO sessione_accesso (impronta, user_id, email, login_at)"
+        " VALUES ('i', $1, 'demo@esempio.it', now())",
+        DEMO,
+    )
+    sessione = sql("SELECT * FROM sessione_accesso")
+    sql("UPDATE app_user SET bloccato_il = '2026-12-16T10:00Z' WHERE id = $1", DEMO)
+    stato = sql("SELECT bloccato_il FROM app_user")
+
+    assert _seed(monkeypatch) == 0
+
+    assert sql("SELECT * FROM sessione_accesso") == sessione
+    assert sql("SELECT bloccato_il FROM app_user") == stato
+
+
+def _collega(sql: Sql, uid: uuid.UUID) -> None:
+    sql("INSERT INTO mcp_client (id, nome, redirect_uris) VALUES ('c', 'n', '{}')")
+    sql(
+        "INSERT INTO mcp_collegamento"
+        " (id, user_id, client_id, risorsa, sale, ruotato_il, creato_il)"
+        " VALUES ($1, $2, 'c', 'r', 's', now(), now())",
+        uuid.uuid4(),
+        uid,
+    )
+
+
+def test_un_conto_con_un_assistente_collegato_non_e_la_demo(
+    db, sql: Sql, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    assert _seed(monkeypatch) == 0
+    _collega(sql, DEMO)
+
+    assert _seed(monkeypatch) == 2
+
+    assert "assistente collegato" in capsys.readouterr().err
+    assert sql("SELECT count(*) AS n FROM mcp_collegamento")[0]["n"] == 1

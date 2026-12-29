@@ -61,6 +61,7 @@ Dettagli in `docs/adr/`.
 - **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
 - **Limiti dei caricamenti sul server, e salvataggio della coda**: 40 MB per richiesta (`FastAPI(max_body_size=...)`), 401 senza sessione, due caricamenti in memoria per processo, JPEG oltre 30 Mpx decodificati già ridotti (progressivi respinti); dopo una chiamata pagata le scritture della coda hanno un secondo tentativo, la chiamata mai; fine pagina e `matching_volantino` in una transazione. → `0044-limiti-dei-caricamenti.md`
 - **Scontrino in due tocchi**: manifest e icone senza service worker, «Foto» apre la fotocamera da ogni pagina, foto ridotta nel telefono; l'uploader nascosto si nasconde solo col CSS (con `set_visibility(False)` l'invio dà 403); dopo un aggiornamento di NiceGUI si lancia `node scripts/prova_foto.js`. → `0045-scontrino-in-due-tocchi.md`
+- **Bloccare ed eliminare un conto** con `python -m spesometro_web.conto` (`docs/conti.md`): due tempi, riga `app_user` per ultima, si rilancia dopo un errore; demo, catalogo e `OWNER_USER_ID` protetti. Una tabella nuova con `user_id` entra da sola nei conteggi, un file nuovo va sotto `{user_id}/`. → `0045-blocco-ed-eliminazione-di-un-conto.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

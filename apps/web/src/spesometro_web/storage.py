@@ -6,6 +6,7 @@ né firmati: gli oggetti escono dal bucket solo come byte, verso il server.
 """
 
 import logging
+from dataclasses import dataclass
 from typing import Protocol
 
 import httpx2
@@ -16,10 +17,20 @@ BUCKET = "receipts"
 # Pagine e PDF dei volantini (spec del salvataggio dei volantini): un client per bucket.
 BUCKET_VOLANTINI = "flyers"
 TIMEOUT_SECONDI = 30.0
+VOCI_PER_PAGINA = 100  # dell'elenco
 
 
 class ErroreStorage(Exception):
     """Storage non raggiungibile, timeout, 5xx o risposta inattesa: per il `Job` è passeggero."""
+
+
+@dataclass(frozen=True, slots=True)
+class Elenco:
+    """Una pagina di ciò che sta sotto un prefisso, coi percorsi interi. Un livello solo: di una
+    cartella si vede il nome, non il contenuto."""
+
+    file: tuple[str, ...]
+    cartelle: tuple[str, ...]
 
 
 class Storage(Protocol):
@@ -29,7 +40,9 @@ class Storage(Protocol):
 
     async def scarica(self, percorso: str) -> bytes: ...
 
-    async def elimina(self, percorso: str) -> None: ...
+    async def elimina(self, *percorsi: str) -> None: ...
+
+    async def elenca(self, prefisso: str, *, da: int = 0) -> Elenco: ...
 
 
 class ClienteSupabaseStorage:
@@ -58,10 +71,38 @@ class ClienteSupabaseStorage:
         )
         return risposta.content
 
-    async def elimina(self, percorso: str) -> None:
-        """Un oggetto già assente non è un errore: Storage risponde 200 con la lista vuota."""
+    async def elimina(self, *percorsi: str) -> None:
+        """Percorsi interi, non prefissi. Uno già assente non è un errore: Storage risponde 200 con
+        la lista di quelli tolti davvero."""
         await self._richiesta(
-            "elimina", "DELETE", f"{self._oggetti}/{self._bucket}", json={"prefixes": [percorso]}
+            "elimina",
+            "DELETE",
+            f"{self._oggetti}/{self._bucket}",
+            json={"prefixes": list(percorsi)},
+        )
+
+    async def elenca(self, prefisso: str, *, da: int = 0) -> Elenco:
+        """Le voci sotto `prefisso` (che finisce con `/`), a partire dalla `da`-esima."""
+        risposta = await self._richiesta(
+            "elenca",
+            "POST",
+            f"{self._url}/storage/v1/object/list/{self._bucket}",
+            json={
+                "prefix": prefisso,
+                "limit": VOCI_PER_PAGINA,
+                "offset": da,
+                "sortBy": {"column": "name", "order": "asc"},
+            },
+        )
+        try:
+            # Una cartella non è un oggetto: nell'elenco non ha `id`.
+            voci = [(f"{prefisso}{v['name']}", v["id"] is None) for v in risposta.json()]
+        except (ValueError, KeyError, TypeError):
+            log.warning("Storage: elenco in forma inattesa")
+            raise ErroreStorage("Storage: elenca non riuscita (forma inattesa)") from None
+        return Elenco(
+            file=tuple(nome for nome, cartella in voci if not cartella),
+            cartelle=tuple(f"{nome}/" for nome, cartella in voci if cartella),
         )
 
     async def _richiesta(
@@ -100,5 +141,54 @@ class StorageFinto:
         except KeyError:
             raise ErroreStorage("Storage: scarica non riuscita (oggetto assente)") from None
 
-    async def elimina(self, percorso: str) -> None:
-        self.oggetti.pop(percorso, None)
+    async def elimina(self, *percorsi: str) -> None:
+        for percorso in percorsi:
+            self.oggetti.pop(percorso, None)
+
+    async def elenca(self, prefisso: str, *, da: int = 0) -> Elenco:
+        voci = set()
+        for percorso in self.oggetti:
+            if percorso.startswith(prefisso):
+                nome, barra, _ = percorso.removeprefix(prefisso).partition("/")
+                voci.add(f"{prefisso}{nome}{barra}")
+        pagina = sorted(voci)[da : da + VOCI_PER_PAGINA]
+        return Elenco(
+            file=tuple(v for v in pagina if not v.endswith("/")),
+            cartelle=tuple(v for v in pagina if v.endswith("/")),
+        )
+
+
+async def conta_oggetti(storage: Storage, prefisso: str) -> int:
+    """Quanti oggetti ci sono sotto `prefisso`, a ogni livello."""
+    quanti = da = 0
+    while True:
+        pagina = await storage.elenca(prefisso, da=da)
+        voci = len(pagina.file) + len(pagina.cartelle)
+        quanti += len(pagina.file)
+        for cartella in pagina.cartelle:
+            quanti += await conta_oggetti(storage, cartella)
+        if voci < VOCI_PER_PAGINA:
+            return quanti
+        da += voci
+
+
+async def svuota(storage: Storage, prefisso: str) -> int:
+    """Elimina tutto ciò che sta sotto `prefisso`; restituisce quanti oggetti.
+
+    Rilegge sempre la prima pagina: avanzando mentre si cancella se ne salterebbero. Una pagina
+    che non cambia dopo la cancellazione è un errore, non un giro senza fine.
+    """
+    if not prefisso.strip("/"):
+        raise ValueError("Un prefisso vuoto svuoterebbe il bucket")
+    tolti = 0
+    precedente: Elenco | None = None
+    while (pagina := await storage.elenca(prefisso)) != Elenco((), ()):
+        if pagina == precedente:
+            raise ErroreStorage("Storage: gli oggetti eliminati ci sono ancora")
+        precedente = pagina
+        for cartella in pagina.cartelle:
+            tolti += await svuota(storage, cartella)
+        if pagina.file:
+            await storage.elimina(*pagina.file)
+            tolti += len(pagina.file)
+    return tolti

@@ -2,7 +2,15 @@
 
 import httpx2
 import pytest
-from spesometro_web.storage import ClienteSupabaseStorage, ErroreStorage, StorageFinto
+from spesometro_web.storage import (
+    VOCI_PER_PAGINA,
+    ClienteSupabaseStorage,
+    Elenco,
+    ErroreStorage,
+    StorageFinto,
+    conta_oggetti,
+    svuota,
+)
 
 BASE = "https://prog.supabase.co"
 CHIAVE = "sb_secret_non-deve-uscire"
@@ -65,6 +73,7 @@ OPERAZIONI = {
     "carica": lambda c: c.carica(PERCORSO, b"x", "image/jpeg"),
     "scarica": lambda c: c.scarica(PERCORSO),
     "elimina": lambda c: c.elimina(PERCORSO),
+    "elenca": lambda c: c.elenca("u/"),
 }
 
 
@@ -165,3 +174,62 @@ async def test_il_client_dei_volantini_lavora_sul_bucket_flyers(httpx2_mock) -> 
     await cliente.elimina(PERCORSO)
     assert "flyers" in repr(cliente)
     assert CHIAVE not in repr(cliente)
+
+
+async def test_l_elenco_distingue_file_e_cartelle_coi_percorsi_interi(httpx2_mock) -> None:
+    httpx2_mock.add_response(
+        method="POST",
+        url=f"{BASE}/storage/v1/object/list/receipts",
+        match_headers={"apikey": CHIAVE},
+        match_json={
+            "prefix": "u/",
+            "limit": VOCI_PER_PAGINA,
+            "offset": 0,
+            "sortBy": {"column": "name", "order": "asc"},
+        },
+        json=[
+            {"name": "cartella", "id": None, "metadata": None},
+            {"name": "foto", "id": "1", "metadata": {"size": 3}},
+        ],
+    )
+
+    assert await _cliente().elenca("u/") == Elenco(file=("u/foto",), cartelle=("u/cartella/",))
+
+
+@pytest.mark.parametrize("corpo", [{"error": "x"}, [{"nome": "x"}], [{"name": "senza id"}]])
+async def test_un_elenco_in_forma_inattesa_e_un_errore(httpx2_mock, corpo: object) -> None:
+    httpx2_mock.add_response(json=corpo)
+
+    with pytest.raises(ErroreStorage):
+        await _cliente().elenca("u/")
+
+
+async def test_svuota_toglie_ogni_livello_e_ogni_pagina_e_nient_altro() -> None:
+    storage = StorageFinto()
+    for i in range(VOCI_PER_PAGINA * 2 + 5):
+        await storage.carica(f"u/{i:04}", b"x", "image/png")
+        await storage.carica(f"u/job/pagina-{i:04}", b"x", "image/png")
+    await storage.carica("u2/altro", b"x", "image/png")
+
+    quanti = 2 * (VOCI_PER_PAGINA * 2 + 5)
+    assert await conta_oggetti(storage, "u/") == quanti
+    assert await svuota(storage, "u/") == quanti
+    assert set(storage.oggetti) == {"u2/altro"}
+
+
+async def test_svuota_si_ferma_se_gli_oggetti_non_spariscono() -> None:
+    class Sordo(StorageFinto):
+        async def elimina(self, *percorsi: str) -> None:
+            pass
+
+    storage = Sordo()
+    await storage.carica("u/a", b"x", "image/png")
+
+    with pytest.raises(ErroreStorage):
+        await svuota(storage, "u/")
+
+
+@pytest.mark.parametrize("prefisso", ["", "/"])
+async def test_svuota_non_accetta_un_prefisso_vuoto(prefisso: str) -> None:
+    with pytest.raises(ValueError):
+        await svuota(StorageFinto(), prefisso)

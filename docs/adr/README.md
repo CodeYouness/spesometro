@@ -50,6 +50,7 @@ Qui sotto gli stessi 45 file raggruppati per tema. Per un primo giro bastano 000
 | [0007](0007-minimizzazione.md) | Minimizzazione senza taglio automatico |
 | [0008](0008-login-lato-server.md) | Login lato server, niente JWKS |
 | [0042](0042-sessione-su-postgres.md) | Le sessioni aperte anche su Postgres, così reggono ai deploy |
+| [0045](0045-blocco-ed-eliminazione-di-un-conto.md) | Bloccare ed eliminare un conto con un comando, in due tempi e ripetibile |
 | [0038](0038-connettore-mcp.md) | Connettore MCP con OAuth proprio: l'assistente dell'utente legge i suoi dati e crea bozze di scontrini |
 | [0030](0030-guardrail-contati-dai-job.md) | Guardrail contati dai `Job`: tetti di spesa, quote e caricamenti all'ora controllati agli ingressi; sopra l'allarme globale anche il worker aspetta (precisazione del 29/12) |
 | [0044](0044-limiti-dei-caricamenti.md) | Caricamenti: 40 MB, sessione e pixel controllati dal server. Coda: secondo tentativo di salvataggio, fine pagina e abbinamento insieme |

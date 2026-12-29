@@ -45,6 +45,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from spesometro_db.conti import conto_attivo
+from spesometro_db.eliminazione import ERRORE_CONTO_BLOCCATO
 from spesometro_db.engine import create_engine, create_session_factory
 from spesometro_db.guardrail import TIPO_MATCHING_SCONTRINO, pagato_tra, spesa_pagata
 from spesometro_db.magazzino import CHIAVE_GIORNO, TIPO_RICALCOLO_MAGAZZINO
@@ -154,7 +155,8 @@ async def guasti_del_database(
 
 async def _falliti(session: AsyncSession, adesso: datetime) -> list[Guasto]:
     """I `Job` `failed` degli ultimi 7 giorni, raggruppati per tipo, errore e giorno. Fuori
-    quelli che una riprova (un `Job` successivo uguale) ha già portato a termine."""
+    quelli che una riprova (un `Job` successivo uguale) ha già portato a termine e quelli chiusi
+    apposta dal blocco di un conto."""
     riprova = aliased(Job)
     # Lo stesso scontrino con meno righe da abbinare è lo stesso lavoro: `righe` nel payload
     # serve solo alla stima del costo.
@@ -174,6 +176,7 @@ async def _falliti(session: AsyncSession, adesso: datetime) -> list[Guasto]:
             Job.stato == StatoJob.FAILED.value,
             Job.creato_il > adesso - FINESTRA_FALLITI,
             ~recuperato,
+            Job.errore.is_distinct_from(ERRORE_CONTO_BLOCCATO),
         )
     )
     conti: dict[tuple[str, str, str], int] = {}

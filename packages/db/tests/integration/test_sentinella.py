@@ -9,6 +9,7 @@ from spesometro_core.chat import MESSAGGIO_TRONCATA
 from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
+from spesometro_db.eliminazione import blocca, sblocca
 from spesometro_db.models import ChatMessage, Job, User
 from spesometro_db.sentinella import guasti_del_database
 from sqlalchemy import func, insert, update
@@ -105,6 +106,14 @@ async def test_i_lavori_di_un_conto_bloccato_aspettano_senza_essere_un_guasto(fa
         await session.execute(
             update(User).where(User.id == bloccato).values(bloccato_il=func.now())
         )
+    assert await _chiavi(fabbrica) == []
+
+
+async def test_i_lavori_chiusi_da_un_blocco_non_sono_un_guasto(fabbrica, user_id):
+    bloccato = await utente(fabbrica)
+    await _job(fabbrica, bloccato, stato="pending")
+    await blocca(fabbrica, bloccato, adesso=ADESSO)
+    await sblocca(fabbrica, bloccato)
     assert await _chiavi(fabbrica) == []
 
 
