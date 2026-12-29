@@ -26,14 +26,19 @@ import sys
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 from spesometro_core.enumerazioni import StatoJob
-from spesometro_core.guardrail import FUSO_DEI_LIMITI, allarme_da_ambiente, giorno_italiano
+from spesometro_core.guardrail import (
+    FUSO_DEI_LIMITI,
+    TIPI_JOB_LLM,
+    allarme_da_ambiente,
+    giorno_italiano,
+)
 from sqlalchemy import and_, exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -90,10 +95,18 @@ async def guasti_del_database(
     session: AsyncSession, *, adesso: datetime, allarme: Decimal
 ) -> list[Guasto]:
     """`Job` falliti e fermi, ricalcolo notturno mancante, chat in errore, spesa vicina
-    all'`allarme` globale."""
+    all'`allarme` globale. Sopra l'allarme il worker lascia in coda i lavori a pagamento: è
+    l'attesa voluta, un guasto solo al giorno (`allarme:`) e nessun `fermo:` per quei tipi, nemmeno
+    nelle prime `ATTESA_MASSIMA` del giorno dopo, mentre la coda si smaltisce."""
+    inizio, fine = giorno_italiano(adesso)
+    spesa = await spesa_pagata(session, adesso=adesso)
+    in_attesa = spesa >= allarme or (
+        adesso - inizio < ATTESA_MASSIMA
+        and await spesa_pagata(session, adesso=inizio - timedelta(seconds=1)) >= allarme
+    )
     guasti = [
         *await _falliti(session, adesso),
-        *await _fermi(session, adesso),
+        *await _fermi(session, adesso, esclusi=TIPI_JOB_LLM if in_attesa else frozenset()),
     ]
     oggi = adesso.astimezone(FUSO_DEI_LIMITI)
     giorno = oggi.date().isoformat()
@@ -105,7 +118,6 @@ async def guasti_del_database(
                 "fermo anche se /health risponde.",
             )
         )
-    inizio, fine = giorno_italiano(adesso)
     errori_chat = await session.scalar(
         select(func.count()).where(
             ChatMessage.errore.is_(True),
@@ -115,8 +127,15 @@ async def guasti_del_database(
     )
     if errori_chat >= ERRORI_CHAT:
         guasti.append(Guasto(f"chat:{giorno}", f"Chat: {errori_chat} risposte in errore oggi."))
-    spesa = await spesa_pagata(session, adesso=adesso)
-    if spesa >= allarme * SOGLIA_SPESA:
+    if spesa >= allarme:
+        guasti.append(
+            Guasto(
+                f"allarme:{giorno}",
+                f"Spesa dei modelli di oggi: {spesa:.2f} $, raggiunto l'allarme di {allarme} $. "
+                "I lavori a pagamento aspettano domani.",
+            )
+        )
+    elif spesa >= allarme * SOGLIA_SPESA:
         guasti.append(
             Guasto(
                 f"spesa:{giorno}",
@@ -167,17 +186,21 @@ async def _falliti(session: AsyncSession, adesso: datetime) -> list[Guasto]:
     ]
 
 
-async def _fermi(session: AsyncSession, adesso: datetime) -> list[Guasto]:
-    """`Job` in attesa da più di 2 ore o `running` col lease scaduto da più di 30 minuti."""
+async def _fermi(
+    session: AsyncSession, adesso: datetime, *, esclusi: Collection[str]
+) -> list[Guasto]:
+    """`Job` in attesa da più di 2 ore o `running` col lease scaduto da più di 30 minuti, salvo i
+    tipi `esclusi`."""
     righe = await session.execute(
         select(Job.tipo, func.count())
         .where(
+            Job.tipo.not_in(esclusi),
             or_(
                 (Job.stato == StatoJob.PENDING.value)
                 & (func.coalesce(Job.lease_scade_il, Job.creato_il) < adesso - ATTESA_MASSIMA),
                 (Job.stato == StatoJob.RUNNING.value)
                 & (Job.lease_scade_il < adesso - LEASE_SCADUTO_DA),
-            )
+            ),
         )
         .group_by(Job.tipo)
         .order_by(Job.tipo)

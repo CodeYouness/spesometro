@@ -30,7 +30,12 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.consumo_modello import riga_consumo
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import SENZA_QUOTA, verifica_ammissione
+from spesometro_web.guardrail import (
+    INTERVALLO_IN_ATTESA_S,
+    SENZA_QUOTA,
+    LetturaAllarme,
+    verifica_ammissione,
+)
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.sessione import utente_corrente_id
@@ -67,9 +72,10 @@ def mostra_volantino(
     riprova: Callable[[], Awaitable[None]],
     elimina: Callable[[], Awaitable[None]],
     riabbina: Callable[[], Awaitable[None]],
+    attende: bool = False,
 ) -> None:
     """Testata, stato, avanzamento, offerte; «riprova le pagine fallite», «riabbina le offerte»
-    ed «elimina»."""
+    ed «elimina». `attende`: la coda aspetta che rientri l'allarme globale di spesa."""
     titolo = titolo_volantino(volantino.catena, volantino.insegna)
     titolo_pagina(titolo).mark("volantino-catena")
     ui.label(
@@ -78,6 +84,8 @@ def mostra_volantino(
     ).mark("volantino-validita")
     stato = stato_di(volantino)
     ui.label(testo_stato(stato, volantino.pagine.fallite)).mark("volantino-stato")
+    if attende:
+        ui.label("Estrazione in attesa: limite di spesa di oggi raggiunto").mark("volantino-attesa")
     if volantino.incluso:
         if volantino.riusate is not None:
             ui.label(testo_riusate(volantino.riusate)).mark("volantino-riusate")
@@ -113,6 +121,14 @@ def mostra_volantino(
 def registra(
     *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio = orologio_utc
 ) -> None:
+    allarme = LetturaAllarme(session_factory, orologio)
+
+    async def in_attesa(volantino: VolantinoLetto) -> bool:
+        return stato_di(volantino) is StatoVolantino.IN_LAVORAZIONE and await allarme()
+
+    def intervallo(attende: bool) -> float:
+        return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
+
     @ui.page(PREFISSO_VOLANTINO + "{flyer_id}")
     async def pagina_volantino(flyer_id: str) -> RedirectResponse | None:
         user_id = utente_corrente_id()
@@ -126,6 +142,7 @@ def registra(
             return None
         try:
             letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
+            attende = letto is not None and await in_attesa(letto)
         except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
             log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
             pagina_non_disponibile()
@@ -135,7 +152,7 @@ def registra(
             return None
 
         area = ui.column().mark("contenuto-volantino")
-        mostrato = letto
+        mostrato = (letto, attende)
         timer: ui.timer | None = None
 
         async def ammessa(richiesta: Richiesta) -> bool:
@@ -174,27 +191,36 @@ def registra(
                 await elimina_file(storage, file, job_id=id_volantino)
             ui.navigate.to(PERCORSO_VOLANTINI)
 
-        def disegna(volantino: VolantinoLetto) -> None:
+        def disegna(volantino: VolantinoLetto, attende: bool) -> None:
             area.clear()
             with area:
-                mostra_volantino(volantino, riprova=riprova, elimina=elimina, riabbina=riabbina)
+                mostra_volantino(
+                    volantino,
+                    riprova=riprova,
+                    elimina=elimina,
+                    riabbina=riabbina,
+                    attende=attende,
+                )
 
         async def aggiorna(*, forza: bool = False) -> None:
             nonlocal mostrato, timer
             letto = await volantino_letto(session_factory, user_id=user_id, flyer_id=id_volantino)
             if letto is None:
                 return
-            if forza or letto != mostrato:
-                mostrato = letto
-                disegna(letto)
+            attende = await in_attesa(letto)
+            if forza or (letto, attende) != mostrato:
+                mostrato = (letto, attende)
+                disegna(letto, attende)
             in_corso = stato_di(letto) is StatoVolantino.IN_LAVORAZIONE
             if timer is not None and not in_corso:
                 timer.cancel()
                 timer = None
-            elif timer is None and in_corso:
-                timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+            elif timer is not None:
+                timer.interval = intervallo(attende)
+            elif in_corso:
+                timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
 
-        disegna(letto)
+        disegna(letto, attende)
         if stato_di(letto) is StatoVolantino.IN_LAVORAZIONE:
-            timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+            timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
         return None

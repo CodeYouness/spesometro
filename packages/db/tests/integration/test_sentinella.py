@@ -129,3 +129,22 @@ async def test_due_errori_della_chat_nel_giorno(fabbrica, user_id):
     assert await _chiavi(fabbrica) == []
     await errore()
     assert await _chiavi(fabbrica) == ["chat:2026-12-25"]
+
+
+async def test_sopra_l_allarme_una_chiave_sola_e_l_attesa_non_e_un_guasto(fabbrica, user_id):
+    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "5.00"})
+    tre_ore_fa = ADESSO - timedelta(hours=3)
+    await _job(fabbrica, user_id, stato="pending", creato_il=tre_ore_fa)
+    assert await _chiavi(fabbrica) == ["allarme:2026-12-25"]
+    # Il ricalcolo non aspetta l'allarme: fermo resta un guasto.
+    await _job(fabbrica, user_id, tipo="ricalcolo_magazzino", stato="pending", creato_il=tre_ore_fa)
+    assert await _chiavi(fabbrica) == ["fermo:ricalcolo_magazzino", "allarme:2026-12-25"]
+
+
+async def test_dopo_un_giorno_sopra_l_allarme_la_coda_ha_due_ore_per_ripartire(fabbrica, user_id):
+    sera = datetime(2026, 12, 25, 20, 0, tzinfo=UTC)
+    await _job(fabbrica, user_id, stato="done", risultato={"costo_usd": "5.00"}, creato_il=sera)
+    await _job(fabbrica, user_id, stato="pending", creato_il=sera)
+    mezzanotte = datetime(2026, 12, 25, 23, 0, tzinfo=UTC)  # in Italia
+    assert await _chiavi(fabbrica, mezzanotte + timedelta(minutes=119)) == []
+    assert await _chiavi(fabbrica, mezzanotte + timedelta(hours=2)) == ["fermo:matching_scontrino"]

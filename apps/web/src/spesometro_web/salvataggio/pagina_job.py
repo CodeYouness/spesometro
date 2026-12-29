@@ -20,6 +20,7 @@ from starlette.responses import RedirectResponse
 
 from spesometro_web.consumo_modello import consumo_da_risultato, riga_consumo
 from spesometro_web.cornice import cornice
+from spesometro_web.guardrail import INTERVALLO_IN_ATTESA_S, LetturaAllarme
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.esecuzione import CHIAVE_RECEIPT_ID, EsitoBozza
@@ -44,6 +45,7 @@ MESSAGGI_STATO = {
     StatoJob.RUNNING.value: "Estrazione in corso",
     StatoJob.FAILED.value: "Estrazione non riuscita: riprova con un'altra foto.",
 }
+MESSAGGIO_IN_ATTESA = "Estrazione in attesa: limite di spesa di oggi raggiunto"
 MESSAGGI_ESITO = {
     EsitoBozza.CONFERMATA.value: "Scontrino confermato e salvato.",
     EsitoBozza.SCARTATA.value: "Bozza scartata.",
@@ -54,6 +56,11 @@ MESSAGGI_ESITO = {
 
 def percorso_job(job_id: uuid.UUID) -> str:
     return f"{PREFISSO_JOB}{job_id}"
+
+
+def intervallo(attende: bool) -> float:
+    """Ogni quanto rileggere il `Job`: di rado mentre aspetta l'allarme di spesa."""
+    return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
 
 
 def messaggio_job(
@@ -86,6 +93,11 @@ async def _salvato_del_doppione(
 
 
 def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio) -> None:
+    allarme = LetturaAllarme(session_factory, orologio)
+
+    async def in_attesa(job: JobDiEstrazione) -> bool:
+        return job.stato == StatoJob.PENDING.value and await allarme()
+
     @ui.page(PREFISSO_JOB + "{job_id}")
     async def pagina_job(job_id: str) -> RedirectResponse | None:
         # Dalla sessione, mai dall'URL; senza sessione il middleware ha già mandato al login.
@@ -100,6 +112,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             return None
         try:
             job = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
+            attende = job is not None and await in_attesa(job)
         except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
             log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
             pagina_non_disponibile()
@@ -109,14 +122,16 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             return None
 
         area = ui.column().mark("contenuto-job")
-        mostrato = job
+        mostrato = (job, attende)
         timer: ui.timer | None = None
 
-        async def disegna(job: JobDiEstrazione) -> None:
+        async def disegna(job: JobDiEstrazione, attende: bool) -> None:
             salvato = await _salvato_del_doppione(session_factory, user_id, job)
             area.clear()
             with area:
-                messaggio = messaggio_job(job.stato, job.esito, salvato)
+                messaggio = (
+                    MESSAGGIO_IN_ATTESA if attende else messaggio_job(job.stato, job.esito, salvato)
+                )
                 if messaggio is None:
                     mostra_bozza(job.risultato or {}, contesto)
                 else:
@@ -130,11 +145,14 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             letto = await job_di_estrazione(session_factory, user_id=user_id, job_id=id_job)
             if letto is None:
                 return
-            if letto != mostrato:
-                mostrato = letto
-                await disegna(letto)
-            if timer is not None and letto.stato not in IN_CORSO:
-                timer.cancel()
+            attende = await in_attesa(letto)
+            if (letto, attende) != mostrato:
+                mostrato = (letto, attende)
+                await disegna(letto, attende)
+            if timer is not None:
+                timer.interval = intervallo(attende)
+                if letto.stato not in IN_CORSO:
+                    timer.cancel()
 
         contesto = ContestoBozza(
             session_factory=session_factory,
@@ -144,7 +162,7 @@ def registra(*, session_factory: FabbricaSessioni, storage: Storage, orologio: O
             job_id=id_job,
             aggiorna=aggiorna,
         )
-        await disegna(job)
+        await disegna(job, attende)
         if job.stato in IN_CORSO:
-            timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+            timer = ui.timer(intervallo(attende), aggiorna, immediate=False)
         return None

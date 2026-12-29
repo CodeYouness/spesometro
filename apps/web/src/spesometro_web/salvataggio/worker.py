@@ -23,6 +23,9 @@ Riavvii (rifiniture 04, 9/12): all'avvio del ciclo i `Job` rimasti `running` tor
 (non prima di 90 s: durante un deploy il vecchio processo lavora ancora); col database giù il
 ciclo parte lo stesso. Alla cancellazione il `Job` in corso torna `pending` subito, poi la
 `CancelledError` risale. `priorita`: l'ordine dei tipi in coda, deciso da `crea_worker`.
+
+Allarme globale di spesa (S5-12, ADR 0030): sopra l'allarme il worker lascia in coda i tipi che
+pagano un modello (`TIPI_JOB_LLM`) e continua con gli altri; sotto, li riprende da solo.
 """
 
 import asyncio
@@ -32,6 +35,7 @@ from datetime import date, datetime, time
 from typing import NoReturn, Protocol
 
 from spesometro_core import StatoJob
+from spesometro_core.guardrail import TIPI_JOB_LLM
 from spesometro_core.scontrino import FUSO_DEGLI_SCONTRINI
 from spesometro_db import JobInterrotto, JobPreso, interrompi_lease_scaduti, prendi_prossimo
 from spesometro_db.coda import (
@@ -55,6 +59,7 @@ ORA_PIANIFICAZIONE = time(3, 0)
 
 type Esecutore = Callable[[JobPreso], Awaitable[None]]
 type Chiusura = Callable[[JobInterrotto], Awaitable[None]]
+type AllarmeSuperato = Callable[[], Awaitable[bool]]
 
 
 class Pulizie(Protocol):
@@ -91,6 +96,7 @@ class Worker:
         chiusure: Mapping[str, Chiusura] | None = None,
         pianificazione: Pianificazione | None = None,
         priorita: Sequence[str] = (),
+        allarme: AllarmeSuperato | None = None,
     ) -> None:
         """`esecutori`: tipo di `Job` → funzione che lo esegue; il worker prende solo quei tipi.
 
@@ -102,6 +108,8 @@ class Worker:
 
         `pianificazione`: il lavoro di ogni giorno italiano, dopo le `ORA_PIANIFICAZIONE` (il
         ricalcolo notturno); `None`, nessuna pianificazione.
+
+        `allarme`: se la spesa di oggi ha raggiunto l'allarme globale; `None`, nessun controllo.
         """
         self._session_factory = session_factory
         self._esecutori = dict(esecutori)
@@ -113,6 +121,8 @@ class Worker:
         self._pianificazione = pianificazione
         self._ultimo_giorno_pianificato: date | None = None
         self._priorita = tuple(priorita)
+        self._allarme = allarme
+        self._in_attesa = False
 
     async def _pulisci_se_tocca(self) -> bool:
         """Esegue la passata di pulizia se tocca a lei; restituisce `True` se l'ha avviata.
@@ -156,6 +166,19 @@ class Worker:
         self._ultimo_giorno_pianificato = giorno
         return True
 
+    async def _tipi_da_prendere(self) -> list[str]:
+        """I tipi con un esecutore, senza quelli a pagamento se l'allarme globale è superato. Il
+        cambio di stato va nei log una volta, all'andata e al ritorno."""
+        in_attesa = self._allarme is not None and await self._allarme()
+        if in_attesa != self._in_attesa:
+            self._in_attesa = in_attesa
+            log.warning(
+                "Allarme globale di spesa raggiunto: i lavori a pagamento aspettano"
+                if in_attesa
+                else "Allarme globale di spesa rientrato: i lavori a pagamento riprendono"
+            )
+        return [t for t in self._esecutori if not (in_attesa and t in TIPI_JOB_LLM)]
+
     async def passo(self) -> bool:
         """Libera i lease scaduti, poi prende ed esegue il prossimo `Job`, se c'è.
 
@@ -165,7 +188,7 @@ class Worker:
         await self._libera_lease_scaduti()
         job = await prendi_prossimo(
             self._session_factory,
-            self._esecutori,
+            await self._tipi_da_prendere(),
             adesso=self._orologio(),
             priorita=self._priorita,
         )

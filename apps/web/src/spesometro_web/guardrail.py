@@ -14,7 +14,7 @@ limite di un'unità (accettato, 1 worker e pochi utenti).
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from spesometro_core.guardrail import (
     FUORI_QUOTA,
@@ -25,13 +25,18 @@ from spesometro_core.guardrail import (
     ammissione,
 )
 from spesometro_db.coda import FabbricaSessioni
-from spesometro_db.guardrail import ControlloSpesa, consumo, segnala_rifiuto
+from spesometro_db.guardrail import ControlloSpesa, consumo, segnala_rifiuto, spesa_pagata
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_web.demo import e_account_demo
 
 # «Riprova», «Riabbina» e «È un prodotto»: tetti di spesa sì, quote no (rifiniture 02).
 SENZA_QUOTA = FUORI_QUOTA
+# Ogni quanto si rilegge se la spesa di oggi ha raggiunto l'allarme globale.
+VALIDITA_ALLARME = timedelta(minutes=1)
+# Ogni quanto una pagina di stato rilegge il suo lavoro mentre la coda aspetta l'allarme: può
+# durare ore, un secondo sarebbe sprecato.
+INTERVALLO_IN_ATTESA_S = 30.0
 
 _limiti = LIMITI_DEFAULT
 _catalogo_user_id: uuid.UUID | None = None
@@ -94,3 +99,30 @@ async def verifica_ammissione(
         return await verifica_in_sessione(
             session, user_id=user_id, richiesta=richiesta, adesso=adesso
         )
+
+
+class LetturaAllarme:
+    """Se il pagato di oggi di tutti ha raggiunto l'allarme globale (ADR 0030, S5-12).
+
+    La tengono il worker, che sopra l'allarme lascia in coda i lavori a pagamento, e le pagine
+    di stato, che lo dicono. Una lettura del database vale `VALIDITA_ALLARME`; vale solo per il
+    pagato: la stima della coda non c'entra, o la coda terrebbe ferma sé stessa.
+    """
+
+    def __init__(self, session_factory: FabbricaSessioni, orologio: Callable[[], datetime]) -> None:
+        self._session_factory = session_factory
+        self._orologio = orologio
+        self._letto_il: datetime | None = None
+        self._superato = False
+
+    async def __call__(self) -> bool:
+        adesso = self._orologio()
+        # Un orologio tornato indietro non tiene buona una lettura del futuro.
+        if self._letto_il is None or not (
+            timedelta(0) <= adesso - self._letto_il < VALIDITA_ALLARME
+        ):
+            async with self._session_factory() as session:
+                spesa = await spesa_pagata(session, adesso=adesso)
+            self._superato = spesa >= _limiti.allarme_globale_usd
+            self._letto_il = adesso
+        return self._superato

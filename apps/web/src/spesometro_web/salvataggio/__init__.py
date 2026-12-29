@@ -19,6 +19,7 @@ from spesometro_db.sessioni import pulisci_sessioni
 from spesometro_db.volantini import TIPO_MATCHING_VOLANTINO, TIPO_PAGINA, TIPO_PREPARAZIONE
 
 from spesometro_web.catalogo_comune import consegna_catalogo
+from spesometro_web.guardrail import LetturaAllarme
 from spesometro_web.matching import TIPO_MATCHING, esegui_matching
 from spesometro_web.orologio import Orologio
 from spesometro_web.ricalcolo_notturno import (
@@ -143,6 +144,7 @@ def crea_worker(
         orologio=orologio,
         chiusure=chiusure,
         priorita=PRIORITA_JOB,
+        allarme=LetturaAllarme(session_factory, orologio),
         pulizie=partial(
             _pulizie,
             session_factory=session_factory,

@@ -40,7 +40,12 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.cornice import cornice
-from spesometro_web.guardrail import SENZA_QUOTA, verifica_ammissione
+from spesometro_web.guardrail import (
+    INTERVALLO_IN_ATTESA_S,
+    SENZA_QUOTA,
+    LetturaAllarme,
+    verifica_ammissione,
+)
 from spesometro_web.inesistente import pagina_inesistente, pagina_non_disponibile
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA
@@ -139,6 +144,13 @@ class ModuloTestata:
 def registra(
     *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio = orologio_utc
 ) -> None:
+    allarme = LetturaAllarme(session_factory, orologio)
+
+    async def intervallo(preparazione: PreparazioneLetta) -> float:
+        """Ogni quanto rileggere: di rado mentre la coda aspetta l'allarme di spesa."""
+        attende = preparazione.stato == StatoJob.PENDING.value and await allarme()
+        return INTERVALLO_IN_ATTESA_S if attende else INTERVALLO_AGGIORNAMENTO_S
+
     @ui.page(PREFISSO_PREPARAZIONE + "{job_id}")
     async def pagina_preparazione(job_id: str) -> RedirectResponse | None:
         user_id = utente_corrente_id()
@@ -152,6 +164,7 @@ def registra(
             return None
         try:
             letta = await preparazione_letta(session_factory, user_id=user_id, job_id=id_job)
+            ogni_s = INTERVALLO_AGGIORNAMENTO_S if letta is None else await intervallo(letta)
         except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
             log.warning("Prima lettura non riuscita: %s", type(errore).__name__)
             pagina_non_disponibile()
@@ -259,10 +272,13 @@ def registra(
             if letta != mostrata:
                 mostrata = letta
                 disegna(letta)
-            if timer is not None and letta.stato not in IN_CORSO:
-                timer.cancel()
+            if timer is not None:
+                if letta.stato not in IN_CORSO:
+                    timer.cancel()
+                else:
+                    timer.interval = await intervallo(letta)
 
         disegna(letta)
         if letta.stato in IN_CORSO:
-            timer = ui.timer(INTERVALLO_AGGIORNAMENTO_S, aggiorna, immediate=False)
+            timer = ui.timer(ogni_s, aggiorna, immediate=False)
         return None
