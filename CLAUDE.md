@@ -60,6 +60,7 @@ Dettagli in `docs/adr/`.
 - **Sessione che regge ai deploy**: `app.storage.user` resta la sessione in uso, la tabella `sessione_accesso` la ricrea in un container nuovo; 30 giorni dal login; una sessione in uso si ricontrolla ogni minuto: cancellate le righe di un utente o bloccato il conto (`app_user.bloccato_il`), esce entro due minuti, senza deploy (precisazione del 29/12). → `0042-sessione-su-postgres.md`
 - **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
 - **Limiti dei caricamenti sul server, e salvataggio della coda**: 40 MB per richiesta (`FastAPI(max_body_size=...)`), 401 senza sessione, due caricamenti in memoria per processo, JPEG oltre 30 Mpx decodificati già ridotti (progressivi respinti); dopo una chiamata pagata le scritture della coda hanno un secondo tentativo, la chiamata mai; fine pagina e `matching_volantino` in una transazione. → `0044-limiti-dei-caricamenti.md`
+- **Scontrino in due tocchi**: manifest e icone senza service worker, «Foto» apre la fotocamera da ogni pagina, foto ridotta nel telefono; l'uploader nascosto si nasconde solo col CSS (con `set_visibility(False)` l'invio dà 403); dopo un aggiornamento di NiceGUI si lancia `node scripts/prova_foto.js`. → `0045-scontrino-in-due-tocchi.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

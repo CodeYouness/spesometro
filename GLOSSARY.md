@@ -47,6 +47,10 @@ _Avoid_: `ProductEquivalence` (rimossa in v1.4), sostituto
 Il gruppo collegato da una `GroupAlternative`: viene solo proposto come suggerimento di risparmio, mai sostituito in automatico.
 _Avoid_: sostituto
 
+**formato stimato**:
+Il formato di un `Product` proposto dal modello perché la riga non lo stampava (`dimensione_stimata`): resta fuori dal prezzo di riferimento finché una persona non lo conferma o lo corregge.
+_Avoid_: formato provvisorio
+
 **`attributi`**:
 Insieme chiuso di tag di un `Product` (es. `maiale`, `alcol`, `glutine`) su cui lavorano le esclusioni alimentari; proposti dal modello a partire dal nome, confermati da una persona (`attributi_verificati`).
 _Avoid_: ingredienti (la lista ingredienti non viene letta)
@@ -90,6 +94,14 @@ Vincolo a cui vale il prezzo di una `Offer`: `nessuna`, `carta_fedelta` (anche i
 **`Receipt`**:
 Scontrino d'acquisto di una catena, confermato dall'utente, con data e ora, totale, sconti di scontrino, `impronta` per la deduplica ed `estrazione_grezza`.
 _Avoid_: ricevuta
+
+**originale**:
+La foto dello scontrino come arriva dal telefono, già ridotta in larghezza se serviva; vive nel bucket privato solo fino alla conferma, allo scarto o alla scadenza della bozza.
+_Avoid_: foto intera, allegato
+
+**riepilogo dello scontrino**:
+La pagina di uno scontrino salvato: quanti prodotti ha e quali sono in offerta questa settimana. Si calcola alla lettura, non è un documento salvato.
+_Avoid_: dettaglio (non elenca le righe), ricevuta
 
 **`ReceiptLine`**:
 Singola riga di un `Receipt`: testo grezzo, quantità, prezzo, sconto riga e `Product` riconosciuto; porta la provenienza.

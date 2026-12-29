@@ -103,8 +103,21 @@ Fuori calendario: si fanno solo se avanza tempo, senza deploy (SPEC §3.2, colon
 
 - **Colonna LlamaExtract nell'eval** (valutato il 25/11). Servizio ospitato di LlamaIndex: accetta gli schemi del ticket 06 come JSON Schema e restituisce confidenza e citazione per campo. Piano gratuito: 10.000 crediti al mese, circa 400 pagine con estrazione in modalità Agentic. Solo eval, mai produzione: il modello dietro al servizio non è dichiarato né pinnabile (ADR 0002, ADR 0012). Secondo uso: terza prova sul gate dei volantini (ticket 09) se la precision resta sotto il 70% anche con OCR 4.1, prima dell'inserimento assistito. Condizioni: regione UE (`api.cloud.eu.llamaindex.ai`), cache spenta, client su `httpx` e non `httpx2`. Da verificare prima: supporto WEBP (i volantini raccolti sono in WEBP), limiti e prezzi sul sito.
 
+## S6
+
+Piano 2027: dieci famiglie che usano l'app da sole entro il 31/3/2027, in tutta Italia. Spec e ticket in `.scratch/<slug>/` (copia in `/mnt/project-files/piano-2027/<slug>/`); ordine delle PR e migrazioni in `piano-2027/ordine.md`; rilievi della revisione incrociata in `piano-2027/revisione-incrociata.md`. Prerequisito del primo invito: il blocco A della revisione completa del 29/12.
+
+| #  | Titolo                                                      | Stima | Stato           | Bloccato da    |
+|----|-------------------------------------------------------------|-------|-----------------|----------------|
+| S6-1 | Offerte già pronte: offerte del catalogo condivise (ticket 00, cinque fette), catalogo comune acceso, categoria delle offerte, `/offerte` senza scontrini, «Le tue cose», allarme sui volantini (`offerte-pronte`) | 51 h | spec e ticket pronti (29/12); il ticket 00 aspetta il sì di Youness | revisione, punti 1-3 e 8 |
+| S6-2 | Scontrino in due tocchi: icona sulla Home, fotocamera diretta, foto ridotta nel telefono, «I tuoi scontrini», conferma in un tocco (`scontrino-due-tocchi`) | 18,5 h | fatto (29/12): PR #63, ticket 01-08 e 12; restano a Youness le prove su telefoni veri (09) e sugli scontrini lunghi (10) | nessuno |
+| S6-3 | Entrare da soli: posta, inviti, conto e recupero password, benvenuto, misure d'uso, eliminazione, `/privacy`; migrazione unica dei conti (`entrare-da-soli`) | 34,5 h | spec e ticket pronti (29/12) | revisione, punti 1-3, 6, 7 |
+| S6-4 | Promemoria della settimana: una email il venerdì alle 18, senza modello, con disiscrizione (`promemoria-settimana`) | 14,5 h | spec e ticket pronti (29/12) | S6-3; S6-1/00a |
+| S6-5 | Tutta Italia: edizioni dei volantini per catena, volantini caricati solo da noi, Lidl scaricato da solo, copertura dichiarata, pagina «Chiedi un invito» (`tutta-italia`) | 39 h | spec e ticket pronti (29/12); ticket 10 sospeso | S6-1, S6-3; via di Youness sull'ADR 0039 |
+
 ## Seguiti
 
+- **Scontrino in due tocchi, da provare a mano** (S6-2, 29/12). Fotocamera, icona e doppio login su un iPhone e un Android veri (ticket 09); cinque scontrini di carta da 40-60 righe con una foto sola (ticket 10): se più di uno non torna si apre il ticket 11, più foto per scontrino.
 - **PDF pesanti: rasterizzazione in un processo separato, da fare prima di riaprire il caricamento dei volantini agli utenti** (revisione di S5-13, 29/12). Oggi gira in un thread dell'app, che non si può fermare e non ha un tempo massimo; un processo a parte si può chiudere, e per un volantino normale il suo avvio non si nota.
 - **Golden set senza scontrini lunghi** (S5-6, 25/12). Il più lungo ha 14 righe; per ora si provano unendone alcuni (`matching --unisci 26`).
 - **«Abbinamento automatico» su quasi ogni offerta** (revisione di S5-1, 25/12). Il matching scrive sempre `auto`, anche quando l'offerta arriva da un alias già rivisto: sui volantini veri l'etichetta compare su ogni offerta abbinata e distingue poco. Cura possibile: non mostrarla se l'abbinamento viene da un alias rivisto. Cambia una regola di ADR 0024: da decidere.
