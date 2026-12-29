@@ -1,4 +1,7 @@
+from decimal import Decimal
+
 import pytest
+from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_core.provider.anthropic_provider import ProviderAnthropic
 from spesometro_core.provider.mistral_provider import ProviderMistral
 from spesometro_web.config import Impostazioni
@@ -221,3 +224,41 @@ def test_catalogo_acceso_solo_con_il_suo_account() -> None:
         Impostazioni.da_ambiente({**COMPLETE, "CATALOGO_CONDIVISO": "acceso"})
     with pytest.raises(RuntimeError, match="CATALOGO_CONDIVISO"):
         Impostazioni.da_ambiente({**con_id, "CATALOGO_CONDIVISO": "si"})
+
+
+def test_senza_variabili_valgono_i_limiti_di_default() -> None:
+    assert Impostazioni.da_ambiente(COMPLETE).limiti == LIMITI_DEFAULT
+
+
+def test_i_limiti_si_cambiano_dalle_variabili() -> None:
+    limiti = Impostazioni.da_ambiente(
+        {
+            **COMPLETE,
+            "TETTO_UTENTE_USD": "0.75",
+            "ALLARME_GLOBALE_USD": "3",
+            "QUOTA_PAGINE_GIORNO": "90",
+            "QUOTA_SCONTRINI_GIORNO": "",
+            "QUOTA_PAGINE_CATALOGO": "240",
+        }
+    ).limiti
+
+    assert (limiti.tetto_utente_usd, limiti.allarme_globale_usd) == (Decimal("0.75"), 3)
+    assert (limiti.pagine_giorno, limiti.scontrini_giorno, limiti.pagine_catalogo) == (90, 15, 240)
+
+
+@pytest.mark.parametrize(
+    ("variabile", "valore"),
+    [
+        ("TETTO_UTENTE_USD", "un dollaro"),
+        ("TETTO_UTENTE_USD", "6"),  # sopra l'allarme di default
+        ("ALLARME_GLOBALE_USD", "0"),
+        ("QUOTA_PAGINE_GIORNO", "1.5"),
+        ("QUOTA_SCONTRINI_GIORNO", "-1"),
+        ("QUOTA_PAGINE_CATALOGO", "nan"),
+    ],
+)
+def test_un_limite_non_valido_ferma_l_avvio_nominando_la_variabile(
+    variabile: str, valore: str
+) -> None:
+    with pytest.raises(RuntimeError, match=variabile):
+        Impostazioni.da_ambiente({**COMPLETE, variabile: valore})

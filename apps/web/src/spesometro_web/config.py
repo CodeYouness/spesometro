@@ -6,6 +6,7 @@ import uuid
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
+from spesometro_core.guardrail import LIMITI_DEFAULT, Limiti, limiti_da_ambiente
 from spesometro_core.provider.base import Provider
 from spesometro_core.provider.chat import ProviderChat
 from spesometro_core.provider.mistral_provider import ProviderMistral
@@ -61,6 +62,9 @@ class Impostazioni:
     # `CATALOGO_CONDIVISO=acceso`. Spento di default: si accende solo col via libera
     # descritto nell'ADR.
     catalogo_user_id: uuid.UUID | None = None
+    # Tetto di spesa per utente, allarme globale e quote al giorno (ADR 0030, precisazione del
+    # 29/12): tutte facoltative, coi default del codice.
+    limiti: Limiti = LIMITI_DEFAULT
 
     @classmethod
     def da_ambiente(cls, ambiente: Mapping[str, str] | None = None) -> "Impostazioni":
@@ -89,6 +93,7 @@ class Impostazioni:
             privacy_contatto=ambiente.get("PRIVACY_CONTATTO", "").strip() or None,
             mcp_indirizzo=_mcp_indirizzo(ambiente),
             catalogo_user_id=_catalogo_user_id(ambiente),
+            limiti=_limiti(ambiente),
         )
 
 
@@ -142,6 +147,13 @@ def _catalogo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:
     if utente is None:
         raise RuntimeError(f"Variabile d'ambiente mancante: {VARIABILE_CATALOGO_UTENTE}")
     return utente
+
+
+def _limiti(ambiente: Mapping[str, str]) -> Limiti:
+    try:
+        return limiti_da_ambiente(ambiente)
+    except ValueError as errore:
+        raise RuntimeError(f"Variabile d'ambiente non valida: {errore}") from None
 
 
 def _demo_user_id(ambiente: Mapping[str, str]) -> uuid.UUID | None:

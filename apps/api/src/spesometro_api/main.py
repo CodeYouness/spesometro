@@ -122,6 +122,8 @@ mount_ui(
     caricamento_volantini_acceso=impostazioni.caricamento_volantini_acceso,
     servizio_lista=_servizio_lista,
     demo_user_id=impostazioni.demo_user_id,
+    limiti=impostazioni.limiti,
+    catalogo_user_id=impostazioni.catalogo_user_id,
     # Chat da `CHAT_PROVIDER`, embedding Mistral; tutti e due solo con `MISTRAL_API_KEY`.
     provider_chat=impostazioni.provider_chat,
     incorporatore=impostazioni.incorporatore,
