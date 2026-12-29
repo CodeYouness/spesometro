@@ -37,6 +37,10 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from spesometro_web.connettore.indirizzi import PERCORSO_MCP, IndirizzoConnettore
 from spesometro_web.connettore.oauth import AccessoAlConnettore, AccessoMcp
+from spesometro_web.connettore.registrazioni import (
+    PERCORSO_REGISTRAZIONE,
+    LimiteRegistrazioni,
+)
 from spesometro_web.connettore.strumenti import ISTRUZIONI, Chiamante, StrumentiMcp
 from spesometro_web.orologio import Orologio
 
@@ -49,7 +53,7 @@ PERCORSI = (
     f"/.well-known/oauth-protected-resource{PERCORSO_MCP}",
     "/authorize",
     "/token",
-    "/register",
+    PERCORSO_REGISTRAZIONE,
     "/revoke",
 )
 # Uno scontrino da 150 righe sta largo in 256 KB; l'SDK ne accetterebbe 4 MB.
@@ -91,6 +95,7 @@ class Connettore:
             orologio=orologio,
             caricamento_acceso=caricamento_acceso,
         )
+        self._registrazioni = LimiteRegistrazioni(orologio)
         self._app: ASGIApp | None = None
 
     # --- Montaggio ------------------------------------------------------------------------
@@ -110,7 +115,9 @@ class Connettore:
         server, app = self._crea()
         async with server.session_manager.run():
             # Il limite dell'SDK vale solo per `/mcp`: `/register` e `/token` sono senza login.
-            self._app = RequestBodyLimitMiddleware(app, CORPO_MASSIMO_BYTE)
+            self._app = self._registrazioni.avvolgi(
+                RequestBodyLimitMiddleware(app, CORPO_MASSIMO_BYTE)
+            )
             try:
                 yield
             finally:

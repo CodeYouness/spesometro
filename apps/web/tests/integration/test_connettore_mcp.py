@@ -17,17 +17,30 @@ import pytest
 from fastapi import FastAPI
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db import crea_profilo
-from spesometro_db.connettore import collegamenti_dell_utente, scollega
+from spesometro_db.connettore import collegamenti_dell_utente, registra_client, scollega
 from spesometro_db.lista import ListaApprovata
-from spesometro_db.models import Flyer, Job, Offer, Product, ProductGroup, Receipt, ReceiptLine
+from spesometro_db.models import (
+    Flyer,
+    Job,
+    Offer,
+    Product,
+    ProductGroup,
+    Receipt,
+    ReceiptLine,
+    User,
+)
 from spesometro_web.connettore import Connettore, strumenti
 from spesometro_web.connettore.indirizzi import indirizzo_connettore
-from spesometro_web.connettore.oauth import DURATA_RICHIESTA, MASSIMO_RICHIESTE, REGISTRAZIONI_L_ORA
+from spesometro_web.connettore.oauth import DURATA_RICHIESTA, MASSIMO_RICHIESTE
+from spesometro_web.connettore.registrazioni import (
+    REGISTRAZIONI_L_ORA,
+    REGISTRAZIONI_PER_INDIRIZZO,
+)
 from spesometro_web.salvataggio.conferma import Confermata, conferma_bozza
 from spesometro_web.salvataggio.letture import job_di_estrazione
 from spesometro_web.salvataggio.vista_bozza import scontrino_della_bozza
 from spesometro_web.storage import StorageFinto
-from sqlalchemy import insert
+from sqlalchemy import func, insert, update
 
 from .conftest import Fabbrica
 
@@ -63,6 +76,7 @@ class Prova:
         self.app = FastAPI()
         self.connettore.monta(self.app)
         self.http: httpx2.AsyncClient
+        self.registrazioni = 0
 
     @asynccontextmanager
     async def accesa(self) -> AsyncIterator["Prova"]:
@@ -73,9 +87,12 @@ class Prova:
         ):
             yield self
 
-    async def registra(self, *ritorni: str, **campi: Any) -> httpx2.Response:
+    async def registra(self, *ritorni: str, da: str = "", **campi: Any) -> httpx2.Response:
+        """`da`: l'indirizzo che scrive il proxy; senza, uno nuovo a ogni registrazione."""
+        self.registrazioni += 1
         return await self.http.post(
             "/register",
+            headers={"X-Forwarded-For": f"203.0.113.9, {da or f'indirizzo-{self.registrazioni}'}"},
             json={"client_name": "Claude", "redirect_uris": list(ritorni or (RITORNO,))} | campi,
         )
 
@@ -185,13 +202,51 @@ async def test_la_registrazione_da_solo_client_pubblici(fabbrica: Fabbrica) -> N
         assert (rifiutata.status_code, rifiutata.json()["error"]) == (400, "invalid_redirect_uri")
 
 
-async def test_registrazioni_limitate(fabbrica: Fabbrica) -> None:
+async def test_ogni_indirizzo_registra_cinque_client_l_ora(fabbrica: Fabbrica) -> None:
     async with Prova(fabbrica).accesa() as p:
-        for _ in range(REGISTRAZIONI_L_ORA):
-            assert (await p.registra()).status_code == 201
-        assert (await p.registra()).status_code == 400
+        for _ in range(REGISTRAZIONI_PER_INDIRIZZO):
+            assert (await p.registra(da="198.51.100.1")).status_code == 201
+        rifiutata = await p.registra(da="198.51.100.1")
+        assert rifiutata.status_code == 429
+        assert rifiutata.headers["retry-after"] == "3600"
+        assert (await p.registra(da="198.51.100.2")).status_code == 201
         p.orologio.avanti = timedelta(hours=1, seconds=1)
-        assert (await p.registra()).status_code == 201
+        assert (await p.registra(da="198.51.100.1")).status_code == 201
+
+
+async def test_un_tetto_comune_alle_registrazioni_conta_solo_quelle_ammesse(
+    fabbrica: Fabbrica,
+) -> None:
+    async with Prova(fabbrica).accesa() as p:
+        for _ in range(REGISTRAZIONI_L_ORA):  # quasi tutte rifiutate: un indirizzo solo
+            await p.registra(da="198.51.100.1")
+        for _ in range(REGISTRAZIONI_L_ORA - REGISTRAZIONI_PER_INDIRIZZO):
+            assert (await p.registra()).status_code == 201
+        assert (await p.registra()).status_code == 429
+
+
+async def test_authorize_vuole_un_ritorno_ammesso_oggi(fabbrica: Fabbrica) -> None:
+    vecchio = "https://assistente-di-prima.example/callback"
+    await registra_client(fabbrica, client_id="vecchio", nome="x", redirect_uris=[vecchio])
+    async with Prova(fabbrica).accesa() as p:
+        risposta = await p.chiedi("vecchio", redirect_uri=vecchio)
+        assert risposta.status_code == 400
+        assert "location" not in risposta.headers
+
+
+async def test_un_consenso_dato_prima_del_blocco_non_crea_il_collegamento(
+    fabbrica: Fabbrica,
+) -> None:
+    io = await _utente(fabbrica)
+    async with Prova(fabbrica).accesa() as p:
+        client_id, codice = await p.codice(io)
+        async with fabbrica() as session, session.begin():
+            await session.execute(update(User).where(User.id == io).values(bloccato_il=func.now()))
+
+        risposta = await p.scambia(client_id, codice)
+
+        assert (risposta.status_code, risposta.json()["error"]) == (400, "invalid_grant")
+    assert await collegamenti_dell_utente(fabbrica, user_id=io) == []
 
 
 async def test_authorize_respinge_ritorno_e_risorsa_sbagliati(fabbrica: Fabbrica) -> None:

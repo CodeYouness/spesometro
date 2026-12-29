@@ -14,10 +14,13 @@ from datetime import datetime, timedelta
 from sqlalchemy import delete, exists, select, update
 
 from spesometro_db.coda import FabbricaSessioni
+from spesometro_db.conti import conto_attivo
 from spesometro_db.models import McpClient, McpCollegamento
 
 DURATA_ACCESSO = timedelta(hours=1)
 DURATA_RINNOVO = timedelta(days=60)
+# Dal consenso, comunque lo si usi: poi serve un consenso nuovo, che riparte da zero.
+DURATA_COLLEGAMENTO = timedelta(days=180)
 # La generazione precedente vale ancora un poco: risposte perse e chiamate già partite.
 TOLLERANZA_ROTAZIONE = timedelta(seconds=60)
 CLIENT_MAI_USATO = timedelta(days=7)
@@ -46,14 +49,20 @@ class Collegamento:
     chiamate: int
 
     @property
+    def finisce_il(self) -> datetime:
+        return self.creato_il + DURATA_COLLEGAMENTO
+
+    @property
     def accesso_scade_il(self) -> datetime:
-        return self.ruotato_il + DURATA_ACCESSO
+        return min(self.ruotato_il + DURATA_ACCESSO, self.finisce_il)
 
     @property
     def rinnovo_scade_il(self) -> datetime:
-        return self.ruotato_il + DURATA_RINNOVO
+        return min(self.ruotato_il + DURATA_RINNOVO, self.finisce_il)
 
     def accesso_valido(self, generazione: int, adesso: datetime) -> bool:
+        if adesso >= self.finisce_il:
+            return False
         if generazione == self.generazione:
             return adesso < self.accesso_scade_il
         return self._appena_ruotata(generazione, adesso)
@@ -102,11 +111,11 @@ async def crea_collegamento(
     adesso: datetime,
 ) -> Collegamento | None:
     """Il collegamento nuovo dopo il consenso; quello vecchio dello stesso client si sostituisce.
-    `None` se il client nel frattempo è stato eliminato."""
+    `None` se il client nel frattempo è stato eliminato o il conto bloccato."""
     async with session_factory() as session, session.begin():
         nome = await session.scalar(
             update(McpClient)
-            .where(McpClient.id == client_id)
+            .where(McpClient.id == client_id, conto_attivo(user_id))
             .values(usato_il=adesso)
             .returning(McpClient.nome)
         )
@@ -137,13 +146,13 @@ async def leggi_collegamento(
     session_factory: FabbricaSessioni, collegamento_id: uuid.UUID
 ) -> Collegamento | None:
     """Per identificativo, senza utente: lo usa solo la verifica dei token, che dal collegamento
-    ricava di chi è la chiamata."""
+    ricava di chi è la chiamata. Nessuno se il conto è bloccato."""
     async with session_factory() as session:
         riga = (
             await session.execute(
                 select(McpCollegamento, McpClient.nome)
                 .join(McpClient, McpClient.id == McpCollegamento.client_id)
-                .where(McpCollegamento.id == collegamento_id)
+                .where(McpCollegamento.id == collegamento_id, conto_attivo(McpCollegamento.user_id))
             )
         ).one_or_none()
         return None if riga is None else _collegamento(riga[0], riga[1])
@@ -158,7 +167,8 @@ async def ruota(
 ) -> Collegamento | None:
     """Il rinnovo con un token autentico della `generazione`: la generazione corrente avanza, la
     precedente entro `TOLLERANZA_ROTAZIONE` ridà quella corrente (risposta persa). Una più
-    vecchia, o un rinnovo scaduto, elimina il collegamento: il token è rubato o perso."""
+    vecchia, o un rinnovo scaduto, elimina il collegamento: il token è rubato o perso. Di un
+    conto bloccato non si rinnova nulla."""
     async with session_factory() as session, session.begin():
         # Il client in uso non è abbandonato. Prima del blocco sul collegamento, nello stesso
         # ordine di `crea_collegamento`: due transazioni insieme non si aspettano a vicenda.
@@ -169,7 +179,9 @@ async def ruota(
             .values(usato_il=adesso)
         )
         riga = await session.scalar(
-            select(McpCollegamento).where(McpCollegamento.id == collegamento_id).with_for_update()
+            select(McpCollegamento)
+            .where(McpCollegamento.id == collegamento_id, conto_attivo(McpCollegamento.user_id))
+            .with_for_update()
         )
         if riga is None:
             return None
@@ -223,12 +235,15 @@ async def scollega(
 
 
 async def pulisci_connettore(session_factory: FabbricaSessioni, *, adesso: datetime) -> None:
-    """Via i collegamenti col rinnovo scaduto, i client mai usati e quelli senza più
+    """Via i collegamenti scaduti, i client mai usati e quelli senza più
     collegamenti da tempo."""
     con_collegamento = exists().where(McpCollegamento.client_id == McpClient.id)
     async with session_factory() as session, session.begin():
         await session.execute(
-            delete(McpCollegamento).where(McpCollegamento.ruotato_il <= adesso - DURATA_RINNOVO)
+            delete(McpCollegamento).where(
+                (McpCollegamento.ruotato_il <= adesso - DURATA_RINNOVO)
+                | (McpCollegamento.creato_il <= adesso - DURATA_COLLEGAMENTO)
+            )
         )
         await session.execute(
             delete(McpClient).where(
