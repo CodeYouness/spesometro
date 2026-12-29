@@ -93,8 +93,8 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-11 | Grafico generale su `/prezzi`: una barra con le voci aumentate, uguali e calate, anche senza percentuale | 1 h | fatto (29/12): PR #57 | — |
 | S5-12 | Tetti e quote alla conferma: 1 $ per utente (coda compresa), allarme a 5 $ che ferma anche il worker, quote al giorno, limiti della chat per tutti, costo dei tentativi (ADR 0030, precisazione del 29/12; nessuna migrazione) | 16–18 h | fatto (29/12): PR #58 | — |
 | S5-13 | Caricamenti e coda con più utenti: 40 MB e sessione controllati dal server, immagini grandi decodificate già ridotte, secondo tentativo di salvataggio, fine pagina e abbinamento insieme, recupero orario (ADR 0044; nessuna migrazione) | 11,5 h | fatto (29/12): PR #58 | — |
-| S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #59 | — |
-| S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #59 | — |
+| S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #60 | — |
+| S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #60 | — |
 
 ## Facoltativi
 
