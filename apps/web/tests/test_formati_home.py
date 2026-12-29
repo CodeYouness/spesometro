@@ -117,6 +117,27 @@ async def test_tre_domande_alla_volta_e_a_ogni_risposta_entra_la_successiva(
     assert finta.confermati == [finta.formati[0].product_id]
 
 
+async def test_una_risposta_non_chiude_il_dialogo_aperto_su_un_altra_domanda(
+    utente: User, finta: _Finta
+) -> None:
+    await _entra(utente)
+    primo, secondo = finta.formati[0].product_id, finta.formati[1].product_id
+    utente.find(marker=f"formato-no-{secondo}").click()
+    await utente.should_see("Quanto è una confezione?")
+    utente.find(marker="formato-quantita").type("250")
+
+    # Due tocchi: la seconda risposta non trova più la domanda e non fa niente.
+    si = utente.find(marker=f"formato-si-{primo}")
+    si.click()
+    si.click()
+
+    await utente.should_see("Quattro: una confezione è 1 l?", retries=ATTESA)
+    # I dialoghi di «Due» e «Tre» hanno ancora ciò che era scritto; quello di «Quattro» è nuovo.
+    campi = utente.find(marker="formato-quantita").elements
+    assert sorted(c.value for c in campi) == ["", "250", "250"]
+    assert finta.confermati.count(primo) >= 1
+
+
 async def test_non_lo_so_non_scrive_niente_e_finite_le_domande_la_carta_sparisce(
     utente: User, finta: _Finta
 ) -> None:

@@ -111,12 +111,15 @@ def registra(
 
         async def altri() -> None:
             nonlocal ultimo
+            tasto.disable()  # un secondo tocco leggerebbe gli stessi
             try:
                 nuovi, ancora = await leggi_salvati(user_id, ultimo)
             except (SQLAlchemyError, OSError) as errore:  # `CancelledError` passa
                 log.warning("Scontrini successivi non letti: %s", type(errore).__name__)
                 ui.notify(MESSAGGIO_NON_LETTO, type="negative")
                 return
+            finally:
+                tasto.enable()
             with elenco:
                 for scontrino in nuovi:
                     _riga_salvata(scontrino)

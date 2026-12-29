@@ -67,6 +67,7 @@ MESSAGGIO_NON_LETTO = "Non riesco a leggere i dati: riprova tra poco."
 TESTO_SOMMA_TORNA = "La somma delle righe torna con il totale."
 TESTO_MANCA_DATA = "Manca la data: scrivila com'è sullo scontrino."
 TESTO_MANCA_ORA = "Manca l'ora."
+TESTO_NON_TORNA = "La somma non torna con il totale: controlla le righe qui sotto."
 MANCANTE = "mancante"
 AVVISO_CONFERMA_CON_DISCREPANZA = (
     "La somma non torna: confermando, lo scontrino si salva con la discrepanza."
@@ -401,12 +402,15 @@ def testo_righe_e_totale(righe: int, totale: Decimal) -> str:
 
 
 def testo_mancanti(bozza: BozzaInModifica) -> str:
-    """Ciò che manca per confermare, da scrivere a mano; vuoto se data e ora ci sono."""
+    """In cima alla vista completa: ciò che manca, da scrivere a mano, o che non torna; vuoto se
+    è tutto a posto."""
     mancanti = []
     if not bozza.data.strip():
         mancanti.append(TESTO_MANCA_DATA)
     if not bozza.ora.strip():
         mancanti.append(TESTO_MANCA_ORA)
+    if discrepanza_della_bozza(bozza):
+        mancanti.append(TESTO_NON_TORNA)
     return " ".join(mancanti)
 
 
@@ -491,8 +495,11 @@ def _vista_breve(
         bloccata = _etichetta_bloccata()
         with ui.row().classes("items-center gap-4"):
             # `stati=None`: nessuna riga toccata, tutte `auto`.
-            _bottone_conferma(lambda: (scontrino, None), contesto, bloccata, "conferma-rapida")
-            link_azione("Correggi qualcosa", correggi).mark("apri-correzione")
+            # Aprire la correzione a conferma in corso farebbe correggere uno scontrino già salvato.
+            correzione = link_azione("Correggi qualcosa", correggi).mark("apri-correzione")
+            _bottone_conferma(
+                lambda: (scontrino, None), contesto, bloccata, "conferma-rapida", correzione
+            ).move(target_index=0)
             _azione_scarto(contesto, breve=True)
         with ui.element("div").classes("sc-carta"):
             for riga in scontrino.righe:
@@ -730,9 +737,11 @@ def _bottone_conferma(
     contesto: ContestoBozza,
     bloccata: ui.label,
     marker: str,
-) -> None:
-    """Il tasto «Conferma». Si spegne al primo tocco e torna attivo solo se la conferma non è
-    riuscita: il blocco non ridisegna la bozza, le correzioni restano nei campi."""
+    correzione: ui.button | None = None,
+) -> ui.button:
+    """Il tasto «Conferma». Insieme a `correzione`, se c'è, si spegne al primo tocco e torna
+    attivo solo se la conferma non è riuscita: il blocco non ridisegna la bozza, le correzioni
+    restano nei campi."""
 
     async def conferma() -> None:
         bloccata.visible = False
@@ -740,16 +749,20 @@ def _bottone_conferma(
         if isinstance(letta, str):
             messaggio: str | None = letta
         else:
-            pulsante.disable()
+            tasti = [t for t in (pulsante, correzione) if t is not None]
+            for tasto in tasti:
+                tasto.disable()
             riuscita = False
             try:
                 messaggio = await conferma_dalla_pagina(contesto, *letta)
                 riuscita = messaggio is None
             finally:
                 if not riuscita:
-                    pulsante.enable()
+                    for tasto in tasti:
+                        tasto.enable()
         if messaggio is not None:
             bloccata.text = messaggio
             bloccata.visible = True
 
     pulsante = bottone_primario("Conferma", conferma).mark(marker)
+    return pulsante

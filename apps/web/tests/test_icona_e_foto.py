@@ -56,10 +56,13 @@ async def test_manifest_icone_e_js_si_leggono_senza_sessione(user: User) -> None
     pagina = (await user.http_client.get("/login")).text
     assert f'rel="manifest" href="{PERCORSO_STATICO}/manifest.webmanifest' in pagina
     assert 'rel="apple-touch-icon"' in pagina
+    assert 'name="apple-mobile-web-app-title"' in pagina
 
     for file, tipo in (
         ("manifest.webmanifest", "application/manifest+json"),
         ("icone/icona-192.png", "image/png"),
+        ("icone/icona-512.png", "image/png"),
+        ("icone/apple-touch-icon.png", "image/png"),
         ("foto.js", "javascript"),
     ):
         risposta = await user.http_client.get(f"{PERCORSO_STATICO}/{file}")
@@ -84,6 +87,13 @@ async def test_la_guida_ha_i_passi_dei_due_telefoni(user: User) -> None:
         await user.should_see(telefono)
         for passo in passi:
             await user.should_see(passo)
+
+
+async def test_il_menu_porta_agli_scontrini_e_alla_guida(user: User) -> None:
+    await _entra(user)
+    for marker, percorso in (("link-scontrini", "/scontrini"), ("link-icona", "/icona")):
+        (voce,) = user.find(marker=marker).elements
+        assert voce.props["href"] == percorso
 
 
 async def test_la_home_aperta_dall_icona_e_la_home_e_porta_alla_guida(user: User) -> None:

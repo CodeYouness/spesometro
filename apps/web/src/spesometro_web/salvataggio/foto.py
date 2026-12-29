@@ -16,6 +16,7 @@ vuole la pagina.
 """
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import assert_never
@@ -40,6 +41,8 @@ from spesometro_web.salvataggio.letture import ScontrinoSalvato
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import euro
 from spesometro_web.storage import Storage
+
+log = logging.getLogger(__name__)
 
 TESTO_FOTOCAMERA = "Fai una foto"
 TESTO_GALLERIA = "Scegli dalla galleria"
@@ -139,7 +142,11 @@ def ingresso_foto(
         mostra(messaggio)
 
     async def arrivata(evento: events.UploadEventArguments) -> None:
-        esito = await ricevi(user_id, evento.file)
+        try:
+            esito = await ricevi(user_id, evento.file)
+        except OSError as errore:  # il file temporaneo non si legge
+            log.warning("Foto non letta: %s", type(errore).__name__)
+            esito = NonRiuscito()
         match esito:
             case Accodato(job_id) | BozzaGiaAperta(job_id):
                 ui.navigate.to(percorso_job(job_id))

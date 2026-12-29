@@ -121,26 +121,33 @@ def mostra_conferma_formati(
     """La carta nel contenitore corrente; niente se non c'è niente da chiedere."""
     if not formati:
         return
-    restanti = list(formati)
+    in_attesa = list(formati)
+    mostrate: dict[uuid.UUID, ui.element] = {}
+
+    def aggiungi() -> None:
+        while in_attesa and len(mostrate) < DOMANDE_ALLA_VOLTA:
+            formato = in_attesa.pop(0)
+            with domande:
+                mostrate[formato.product_id] = _domanda(
+                    user_id, formato, azioni, risposto, percorso_revisione
+                )
 
     def risposto(formato: FormatoDaConfermare) -> None:
-        if formato in restanti:
-            restanti.remove(formato)
-        if restanti:
-            domande.refresh()
-        else:
+        # Esce solo la domanda risposta: il dialogo aperto su un'altra resta com'è.
+        voce = mostrate.pop(formato.product_id, None)
+        if voce is None:
+            return
+        voce.delete()
+        aggiungi()
+        if not mostrate:
             carta.delete()
-
-    @ui.refreshable
-    def domande() -> None:
-        for formato in restanti[:DOMANDE_ALLA_VOLTA]:
-            _domanda(user_id, formato, azioni, risposto, percorso_revisione)
 
     carta = ui.column().classes("sc-carta w-full gap-3 q-pa-md").mark("conferma-formati")
     with carta:
         titolo_sezione(TESTO_TITOLO)
         ui.label(TESTO_PERCHE).classes("text-sm sc-secondario")
-        domande()
+        domande = ui.column().classes("w-full gap-3")
+        aggiungi()
 
 
 def _domanda(
@@ -149,7 +156,7 @@ def _domanda(
     azioni: FormatiHome,
     risposto: Callable[[FormatoDaConfermare], None],
     percorso_revisione: str,
-) -> None:
+) -> ui.element:
     id_ = formato.product_id
 
     async def si() -> None:
@@ -161,13 +168,14 @@ def _domanda(
             return
         risposto(formato)
 
-    with ui.column().classes("w-full gap-1"):
+    with ui.column().classes("w-full gap-1") as voce:
         dialogo = _dialogo(user_id, formato, azioni, lambda: risposto(formato), percorso_revisione)
         ui.label(testo_domanda(formato)).mark("domanda-formato")
         with ui.row().classes("items-center gap-4"):
             bottone_primario("Sì", si).mark(f"formato-si-{id_}")
             link_azione("No", dialogo.open).mark(f"formato-no-{id_}")
             link_azione("Non lo so", lambda: risposto(formato)).mark(f"formato-salta-{id_}")
+    return voce
 
 
 def _dialogo(

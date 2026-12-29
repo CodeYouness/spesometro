@@ -60,6 +60,10 @@ from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantin
 
 __all__ = ["Connettore", "ModelliInUso", "ServizioLista", "crea_worker", "mount_ui"]
 
+# Mentre si scatta, il telefono può sospendere la pagina e chiudere il collegamento. Coi 3 secondi
+# di NiceGUI al ritorno la pagina non esiste più sul server e la foto va persa (ADR 0045).
+ATTESA_RICOLLEGAMENTO_S = 60.0
+
 
 def mount_ui(
     app: FastAPI,
@@ -195,4 +199,5 @@ def mount_ui(
         },
         title="Spesometro",
         language="it",
+        reconnect_timeout=ATTESA_RICOLLEGAMENTO_S,
     )

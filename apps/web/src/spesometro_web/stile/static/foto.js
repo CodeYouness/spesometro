@@ -1,5 +1,5 @@
 // La foto dello scontrino nel telefono, prima di partire (ADR 0007, precisazione del 29/12):
-// larghezza portata a 1540 px al più, mai l'altezza, e JPEG. Il ridisegno toglie anche posizione
+// larghezza portata a 1540 px al più, mai l'altezza, e JPEG; se il ridisegno pesa di più, no. Il ridisegno toglie anche posizione
 // e modello del telefono. Se qualcosa non riesce parte il file com'è: decide il server.
 // Lo usa `salvataggio/foto.py`; si prova nel browser con `scripts/prova_foto.js`.
 window.spesometroFoto = (() => {
@@ -81,6 +81,12 @@ window.spesometroFoto = (() => {
     const elemento = getHtmlElement(fascia);
     if (elemento) delete elemento.dataset.attiva;
   }
+
+  // Tornando indietro Safari rimette la pagina com'era: la fascia no.
+  window.addEventListener('pageshow', (evento) => {
+    if (!evento.persisted) return;
+    document.querySelectorAll('.sc-invio-foto').forEach((fascia) => delete fascia.dataset.attiva);
+  });
 
   return { riduci, scelta, finito };
 })();

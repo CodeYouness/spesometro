@@ -192,9 +192,12 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             if not finito and riletture < RILETTURE_MASSIME:
                 return
             timer.cancel()
+            if letto is None:
+                ui.navigate.reload()  # eliminato nel frattempo: lo dice la pagina
+                return
             area.clear()
             with area:
-                if finito and letto is not None:
+                if finito:
                     disegna(letto)
                 else:
                     ui.label(testo_scontrino_salvato(stato.scontrino)).mark("riepilogo-scontrino")

@@ -2,7 +2,7 @@
 
 Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (spesso con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
 
-Qui sotto gli stessi 44 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
+Qui sotto gli stessi 45 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
 
 ## Dominio e regole
 

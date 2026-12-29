@@ -3,7 +3,9 @@
 Utente di test di NiceGUI, Postgres usa e getta; `Job` e scontrini preparati nel database.
 """
 
+import asyncio
 import json
+import sys
 import uuid
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -298,6 +300,68 @@ async def test_la_bozza_che_torna_si_conferma_con_un_tocco_e_porta_al_riepilogo(
     await user.open(f"/scontrini/job/{job_id}")
     (link,) = user.find(marker="link-riepilogo").elements
     assert link.props["href"] == percorso_riepilogo(receipt_id)
+
+
+async def test_due_tocchi_su_conferma_salvano_uno_scontrino_solo(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    job_id = await _job(fabbrica, "done", _bozza())
+    await entra(user)
+    await user.open(f"/scontrini/job/{job_id}")
+
+    tasto = user.find(marker="conferma-rapida")
+    tasto.click()
+    await asyncio.sleep(0)
+    (correzione,) = user.find(marker="apri-correzione").elements
+    assert not correzione.enabled  # type: ignore[attr-defined]
+    tasto.click()
+
+    await user.should_see("Scontrino salvato.", retries=ATTESA)
+    async with fabbrica() as session:
+        assert len((await session.scalars(select(Receipt.id))).all()) == 1
+
+
+async def test_se_la_conferma_rapida_e_bloccata_lo_dice_e_si_puo_correggere(
+    user: User, fabbrica: Fabbrica
+) -> None:
+    job_id = await _job(fabbrica, "done", _bozza())
+    async with fabbrica() as session, session.begin():  # lo stesso scontrino, già salvato
+        await session.execute(
+            insert(Receipt).values(
+                user_id=UID,
+                catena="lidl",
+                data_ora=datetime(2026, 11, 2, 18, 45),
+                totale=Decimal("11.40"),
+            )
+        )
+    await entra(user)
+    await user.open(f"/scontrini/job/{job_id}")
+
+    user.find(marker="conferma-rapida").click()
+
+    await user.should_see("già salvato", retries=ATTESA)
+    for marker in ("conferma-rapida", "apri-correzione"):
+        (tasto,) = user.find(marker=marker).elements
+        assert tasto.enabled  # type: ignore[attr-defined]
+
+
+async def test_col_database_giu_la_conferma_rapida_dice_di_riprovare(
+    user: User, fabbrica: Fabbrica, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def giu(*_: object, **__: object) -> None:
+        raise ConnectionRefusedError("LATTE 2,58")
+
+    # Il modulo com'è adesso: il `user` di NiceGUI ricarica il pacchetto a ogni test.
+    monkeypatch.setattr(
+        sys.modules["spesometro_web.salvataggio.vista_bozza"], "conferma_bozza", giu
+    )
+    job_id = await _job(fabbrica, "done", _bozza())
+    await entra(user)
+    await user.open(f"/scontrini/job/{job_id}")
+
+    user.find(marker="conferma-rapida").click()
+
+    await user.should_see("Non riesco a salvare adesso. Riprova tra poco.", retries=ATTESA)
 
 
 async def test_correggi_qualcosa_apre_la_vista_completa_al_posto_di_quella_breve(

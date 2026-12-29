@@ -166,7 +166,7 @@ Contrasti (WCAG 2): inchiostro su carta 18,0; su banco 14,3; su giallo 12,8. Blu
 
 - Base 4 px; spazi 4, 8, 12, 16, 24, 40.
 - Contenuto massimo 1200 px, margini 40 px su desktop, 16 px su telefono.
-- Desktop: barra in alto bianca alta 56 px (logotipo, Offerte, Lista, Magazzino, Chat, «Carica scontrino», menu). Telefono (< 768 px): barra in basso fissa con Offerte, Lista, «Foto» al centro, Casa, Chat. «Foto» non è un link: apre la fotocamera da ogni pagina. Mentre la foto parte, una fascia «Invio la foto…» sopra la barra.
+- Desktop: barra in alto bianca alta 56 px (logotipo, Offerte, Lista, Magazzino, Chat, «Carica scontrino», menu). Telefono (< 768 px): barra in basso fissa con Offerte, Lista, «Foto» al centro, Casa, Chat. «Foto» non è un link: apre la fotocamera da ogni pagina. Mentre la foto parte, una fascia nera «Invio la foto…» in cima allo schermo.
 - Home: frase d'apertura dai dati, cartellini «conviene» in griglia a 3 colonne (1 su telefono), colonna «Da fare» a destra (sotto su telefono).
 - Più di sei elementi omogenei sono **righe**, non card.
 

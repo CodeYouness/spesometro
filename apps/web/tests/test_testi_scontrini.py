@@ -52,6 +52,8 @@ def test_i_mancanti_si_dicono_insieme() -> None:
         == f"{data} {ora}"
     )
     assert vista_bozza.testo_mancanti(bozza_in_modifica(_scontrino(ora=None))) == ora
+    non_torna = bozza_in_modifica(_scontrino(totale="3.00"))
+    assert vista_bozza.testo_mancanti(non_torna) == vista_bozza.TESTO_NON_TORNA
     assert vista_bozza.testo_mancanti(bozza_in_modifica(_scontrino())) == ""
 
 
