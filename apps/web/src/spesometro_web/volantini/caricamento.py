@@ -1,11 +1,11 @@
 """Dai file caricati al `Job` di preparazione accodato (spec del salvataggio dei volantini).
 
-Un volantino è un PDF (fino a 25 MB) oppure una o più immagini di pagina (JPEG, PNG, WEBP;
-fino a 5 MB ciascuna, al più 60), mai le due cose insieme. Il formato si riconosce dal
-contenuto, mai dall'estensione. Le immagini si ordinano per nome del file: è l'ordine delle
-pagine. Nel bucket `flyers` i file vanno così come caricati, ai percorsi
-`<user_id>/<job_id>/originale.pdf` e `<user_id>/<job_id>/pagina-NNN`; il `Job` si accoda solo
-dopo, così un worker non lo prende prima che i file ci siano.
+Un volantino è un PDF (fino a 25 MB) oppure una o più immagini di pagina (JPEG, PNG, WEBP; fino a 5
+MB ciascuna, al più 60), mai le due cose insieme, e 40 MB in tutto. Il formato si riconosce dal
+contenuto, mai dall'estensione. Le immagini si ordinano per nome del file: è l'ordine delle pagine.
+Nel bucket `flyers` i file vanno così come caricati, ai percorsi `<user_id>/<job_id>/originale.pdf`
+e `<user_id>/<job_id>/pagina-NNN`; il `Job` si accoda solo dopo, così un worker non lo prende prima
+che i file ci siano.
 """
 
 import asyncio
@@ -15,7 +15,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import Enum
-from typing import Any
+from typing import Any, Protocol
 
 from spesometro_core.offerte_volantino import impronta_immagini, impronta_pdf
 from spesometro_core.riduzione_immagine import formato_ammesso
@@ -39,6 +39,8 @@ log = logging.getLogger(__name__)
 
 PDF_MASSIMO_BYTE = 25 * 1024 * 1024
 IMMAGINE_MASSIMA_BYTE = 5 * 1024 * 1024
+# Tutto un caricamento, su ogni rotta dell'app (`FastAPI(max_body_size=...)`, ADR 0044).
+CARICAMENTO_MASSIMO_BYTE = 40 * 1024 * 1024
 CONTENT_TYPE = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 CONTENT_TYPE_PDF = "application/pdf"
 FORMATO_PDF = "pdf"
@@ -51,6 +53,16 @@ class FileCaricato:
     contenuto: bytes
 
 
+class FileInArrivo(Protocol):
+    """Un file ricevuto e non ancora letto (`ui.upload.FileUpload`)."""
+
+    name: str
+
+    def size(self) -> int: ...
+
+    async def read(self) -> bytes: ...
+
+
 class Rifiuto(Enum):
     """Perché un caricamento è respinto prima dello Storage; `messaggio` è per l'utente."""
 
@@ -61,6 +73,7 @@ class Rifiuto(Enum):
     PDF_TROPPO_GRANDE = "PDF troppo grande: il massimo è 25 MB."
     IMMAGINE_TROPPO_GRANDE = "Immagine troppo grande: il massimo è 5 MB per pagina."
     TROPPE_PAGINE = f"Troppe pagine: il massimo è {PAGINE_MASSIME} per volantino."
+    TROPPO_GRANDE_IN_TUTTO = "Troppi MB in una volta: il massimo è 40 MB in tutto."
 
     @property
     def messaggio(self) -> str:
@@ -111,6 +124,34 @@ def accetta(file: Sequence[FileCaricato]) -> VolantinoCaricato | Rifiuto:
     return VolantinoCaricato(
         FORMATO_IMMAGINI, tuple(sorted(file, key=lambda f: ordine_naturale(f.nome)))
     )
+
+
+def rifiuto_dalle_dimensioni(dimensioni: Sequence[int]) -> Rifiuto | None:
+    """Ciò che si può respingere da numero e dimensioni dei file, senza leggerli."""
+    if len(dimensioni) > PAGINE_MASSIME:
+        return Rifiuto.TROPPE_PAGINE
+    if any(d > PDF_MASSIMO_BYTE for d in dimensioni):
+        return Rifiuto.PDF_TROPPO_GRANDE
+    if sum(dimensioni) > CARICAMENTO_MASSIMO_BYTE:
+        return Rifiuto.TROPPO_GRANDE_IN_TUTTO
+    return None
+
+
+async def leggi_volantino(file: Sequence[FileInArrivo]) -> VolantinoCaricato | Rifiuto:
+    """I file ricevuti come volantino, o il motivo del rifiuto: prima numero e dimensioni, poi un
+    file alla volta, fermandosi al primo che non va. I limiti del componente valgono solo nel
+    browser: qui decide il server."""
+    rifiuto = rifiuto_dalle_dimensioni([f.size() for f in file])
+    if rifiuto is not None:
+        return rifiuto
+    letti: list[FileCaricato] = []
+    for f in file:
+        letto = FileCaricato(f.name, await f.read())
+        da_solo = accetta([letto])
+        if isinstance(da_solo, Rifiuto):
+            return da_solo
+        letti.append(letto)
+    return accetta(letti)
 
 
 def ordine_naturale(nome: str) -> tuple[tuple[int, int | str], ...]:

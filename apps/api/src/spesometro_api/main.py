@@ -17,6 +17,7 @@ from spesometro_web.orologio import orologio_utc
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.storage import BUCKET_VOLANTINI, ClienteSupabaseStorage
 from spesometro_web.supabase_auth import ClienteSupabaseAuth
+from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE
 
 # Senza una variabile obbligatoria (comprese le chiavi dei provider scelti con
 # `VISION_PROVIDER` e `TEXT_PROVIDER`) l'app non parte e l'errore la nomina.
@@ -83,7 +84,9 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
         await _engine.dispose()
 
 
-app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita)
+# Oltre il limite 413, senza consegnare nulla alla pagina: vale per ogni rotta, anche dentro
+# NiceGUI; il connettore tiene il suo, più stretto (ADR 0044).
+app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita, max_body_size=CARICAMENTO_MASSIMO_BYTE)
 
 
 # `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
