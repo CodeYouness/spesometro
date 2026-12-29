@@ -9,9 +9,9 @@ from spesometro_web.connettore.indirizzi import (
     ritorno_ammesso,
     ritorno_registrato,
 )
-from spesometro_web.connettore.limiti import FinestraScorrevole
 from spesometro_web.connettore.oauth import LUNGHEZZA_NOME, NOME_SCONOSCIUTO, nome_pulito
 from spesometro_web.connettore.strumenti import TITOLI, elenco_strumenti
+from spesometro_web.finestra import FinestraScorrevole
 
 ADESSO = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
 

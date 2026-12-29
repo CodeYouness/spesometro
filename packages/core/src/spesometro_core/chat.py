@@ -48,6 +48,9 @@ GRUPPI_DEL_CONFRONTO = 3
 GIORNI_DI_DEFAULT_ACQUISTI = 90
 
 MESSAGGIO_ERRORE = "Non riesco a rispondere adesso, riprova tra poco."
+MESSAGGIO_TRONCATA = (
+    "La risposta era troppo lunga e si è interrotta: prova con una domanda più precisa."
+)
 
 
 # --- Testo da incorporare ---------------------------------------------------------------------

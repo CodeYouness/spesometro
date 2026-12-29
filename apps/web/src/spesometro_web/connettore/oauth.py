@@ -52,7 +52,7 @@ from spesometro_web.connettore.indirizzi import (
     ritorno_ammesso,
     ritorno_registrato,
 )
-from spesometro_web.connettore.limiti import FinestraScorrevole
+from spesometro_web.finestra import FinestraScorrevole
 from spesometro_web.orologio import Orologio
 
 log = logging.getLogger(__name__)

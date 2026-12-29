@@ -29,8 +29,8 @@ from spesometro_db.coda import FabbricaSessioni
 from spesometro_db.lista import proposta_aperta, ultima_approvata
 
 from spesometro_web.connettore.indirizzi import IndirizzoConnettore
-from spesometro_web.connettore.limiti import FinestraScorrevole
 from spesometro_web.connettore.scontrino import NonRegistrato, registra_scontrino
+from spesometro_web.finestra import FinestraScorrevole
 from spesometro_web.orologio import Orologio
 from spesometro_web.salvataggio.pagina_job import percorso_job
 

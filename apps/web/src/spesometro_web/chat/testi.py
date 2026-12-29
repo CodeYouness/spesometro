@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from spesometro_core.chat import LUNGHEZZA_MASSIMA_DOMANDA, fonti_da_json, riga_fonti
+from spesometro_core.guardrail import DOMANDE_MINUTO
 
 TITOLO = "Chat"
 TESTO_NON_CONFIGURATA = "Chat non configurata: manca la chiave del servizio."
@@ -16,6 +17,10 @@ TESTO_CONVERSAZIONE_VUOTA = "Nessuna domanda ancora. Qualche esempio:"
 TESTO_NON_SALVATA = "Non riesco a rispondere adesso, riprova tra poco."
 TESTO_NON_ARCHIVIATA = "Non riesco ad aprire una nuova conversazione adesso: riprova tra poco."
 TESTO_TROPPO_LUNGA = f"La domanda può avere al massimo {LUNGHEZZA_MASSIMA_DOMANDA} caratteri."
+TESTO_TROPPE_AL_MINUTO = (
+    f"Al massimo {DOMANDE_MINUTO} domande al minuto: aspetta un momento e riprova."
+)
+TESTO_GIA_IN_CORSO = "Sto ancora rispondendo alla domanda di prima: aspetta che finisca."
 TESTO_SOLA_LETTURA = (
     "La chat legge i tuoi dati ma non cambia lista, magazzino o preferenze: per quello usa le "
     "pagine."

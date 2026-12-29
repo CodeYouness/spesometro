@@ -6,7 +6,8 @@ conversazione aperta, domanda redatta (ADR 0007); al più `GIRI_DI_TOOL_MASSIMI`
 sequenza, poi la risposta senza tool. Si salvano solo domanda e risposta finale, con fonti,
 token e costo di tutte le chiamate (chat ed embedding della domanda). Un errore del servizio
 (rete, 429 dopo i retry, risposta vuota) salva la domanda e il messaggio d'errore fisso, col
-costo delle chiamate già fatte. `CancelledError` sale sempre, senza salvare.
+costo delle chiamate già fatte; una risposta tagliata dal limite di token, un messaggio suo.
+`CancelledError` sale sempre, senza salvare.
 """
 
 import asyncio
@@ -23,6 +24,7 @@ from spesometro_core.chat import (
     LUNGHEZZA_MASSIMA_DOMANDA,
     MESSAGGI_IN_MEMORIA,
     MESSAGGIO_ERRORE,
+    MESSAGGIO_TRONCATA,
     Fonte,
     fonti_in_json,
     in_json,
@@ -37,6 +39,7 @@ from spesometro_core.guardrail import (
     ammissione,
     messaggio_rifiuto,
 )
+from spesometro_core.provider.base import MotivoArresto
 from spesometro_core.provider.chat import (
     MessaggioChat,
     ProviderChat,
@@ -179,6 +182,7 @@ async def rispondi(
     fonti: list[Fonte] = []
     chiamati: list[str] = []
     testo: str | None = None
+    messaggio_errore = MESSAGGIO_ERRORE
     try:
         definizioni = strumenti.definizioni()
         for giro in range(GIRI_DI_TOOL_MASSIMI + 1):
@@ -186,6 +190,8 @@ async def rispondi(
             tools = definizioni if giro < GIRI_DI_TOOL_MASSIMI else []
             risposta = await provider.conversa(messaggi, tools)
             conti.aggiungi(risposta)
+            if risposta.motivo_arresto is MotivoArresto.TRONCATA:
+                raise RispostaTroncata
             if not risposta.chiamate_tool or not tools:
                 testo = risposta.testo.strip()
                 break
@@ -211,9 +217,11 @@ async def rispondi(
         # Solo il tipo: il messaggio potrebbe portare dati dell'utente.
         log.warning("Chat: risposta non riuscita (%s)", type(errore).__name__)
         testo = None
+        if isinstance(errore, RispostaTroncata):
+            messaggio_errore = MESSAGGIO_TRONCATA
     errore = testo is None
     da_salvare = Risposta(
-        testo=MESSAGGIO_ERRORE if testo is None else testo,
+        testo=messaggio_errore if testo is None else testo,
         fonti=None if errore else fonti_in_json(unisci_fonti(fonti)),
         errore=errore,
         token_ingresso=conti.token_ingresso,
@@ -254,6 +262,10 @@ async def rispondi(
 
 class RispostaVuota(Exception):
     """Il modello ha chiuso senza testo: per la chat è un errore del servizio."""
+
+
+class RispostaTroncata(Exception):
+    """Il modello si è fermato al limite di token: il testo o le tool call sono a metà."""
 
 
 async def _esegui_tool(strumenti: StrumentiChat, nome: str, argomenti: str) -> EsitoTool:

@@ -1,6 +1,7 @@
 """Pagina `/chat` (ticket 06 della chat): utente di test di NiceGUI, Postgres usa e getta e
 provider finto. Oggi è il 25/11/2026, dall'orologio fisso di `nicegui_main.py`."""
 
+import asyncio
 import logging
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -11,6 +12,8 @@ import pytest
 from nicegui import app as nicegui_app
 from nicegui.testing import User
 from spesometro_core.chat import MESSAGGIO_ERRORE
+from spesometro_core.guardrail import DOMANDE_MINUTO
+from spesometro_core.provider.chat import RispostaChat
 from spesometro_core.provider.finto import (
     IncorporatoreFinto,
     ProviderChatFinto,
@@ -280,3 +283,99 @@ async def test_la_demo_oltre_le_40_domande_e_rifiutata_senza_modello(
     await user.should_see(QUOTA_DOMANDE, retries=ATTESA)
     assert provider.chiamate == []
     assert await _messaggi(fabbrica) == 80
+
+
+# --- Ritmo e una risposta alla volta (S5-12): in memoria, nella pagina -------------------------
+
+TROPPE_AL_MINUTO = "Al massimo 6 domande al minuto: aspetta un momento e riprova."
+GIA_IN_CORSO = "Sto ancora rispondendo alla domanda di prima: aspetta che finisca."
+
+
+class ProviderLento(ProviderChatFinto):
+    """Risponde quando il test dà il via: per tenere una risposta in corso."""
+
+    def __init__(self, risposte: Any) -> None:
+        super().__init__(risposte)
+        self.via = asyncio.Event()
+
+    async def conversa(self, messaggi: Any, tools: Any) -> RispostaChat:
+        risposta = await super().conversa(messaggi, tools)
+        await self.via.wait()
+        return risposta
+
+
+@pytest.fixture
+def lento() -> Iterator[ProviderLento]:
+    finto = ProviderLento([])
+    nicegui_app.state.chat_di_test = (finto, IncorporatoreFinto())
+    yield finto
+    del nicegui_app.state.chat_di_test
+
+
+async def _domande_di_fila(user: User, provider: ProviderChatFinto, quante: int) -> None:
+    for i in range(quante):
+        _programma(provider, risposta_testo(f"Risposta numero {i}."))
+        await _chiedi(user, f"Domanda numero {i}")
+        await user.should_see(f"Risposta numero {i}.", retries=ATTESA)
+
+
+async def test_la_settima_domanda_nel_minuto_aspetta(
+    provider: ProviderChatFinto, user: User, fabbrica: Fabbrica
+) -> None:
+    await entra(user)
+    await user.open(PERCORSO)
+    await _domande_di_fila(user, provider, DOMANDE_MINUTO)
+
+    await _chiedi(user, "Ancora una?")
+
+    await user.should_see(TROPPE_AL_MINUTO, retries=ATTESA)
+    assert len(provider.chiamate) == DOMANDE_MINUTO
+    assert await _messaggi(fabbrica) == 2 * DOMANDE_MINUTO
+
+
+async def test_la_demo_non_ha_il_limite_al_minuto(
+    account_demo: None, provider: ProviderChatFinto, user: User, fabbrica: Fabbrica
+) -> None:
+    await entra(user)
+    await user.open(PERCORSO)
+
+    await _domande_di_fila(user, provider, DOMANDE_MINUTO + 1)
+
+    assert await _messaggi(fabbrica) == 2 * (DOMANDE_MINUTO + 1)
+
+
+async def test_una_risposta_alla_volta_anche_riaprendo_la_pagina(
+    lento: ProviderLento, user: User, fabbrica: Fabbrica
+) -> None:
+    _programma(lento, risposta_testo("Prima risposta."), risposta_testo("Seconda risposta."))
+    await entra(user)
+    await user.open(PERCORSO)
+    await _chiedi(user, "Prima domanda")
+    await user.should_see(marker="sto-cercando", retries=ATTESA)
+
+    await user.open(PERCORSO)
+    await _chiedi(user, "Seconda domanda")
+
+    await user.should_see(GIA_IN_CORSO, retries=ATTESA)
+    lento.via.set()
+    for _ in range(ATTESA):
+        if await _messaggi(fabbrica) == 2:
+            break
+        await asyncio.sleep(0.1)
+    await _chiedi(user, "Seconda domanda")
+    await user.should_see("Seconda risposta.", retries=ATTESA)
+    assert len(lento.chiamate) == 2
+
+
+async def test_la_sessantunesima_domanda_del_giorno_e_rifiutata(
+    provider: ProviderChatFinto, user: User, fabbrica: Fabbrica
+) -> None:
+    await _scambi_di_oggi(fabbrica, 60)
+    await entra(user)
+    await user.open(PERCORSO)
+
+    await _chiedi(user, "Ancora una?")
+
+    await user.should_see("60 domande", retries=ATTESA)
+    assert provider.chiamate == []
+    assert await _messaggi(fabbrica) == 120

@@ -1,6 +1,7 @@
 """Ciclo della risposta e memoria della chat (ticket 05), col provider finto e Postgres."""
 
 import asyncio
+import dataclasses
 import itertools
 import json
 import uuid
@@ -10,8 +11,10 @@ from decimal import Decimal
 
 import pytest
 from spesometro_core import RuoloChat
-from spesometro_core.chat import GIRI_DI_TOOL_MASSIMI, MESSAGGIO_ERRORE
+from spesometro_core.chat import GIRI_DI_TOOL_MASSIMI, MESSAGGIO_ERRORE, MESSAGGIO_TRONCATA
 from spesometro_core.guardrail import LIMITI_DEFAULT
+from spesometro_core.provider.base import MotivoArresto
+from spesometro_core.provider.chat import RispostaChat
 from spesometro_core.provider.finto import ProviderChatFinto, risposta_testo, risposta_tool
 from spesometro_core.provider.listino import costo_usd
 from spesometro_db import create_engine, create_session_factory
@@ -272,3 +275,25 @@ async def test_costo_salvato_coi_decimali_della_colonna(fabbrica: Fabbrica) -> N
 
     _, risposta = await _messaggi(fabbrica)
     assert risposta.costo_usd == Decimal("0.000245")  # 0,0002451 a 6 decimali
+
+
+@pytest.mark.parametrize(
+    "tagliata",
+    [risposta_testo("Hai speso 12,40 € di caf"), risposta_tool(("magazzino", '{"solo_in'))],
+    ids=["testo", "tool"],
+)
+async def test_una_risposta_tagliata_si_segnala_e_non_si_salva_come_buona(
+    fabbrica: Fabbrica, tagliata: RispostaChat
+) -> None:
+    """Il limite di token del modello: mezza frase, o una tool call a metà, non è una risposta."""
+    uid = await utente(fabbrica)
+    provider = ProviderChatFinto(
+        [dataclasses.replace(tagliata, motivo_arresto=MotivoArresto.TRONCATA)]
+    )
+
+    esito = await _chiedi(fabbrica, uid, provider)
+
+    assert esito.tool_chiamati == ()
+    _, risposta = await _messaggi(fabbrica)
+    assert (risposta.testo, risposta.errore) == (MESSAGGIO_TRONCATA, True)
+    assert risposta.costo_usd > 0
