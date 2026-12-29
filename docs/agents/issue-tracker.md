@@ -12,6 +12,10 @@ Issues and specs for this repo live as markdown files in `.scratch/`.
 - Triage state is recorded as a `Status:` line near the top of each issue file (see `triage-labels.md` for the role strings)
 - Comments and conversation history append to the bottom of the file under a `## Comments` heading
 
+## Sessions without a persistent checkout
+
+A session that runs in the cloud loses `.scratch/` when its container goes away. It keeps the same layout (`<feature-slug>/grill.md`, `<feature-slug>/spec.md`, `<feature-slug>/issues/<NN>-<slug>.md`) in the project's shared folder, outside the repo, and copies the format of the most recent feature there. Wherever this file says `.scratch/`, such a session reads and writes that folder instead.
+
 ## When a skill says "publish to the issue tracker"
 
 Create a new file under `.scratch/<feature-slug>/` (creating the directory if needed).

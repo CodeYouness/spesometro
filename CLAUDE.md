@@ -65,19 +65,28 @@ Dettagli in `docs/adr/`.
 - **`uv` workspaces**, un solo lock.
 - **Versioni esatte pinnate** in `pyproject.toml` / `uv.lock`.
 - **`packages/core`**: dominio, regole, schemi, provider, minimizzazione; **senza dipendenze da web o DB**.
-- **Test:** pytest; **vcrpy + pytest-recording** (cassette `httpx2`, `filter_headers=["Authorization"]`, `--block-network`; cassette registrate su immagini sintetiche, mai su scontrini reali); **httpx2-pytest** per i mock unitari.
+- **Test:** pytest; **vcrpy + pytest-recording** (cassette `httpx2`, `filter_headers=["Authorization"]`, `--block-network`; cassette registrate su immagini sintetiche, mai su scontrini reali; prompt cambiato = cassetta rifatta nello stesso commit); **httpx2-pytest** per i mock unitari.
 - **Client HTTP:** `httpx2` per gli SDK Anthropic e Mistral e per NiceGUI 4; `httpx` per python-telegram-bot. Dichiarare entrambi, non mockare quello sbagliato.
 - **1 worker uvicorn** (`WEB_CONCURRENCY=1`), 1 replica.
 
 ## Fine sessione
 
-Aggiungi una riga in `WORK_LOG.md` (registro locale, fuori da git): data, ticket, ore stimate vs ore reali.
+- `BACKLOG.md`: la riga del ticket si aggiorna nella PR del ticket stesso, nello stato che avrà dopo il merge («fatto (data): PR #N»). Mai «nella prossima PR».
+- `WORK_LOG.md` (registro locale, fuori da git): una riga con data, ticket, ore stimate vs ore reali. Una sessione che non raggiunge il Mac lascia la riga in `work-log-da-scrivere.md`, nella cartella condivisa del progetto, e lo dice nel rapporto finale.
+- Dopo un cambio dei dati o del comportamento si rileggono i documenti che lo descrivono (README, ADR, pagine dell'app come `/privacy`): la code review li confronta col codice.
+
+## Deploy
+
+- Le migrazioni non partono col deploy: si applicano a mano prima del merge, con l'ok di Youness (`uv run --env-file .env alembic -c packages/db/alembic.ini upgrade head`). `upgrade` non stampa nulla quando riesce: una migrazione è applicata solo se `uv run --env-file .env alembic -c packages/db/alembic.ini current` risponde `NNNN (head)`. Prima della migrazione, un run riuscito del workflow `Backup`.
+- Le PR pronte si uniscono insieme, in un solo deploy, con l'ok di Youness e mai mentre un'altra sessione sta verificando in produzione: un deploy interrompe le estrazioni in corso. Anche una PR di soli documenti è un deploy.
+- Dopo il deploy: `/health` e la verifica a mano dell'ultimo ticket.
+- Dopo un cambio di modello, effort o dimensione dei blocchi si misura il tempo di una chiamata vera contro il timeout (ADR 0027, precisazione del 25/12).
 
 ## Agent skills
 
 ### Issue tracker
 
-Issues live as local markdown files under `.scratch/<feature>/` (gitignored). See `docs/agents/issue-tracker.md`.
+Issues live as local markdown files under `.scratch/<feature>/` (gitignored); cloud sessions keep the same layout in the project's shared folder. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
