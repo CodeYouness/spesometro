@@ -285,6 +285,13 @@ p { text-wrap: pretty; }
 .sc-registro .sc-intestazione:first-child { border-top: 0; }
 .sc-riga-magazzino { grid-template-columns: minmax(0, 1fr) 110px 200px 260px; }
 .sc-riga-prezzi { grid-template-columns: minmax(0, 1fr) auto; }
+/* Voci aumentate, uguali, calate: il bordo tiene visibili grigio e bianco sul banco, la larghezza
+   minima una voce sola tra tante. */
+.sc-barra-prezzi { display: flex; gap: 2px; width: 100%; height: 24px; }
+.sc-barra-prezzi > div { flex: 1 1 0; min-width: 8px; border: 1px solid var(--sc-inchiostro); }
+.sc-parte-su { background: var(--sc-inchiostro); }
+.sc-parte-pari { background: var(--sc-riga); }
+.sc-parte-giu { background: var(--sc-carta); }
 .sc-quantita-casa { font-family: var(--sc-mono); font-stretch: 75%; font-size: 15px; font-weight: 600; }
 .sc-quantita-incerta { color: var(--sc-grigio); text-decoration: underline dashed; text-underline-offset: 4px; }
 .sc-nascosta { display: none !important; }

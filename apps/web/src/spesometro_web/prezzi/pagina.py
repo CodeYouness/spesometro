@@ -6,7 +6,7 @@ solo i confronti; con lo storico corto la data del primo confronto possibile. Co
 messaggio, non un errore. Testi in `testi.py`.
 
 Selettori: `prezzi` (registro), `prezzi-vuoto`, `prezzi-non-disponibile`, `storico-corto`,
-`sotto-soglia`, `paniere`, `senza-stagione`, `periodi`, `copertura`, `nessun-confronto`,
+`grafico`, `sotto-soglia`, `paniere`, `senza-stagione`, `periodi`, `copertura`, `nessun-confronto`,
 `gruppo-<id>`, `da-controllare`, `non-rivisto` (badge), `come-si-calcola`.
 """
 
@@ -73,6 +73,7 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
 
 def _mostra_andamento(andamento: AndamentoPrezzi) -> None:
     titolo(testi.titolo_prezzi(andamento))
+    _mostra_grafico(andamento)
     paniere = testi.testo_paniere(andamento)
     if paniere is None:
         ui.label(testi.testo_sotto_soglia(andamento)).classes("sc-prosa").mark("sotto-soglia")
@@ -100,6 +101,30 @@ def _mostra_andamento(andamento: AndamentoPrezzi) -> None:
         ui.label(testi.TESTO_NESSUN_CONFRONTO).mark("nessun-confronto")
     if andamento.da_controllare:
         _mostra_da_controllare(andamento.da_controllare)
+
+
+def _mostra_grafico(andamento: AndamentoPrezzi) -> None:
+    """La lettura più semplice: una barra con le voci aumentate, uguali e calate."""
+    parti = testi.parti_del_grafico(andamento)
+    if not parti:
+        return
+    with ui.column().classes("w-full gap-2").mark("grafico"):
+        descrizione = testi.descrizione_del_grafico(parti)
+        with (
+            ui.element("div")
+            .classes("sc-barra-prezzi")
+            .props(f'role="img" aria-label="{descrizione}"')
+        ):
+            for parte in parti:
+                ui.element("div").classes(f"sc-parte-{parte.segno.value}").style(
+                    f"flex-grow: {parte.voci}"
+                )
+        with ui.row().classes("items-center gap-x-5 gap-y-1"):
+            for parte in parti:
+                with ui.row().classes("items-center no-wrap gap-2"):
+                    segno(parte.segno)
+                    ui.label(parte.testo).classes("font-medium")
+        ui.label(testi.testo_del_grafico(andamento)).classes("sc-secondario")
 
 
 def _intestazione(nome: str, quanti: int) -> None:
