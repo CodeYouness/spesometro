@@ -49,6 +49,7 @@ from sqlalchemy import exc as sqlalchemy_exc
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from spesometro_db.conti import ContoNonAttivo, conto_attivo
 from spesometro_db.models import Job
 
 log = logging.getLogger(__name__)
@@ -212,8 +213,11 @@ async def accoda(
 
     `job_id` facoltativo: per chi deve conoscere l'id prima dell'inserimento (per esempio il
     percorso dell'originale nello Storage, caricato prima che il `Job` diventi prendibile).
+    Un conto bloccato o eliminato nel frattempo solleva `ContoNonAttivo`.
     """
     async with session_factory() as session, session.begin():
+        if not await session.scalar(select(conto_attivo(user_id))):
+            raise ContoNonAttivo
         return await accoda_in_sessione(
             session, user_id=user_id, tipo=tipo, payload=payload, job_id=job_id
         )
@@ -228,7 +232,9 @@ async def accoda_in_sessione(
     job_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Come `accoda`, nella transazione già aperta di chi chiama: il `Job` esiste solo se
-    quella transazione va a buon fine (per esempio il matching accodato dalla conferma)."""
+    quella transazione va a buon fine (per esempio il matching accodato dalla conferma). Non
+    guarda lo stato del conto: lo fanno gli ingressi (guardrail) e `prendi_prossimo`, così un
+    lavoro già pagato si salva anche se il conto è stato bloccato intanto."""
     valori: dict[str, Any] = {"id": job_id} if job_id is not None else {}
     return await session.scalar(
         insert(Job).values(user_id=user_id, tipo=tipo, payload=payload, **valori).returning(Job.id)
@@ -258,6 +264,7 @@ async def prendi_prossimo(
     conosce i tipi di lavoro.
 
     Un `Job` rimesso in coda si prende solo finita la sua attesa (`lease_scade_il <= adesso`).
+    Quelli di un conto bloccato restano in coda (S5-16).
     `FOR UPDATE SKIP LOCKED`: due prese concorrenti non ottengono mai lo stesso `Job`.
     """
     candidato = (
@@ -266,6 +273,7 @@ async def prendi_prossimo(
             Job.stato == StatoJob.PENDING.value,
             Job.tipo.in_(list(tipi)),
             or_(Job.lease_scade_il.is_(None), Job.lease_scade_il <= adesso),
+            conto_attivo(Job.user_id),
         )
         .order_by(*_ordine(priorita), Job.creato_il, Job.id)
         .limit(1)

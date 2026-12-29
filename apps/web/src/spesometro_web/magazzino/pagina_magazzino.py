@@ -36,9 +36,11 @@ from datetime import date
 
 from nicegui import ui
 from spesometro_core import StatoJob, TipoDurata, TipoFeedback
+from spesometro_core.guardrail import MESSAGGIO_SESSIONE_NON_VALIDA
 from spesometro_core.magazzino import Scorta, StatoScorta, stima_provvisoria
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni, stato_del_job
+from spesometro_db.conti import conto_attivo
 from spesometro_db.magazzino import (
     EsitoScadenza,
     VoceMagazzino,
@@ -48,6 +50,7 @@ from spesometro_db.magazzino import (
     registra_feedback,
     voci_magazzino,
 )
+from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
@@ -338,6 +341,9 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
             nonlocal timer
             try:
                 async with session_factory() as session, session.begin():
+                    if not await session.scalar(select(conto_attivo(user_id))):
+                        avvisa(MESSAGGIO_SESSIONE_NON_VALIDA, "negative")
+                        return
                     job_id = await accoda_ricalcolo(
                         session, user_id=user_id, giorno=oggi_in_italia(orologio())
                     )

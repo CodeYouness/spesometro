@@ -2,9 +2,9 @@
 
 Prima di ogni azione dell'utente che accoda lavoro per i modelli l'app legge il consumo (dalla
 tabella `job` e dai messaggi della chat, in `spesometro_db.guardrail`) e chiede qui se l'azione
-è ammessa. Ordine dei controlli: allarme globale → tetto utente → quota del giorno (demo o
-utente) → bozze e preparazioni aperte → caricamenti all'ora. Nessuna query e nessun orologio:
-l'istante lo passa chi chiama.
+è ammessa. Ordine dei controlli: conto attivo → allarme globale → tetto utente → quota del
+giorno (demo o utente) → bozze e preparazioni aperte → caricamenti all'ora. Nessuna query e
+nessun orologio: l'istante lo passa chi chiama.
 
 Due grandezze diverse (S5-12): il **pagato** di oggi e il **previsto** dei lavori ancora in coda.
 L'allarme globale guarda solo il pagato, così a mezzanotte rientra da solo anche con una coda
@@ -61,6 +61,9 @@ BOZZE_APERTE_MASSIME = 10
 PREPARAZIONI_APERTE_MASSIME = 3
 RIGHE_MASSIME_SCONTRINO = 150  # righe più sconti: uno scontrino vero molto lungo sta sotto 100
 
+# Il conto è bloccato o non c'è più: lo stesso testo ovunque, senza dire quale dei due.
+MESSAGGIO_SESSIONE_NON_VALIDA = "La tua sessione non è più valida: accedi di nuovo."
+
 # Il «giorno» dei tetti e della quota: giorno di calendario in Italia, come gli scontrini.
 FUSO_DEI_LIMITI = FUSO_DEGLI_SCONTRINI
 
@@ -111,7 +114,8 @@ class Consumo:
     (`TIPI_JOB_QUOTA`) dell'utente nel giorno, caricamenti nell'ultima ora e l'istante del più
     vecchio di questi (`None` se nessuno), domande in chat dell'utente nel giorno; poi, sempre
     dell'utente, il costo previsto dei lavori in coda o in corso, pagine di volantino e
-    scontrini di oggi, bozze di scontrino e preparazioni di volantino aperte."""
+    scontrini di oggi, bozze di scontrino e preparazioni di volantino aperte. `conto_attivo`:
+    il conto esiste e non è bloccato."""
 
     spesa_utente: Decimal
     spesa_globale: Decimal
@@ -124,6 +128,7 @@ class Consumo:
     scontrini_oggi: int = 0
     bozze_aperte: int = 0
     preparazioni_aperte: int = 0
+    conto_attivo: bool = True
 
     @property
     def spesa_per_il_tetto(self) -> Decimal:
@@ -179,6 +184,7 @@ class Motivo(StrEnum):
     BOZZE_APERTE = "bozze_aperte"
     PREPARAZIONI_APERTE = "preparazioni_aperte"
     CARICAMENTI = "caricamenti"
+    CONTO_NON_ATTIVO = "conto_non_attivo"
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,9 +217,9 @@ type Ammissione = Ammesso | Rifiutato
 
 
 def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool, limiti: Limiti) -> Ammissione:
-    """Se l'azione è ammessa, nell'ordine del modulo. L'allarme globale vale a pagato già
-    raggiunto. Il tetto dell'utente anche quando il previsto della coda più quello dell'azione
-    lo farebbe superare. Le quote valgono se il consumo di oggi più l'azione le passa: la demo
+    """Se l'azione è ammessa, nell'ordine del modulo. Da un conto non attivo, mai. L'allarme
+    globale vale a pagato già raggiunto. Il tetto dell'utente anche quando il previsto della
+    coda più quello dell'azione lo farebbe superare. Le quote valgono se il consumo di oggi più l'azione le passa: la demo
     ha la sua, in lavori e domande, gli altri quella in pagine, scontrini e domande. I limiti
     sulle bozze e preparazioni aperte non valgono per la demo, che è un account solo per molte
     persone; tetti e caricamenti all'ora valgono per tutti."""
@@ -235,6 +241,8 @@ def ammissione(consumo: Consumo, richiesta: Richiesta, *, demo: bool, limiti: Li
             motivo, spesa, richiesta.job_llm, limite, rimasti, riprova_alle, per_la_coda
         )
 
+    if not consumo.conto_attivo:
+        return rifiutato(Motivo.CONTO_NON_ATTIVO, 0)
     if consumo.spesa_globale >= limiti.allarme_globale_usd:
         return rifiutato(Motivo.ALLARME_GLOBALE, limiti.allarme_globale_usd)
 
@@ -285,6 +293,8 @@ def _dollari(importo: Decimal | int) -> str:
 def messaggio_rifiuto(rifiuto: Rifiutato) -> str:
     """Il messaggio per l'utente: quale limite e quando riprovare (ora italiana)."""
     match rifiuto.motivo:
+        case Motivo.CONTO_NON_ATTIVO:
+            return MESSAGGIO_SESSIONE_NON_VALIDA
         case Motivo.ALLARME_GLOBALE:
             return "Spesometro ha raggiunto il limite di spesa di oggi per tutti. Riprova domani."
         case Motivo.TETTO_UTENTE if rifiuto.per_la_coda:

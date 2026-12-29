@@ -9,7 +9,7 @@ nella pagina; i vincoli del database restano l'ultima difesa.
 import uuid
 
 from spesometro_core import Attributo, TipoEsclusione
-from sqlalchemy import delete
+from sqlalchemy import delete, update
 from sqlalchemy.dialects.postgresql import insert
 
 from spesometro_db.coda import FabbricaSessioni
@@ -19,9 +19,9 @@ from spesometro_db.models import Exclusion, User
 
 async def salva_preferenze(
     session_factory: FabbricaSessioni, *, user_id: uuid.UUID, preferenze: Preferenze
-) -> None:
-    """Scrive le preferenze dell'utente (le esclusioni no: hanno le loro funzioni). Crea il
-    profilo se manca."""
+) -> bool:
+    """Scrive le preferenze dell'utente (le esclusioni no: hanno le loro funzioni). `False` se il
+    conto non c'è più: il profilo lo crea solo `spesometro_db.profilo`."""
     valori = {
         "catena_abituale": (
             None if preferenze.catena_abituale is None else preferenze.catena_abituale.value
@@ -33,11 +33,10 @@ async def salva_preferenze(
         "scorta_budget": preferenze.scorta_budget,
     }
     async with session_factory() as session, session.begin():
-        await session.execute(
-            insert(User)
-            .values(id=user_id, **valori)
-            .on_conflict_do_update(index_elements=[User.id], set_=valori)
+        scritto = await session.scalar(
+            update(User).where(User.id == user_id).values(**valori).returning(User.id)
         )
+    return scritto is not None
 
 
 async def aggiungi_esclusione(

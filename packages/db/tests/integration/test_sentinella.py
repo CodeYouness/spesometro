@@ -9,9 +9,9 @@ from spesometro_core.chat import MESSAGGIO_TRONCATA
 from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
-from spesometro_db.models import ChatMessage, Job
+from spesometro_db.models import ChatMessage, Job, User
 from spesometro_db.sentinella import guasti_del_database
-from sqlalchemy import insert
+from sqlalchemy import func, insert, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -96,6 +96,16 @@ async def test_lavori_fermi(fabbrica, user_id):
         lease_scade_il=ADESSO - timedelta(hours=1),
     )
     assert await _chiavi(fabbrica) == ["fermo:matching_scontrino", "fermo:matching_volantino"]
+
+
+async def test_i_lavori_di_un_conto_bloccato_aspettano_senza_essere_un_guasto(fabbrica, user_id):
+    bloccato = await utente(fabbrica)
+    await _job(fabbrica, bloccato, stato="pending", creato_il=ADESSO - timedelta(hours=3))
+    async with fabbrica() as session, session.begin():
+        await session.execute(
+            update(User).where(User.id == bloccato).values(bloccato_il=func.now())
+        )
+    assert await _chiavi(fabbrica) == []
 
 
 async def test_ricalcolo_notturno_mancante_solo_dopo_le_cinque(fabbrica, user_id):

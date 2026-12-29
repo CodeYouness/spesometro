@@ -149,9 +149,9 @@ async def accoda_embedding(session: AsyncSession, *, user_id: uuid.UUID) -> uuid
 
 
 async def accoda_embedding_mancanti(session: AsyncSession, *, giorno: date) -> int:
-    """Un `Job` `embedding_offerte` per ogni utente con offerte valide `giorno` senza embedding
-    e senza un `Job` di embedding aperto, in un solo `INSERT ... SELECT`, nella transazione di
-    chi chiama. Restituisce quanti ne ha accodati: zero se non serve."""
+    """Un `Job` `embedding_offerte` per ogni utente non bloccato con offerte valide `giorno`
+    senza embedding e senza un `Job` di embedding aperto, in un solo `INSERT ... SELECT`,
+    nella transazione di chi chiama. Restituisce quanti ne ha accodati: zero se non serve."""
     serve = exists().where(Offer.user_id == User.id, Offer.embedding.is_(None), _valida_il(giorno))
     aperto = exists().where(
         Job.user_id == User.id,
@@ -163,7 +163,7 @@ async def accoda_embedding_mancanti(session: AsyncSession, *, giorno: date) -> i
         .from_select(
             ["id", "user_id", "tipo"],
             select(func.gen_random_uuid(), User.id, literal(TIPO_EMBEDDING_OFFERTE)).where(
-                serve, ~aperto
+                serve, ~aperto, User.bloccato_il.is_(None)
             ),
             include_defaults=False,
         )

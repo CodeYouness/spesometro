@@ -18,8 +18,10 @@ import pytest
 from nicegui import app as nicegui_app
 from nicegui import ui
 from nicegui.testing import User
+from spesometro_core.guardrail import MESSAGGIO_SESSIONE_NON_VALIDA
 from spesometro_db import accoda, completa, crea_profilo, prendi_prossimo
 from spesometro_db.models import Job, Receipt, ReceiptLine
+from spesometro_db.models import User as Profilo
 from spesometro_db.volantini import TIPO_PREPARAZIONE
 from spesometro_web.config import Impostazioni
 from spesometro_web.guardrail import lettura_lavori_di_oggi
@@ -116,6 +118,20 @@ async def test_oltre_il_tetto_utente_lo_scontrino_e_respinto_senza_storage_ne_jo
     assert any(
         "tetto_utente" in r.getMessage() and str(UID) in r.getMessage() for r in caplog.records
     )
+
+
+async def test_da_un_conto_bloccato_lo_scontrino_e_respinto_senza_storage_ne_job(
+    user: User, fabbrica: Fabbrica, storage: StorageFinto
+) -> None:
+    await entra(user)
+    async with fabbrica() as session, session.begin():
+        await session.execute(update(Profilo).where(Profilo.id == UID).values(bloccato_il=ADESSO))
+
+    await _carica_scontrino(user)
+
+    await user.should_see(MESSAGGIO_SESSIONE_NON_VALIDA, retries=ATTESA)
+    assert storage.oggetti == {}
+    assert await _numero_job(fabbrica) == 0
 
 
 async def test_all_allarme_globale_lo_scontrino_e_respinto(

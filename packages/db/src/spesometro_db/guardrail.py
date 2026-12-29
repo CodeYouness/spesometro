@@ -48,6 +48,7 @@ from spesometro_db.coda import (
     condizione_da_chiudere,
     istante_pagamento,
 )
+from spesometro_db.conti import conto_attivo
 from spesometro_db.models import ChatMessage, Job
 
 log = logging.getLogger(__name__)
@@ -125,7 +126,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
     (da mezzanotte a mezzanotte, convertito in UTC). Le quote contano i `Job` creati nel giorno,
     la spesa quelli pagati nel giorno; le domande sono i messaggi `utente` dell'utente nel
     giorno. I caricamenti sono i `Job` di estrazione scontrino e di preparazione volantino creati
-    dopo `adesso` − 60 minuti."""
+    dopo `adesso` − 60 minuti. Dice anche se il conto è attivo."""
     inizio, fine = giorno_italiano(adesso)
     costo = costo_del_job()
     suo = Job.user_id == user_id
@@ -167,7 +168,11 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
     ).one()
     caricamenti = (
         await session.execute(
-            select(func.count(), func.min(Job.creato_il)).where(
+            select(
+                func.count(),
+                func.min(Job.creato_il),
+                select(conto_attivo(user_id)).scalar_subquery(),
+            ).where(
                 suo,
                 Job.tipo.in_(TIPI_CARICAMENTO),
                 Job.creato_il > adesso - FINESTRA_CARICAMENTI,
@@ -186,6 +191,7 @@ async def consumo(session: AsyncSession, *, user_id: uuid.UUID, adesso: datetime
         caricamenti_ultima_ora=caricamenti[0],
         primo_caricamento=caricamenti[1],
         domande_oggi=chat[2],
+        conto_attivo=caricamenti[2],
     )
 
 
@@ -201,7 +207,8 @@ class ControlloSpesa:
 async def oltre_i_tetti(
     session: AsyncSession, *, user_id: uuid.UUID, controllo: ControlloSpesa
 ) -> bool:
-    """L'utente è al suo tetto, o tutti all'allarme: per chi accoda da sé, senza un messaggio."""
+    """L'utente è al suo tetto o bloccato, o tutti all'allarme: per chi accoda da sé,
+    senza un messaggio."""
     letto = await consumo(session, user_id=user_id, adesso=controllo.adesso)
     esito = ammissione(letto, FUORI_QUOTA, demo=False, limiti=controllo.limiti)
     if isinstance(esito, Rifiutato):

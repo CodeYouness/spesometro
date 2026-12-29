@@ -18,6 +18,7 @@ from collections.abc import Sequence
 
 from nicegui import ui
 from spesometro_core import Attributo, TipoEsclusione
+from spesometro_core.guardrail import MESSAGGIO_SESSIONE_NON_VALIDA
 from spesometro_core.lista import Esclusione, catena_abituale
 from spesometro_core.scontrino import oggi_in_italia
 from spesometro_db.coda import FabbricaSessioni
@@ -138,10 +139,15 @@ def registra(*, session_factory: FabbricaSessioni, orologio: Orologio) -> None:
                             ui.label(problema).classes("text-negative").mark("errore")
                     return
                 try:
-                    await salva_preferenze(session_factory, user_id=user_id, preferenze=nuove)
+                    salvate = await salva_preferenze(
+                        session_factory, user_id=user_id, preferenze=nuove
+                    )
                 except _ERRORI_DEL_DATABASE as errore:
                     log.warning("Preferenze non salvate: %s", type(errore).__name__)
                     avvisa(testi.TESTO_NON_SALVATE, "negative")
+                    return
+                if not salvate:  # il conto non c'è più
+                    avvisa(MESSAGGIO_SESSIONE_NON_VALIDA, "negative")
                     return
                 avvisa(testi.TESTO_SALVATE, "positive")
 
