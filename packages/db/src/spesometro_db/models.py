@@ -118,7 +118,7 @@ class User(Base):
     scorta_budget: Mapped[Decimal] = mapped_column(
         Numeric(8, 2), nullable=False, server_default=text("15")
     )
-    # Stato del conto (S5-16): bloccato non entra e i suoi lavori restano fermi (`conti`).
+    # Stato del conto (S5-16): bloccato non entra e i suoi lavori non si eseguono (`conti`).
     bloccato_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     eliminazione_chiesta_il: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -430,7 +430,22 @@ class Job(Base):
     """Lavoro in background con stato, tentativi e lease (la coda arriva in un altro ticket)."""
 
     __tablename__ = "job"
-    __table_args__ = (check_in("stato", StatoJob),)
+    __table_args__ = (
+        check_in("stato", StatoJob),
+        # Il worker cerca ogni 2 secondi il prossimo `Job` e i lease scaduti (S5-17).
+        Index(
+            "ix_job_da_prendere",
+            "creato_il",
+            "id",
+            postgresql_where=text(f"stato = '{StatoJob.PENDING.value}'"),
+        ),
+        Index(
+            "ix_job_in_corso",
+            "lease_scade_il",
+            postgresql_where=text(f"stato = '{StatoJob.RUNNING.value}'"),
+        ),
+        Index("ix_job_user_id_creato_il", "user_id", "creato_il"),
+    )
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     user_id: Mapped[uuid.UUID] = user_id_column()

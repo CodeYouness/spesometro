@@ -49,6 +49,7 @@ from spesometro_web.volantini.testi import (
     testo_avanzamento,
     testo_riusate,
     testo_scartate,
+    testo_senza_file,
     testo_stato,
     testo_validita,
     titolo_volantino,
@@ -73,9 +74,11 @@ def mostra_volantino(
     elimina: Callable[[], Awaitable[None]],
     riabbina: Callable[[], Awaitable[None]],
     attende: bool = False,
+    si_ricarica: bool = True,
 ) -> None:
     """Testata, stato, avanzamento, offerte; «riprova le pagine fallite», «riabbina le offerte»
-    ed «elimina». `attende`: la coda aspetta che rientri l'allarme globale di spesa."""
+    ed «elimina». `attende`: la coda aspetta che rientri l'allarme globale di spesa.
+    `si_ricarica`: il caricamento dei volantini è acceso."""
     titolo = titolo_volantino(volantino.catena, volantino.insegna)
     titolo_pagina(titolo).mark("volantino-catena")
     ui.label(
@@ -101,7 +104,11 @@ def mostra_volantino(
         if volantino.consumo is not None:
             c = volantino.consumo
             riga_consumo(c.modello, c.durata_s, c.costo_usd, marker="consumo-volantino")
-    if volantino.pagine.fallite and volantino.pagine.in_corso == 0:
+    if volantino.pagine.senza_file:
+        ui.label(testo_senza_file(volantino.pagine.senza_file, si_ricarica=si_ricarica)).mark(
+            "volantino-senza-file"
+        )
+    if volantino.pagine.riprovabili and volantino.pagine.in_corso == 0:
         ui.button("Riprova le pagine fallite", on_click=riprova).mark("riprova-pagine")
     if volantino.incluso and stato is not StatoVolantino.IN_LAVORAZIONE:
         ui.button("Riabbina le offerte", on_click=riabbina).props("flat").mark("riabbina-offerte")
@@ -119,7 +126,11 @@ def mostra_volantino(
 
 
 def registra(
-    *, session_factory: FabbricaSessioni, storage: Storage, orologio: Orologio = orologio_utc
+    *,
+    session_factory: FabbricaSessioni,
+    storage: Storage,
+    orologio: Orologio = orologio_utc,
+    caricamento_acceso: bool = True,
 ) -> None:
     allarme = LetturaAllarme(session_factory, orologio)
 
@@ -197,6 +208,7 @@ def registra(
                     elimina=elimina,
                     riabbina=riabbina,
                     attende=attende,
+                    si_ricarica=caricamento_acceso,
                 )
 
         async def aggiorna(*, forza: bool = False) -> None:

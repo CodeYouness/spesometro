@@ -23,6 +23,7 @@ TESTO_INESISTENTE = "Questa pagina non esiste, o non è tra le tue."
 TITOLO_NON_DISPONIBILE = "Pagina non disponibile"
 TESTO_NON_DISPONIBILE = "Non riesco a leggere i dati: riprova tra poco."
 TESTO_TORNA = "Torna alla home"
+PERCORSO_NEL_LOG = 200  # caratteri
 
 
 def _contenuto(titolo_pagina: str, testo: str, marker: str) -> None:
@@ -68,7 +69,8 @@ def registra_404(app: FastAPI) -> None:
             and isinstance(eccezione, StarletteHTTPException)
         ):
             return await http_exception_handler(request, eccezione)
-        log.warning("%s non trovata", request.url.path)
+        # Il percorso lo sceglie chi chiama: `%r` tiene la riga di log una sola.
+        log.warning("Pagina non trovata: %r", request.url.path[:PERCORSO_NEL_LOG])
         with Client(page(""), request=request) as client:
             _cornice_se_c_e_sessione()
             _contenuto(TITOLO_INESISTENTE, TESTO_INESISTENTE, "pagina-inesistente")

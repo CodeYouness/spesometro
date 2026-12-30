@@ -18,10 +18,12 @@ from nicegui import ui
 from nicegui.client import Client
 from spesometro_api.main import app, impostazioni
 from spesometro_db.sessioni import SessioneAperta
+from spesometro_web.sessione import cookie_di_sessione
 from spesometro_web.volantini.caricamento import CARICAMENTO_MASSIMO_BYTE
 
 MB = 1024 * 1024
 CONFINE = "confine-di-prova"
+COOKIE = cookie_di_sessione(solo_https=True)  # come in produzione
 SESSIONI_APERTE: set[str] = set()  # gli id di chi è entrato (`_entra`)
 TIPO = {"content-type": f"multipart/form-data; boundary={CONFINE}"}
 
@@ -58,7 +60,7 @@ def _entra(client: TestClient) -> str:
     dati = base64.b64encode(json.dumps({"id": id_sessione}).encode())
     firmato = TimestampSigner(impostazioni.storage_secret).sign(dati).decode()
     client.cookies.clear()
-    client.cookies.set("session", firmato)
+    client.cookies.set(COOKIE, firmato, domain="testserver.local", path="/")
     return firmato
 
 
@@ -161,7 +163,7 @@ def _stato_a_pezzi(client: TestClient, rotta: str, corpo: _Corpo, sessione: str)
         "headers": [
             (b"host", b"testserver"),
             (b"content-type", TIPO["content-type"].encode()),
-            (b"cookie", f"session={sessione}".encode()),
+            (b"cookie", f"{COOKIE}={sessione}".encode()),
         ],
         "client": ("testclient", 1),
         "server": ("testserver", 443),

@@ -12,6 +12,7 @@ Rieseguire è sicuro: si scrivono solo le offerte ancora senza.
 
 import asyncio
 import logging
+import uuid
 from datetime import date
 from typing import Any
 
@@ -51,7 +52,7 @@ async def esegui_embedding_offerte(
             session_factory,
             incorporatore,
             user_id=job.user_id,
-            valide_il=oggi_in_italia(orologio()),
+            oggi=oggi_in_italia(orologio()),
         )
     except asyncio.CancelledError:
         raise
@@ -80,10 +81,10 @@ async def embedding_dopo_il_matching(
     incorporatore: Incorporatore | None,
     *,
     job: JobPreso,
-    flyer_id: Any = None,
-    valide_il: date | None = None,
+    oggi: date,
+    flyer_id: uuid.UUID,
 ) -> EsitoEmbedding | None:
-    """Il passo di embedding a fine abbinamento: le offerte del volantino (o valide il giorno)
+    """Il passo di embedding a fine abbinamento: le offerte non scadute del volantino
     senza embedding. `None` senza incorporatore o se fallisce: un errore dell'embedding non fa
     fallire il matching (nel log il solo tipo); le offerte restano senza e le riprende il
     notturno. `CancelledError` sale."""
@@ -94,8 +95,8 @@ async def embedding_dopo_il_matching(
             session_factory,
             incorporatore,
             user_id=job.user_id,
+            oggi=oggi,
             flyer_id=flyer_id,
-            valide_il=valide_il,
         )
     except asyncio.CancelledError:
         raise

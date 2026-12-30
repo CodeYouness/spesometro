@@ -18,3 +18,5 @@
 - **Chat.** Una risposta alla volta per utente (nella demo, per sessione del browser); una risposta tagliata dal limite di token si segnala e non si salva come buona.
 
 **Limiti noti.** Un lease scaduto, un riavvio dell'app e un timeout del client non lasciano nel `Job` il costo di quel tentativo. Un `Job` ha un solo `pagato_il`: se i tentativi cadono in giorni diversi, tutto il suo costo conta nell'ultimo in cui ha speso. L'allarme si legge ogni minuto: la spesa può superarlo di quanto si paga in quel minuto. Limite al minuto e «una alla volta» stanno in memoria e ripartono a ogni deploy. L'allarme di 5 $ è al giorno, il tetto in console di Anthropic (SPEC §4.2) 5 $ al mese: finché la console resta così è lei a fermare per prima. I numeri di questa precisazione (1 $ per utente, allarme a 5 $, 180 pagine, 15 scontrini da 150 righe, 60 domande) li ha approvati Youness il 29/12; il tetto in console resta da alzare in modo coerente.
+
+**Precisazione del 30/12:** il tetto in console di Anthropic è 100 $ al mese dal 5/12, non 5 $: l'allarme di 5 $ al giorno ferma per primo.

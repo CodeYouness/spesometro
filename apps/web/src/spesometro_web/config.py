@@ -80,7 +80,7 @@ class Impostazioni:
             supabase_url=richiesta("SUPABASE_URL"),
             supabase_chiave_pubblicabile=richiesta("SUPABASE_PUBLISHABLE_KEY"),
             database_url=richiesta("DATABASE_URL"),
-            storage_secret=richiesta("NICEGUI_STORAGE_SECRET"),
+            storage_secret=_segreto(richiesta(VARIABILE_SEGRETO)),
             supabase_chiave_segreta=richiesta("SUPABASE_SECRET_KEY"),
             provider=_provider(crea_provider, ambiente),
             provider_testo=_provider(crea_provider_testo, ambiente),
@@ -95,6 +95,20 @@ class Impostazioni:
             catalogo_user_id=_catalogo_user_id(ambiente),
             limiti=_limiti(ambiente),
         )
+
+
+VARIABILE_SEGRETO = "NICEGUI_STORAGE_SECRET"
+LUNGHEZZA_MINIMA_SEGRETO = 32
+
+
+def _segreto(valore: str) -> str:
+    """Firma il cookie di sessione ed è la chiave dei token del connettore."""
+    if len(valore) < LUNGHEZZA_MINIMA_SEGRETO:
+        raise RuntimeError(
+            f"Variabile d'ambiente {VARIABILE_SEGRETO} troppo corta: "
+            f"servono almeno {LUNGHEZZA_MINIMA_SEGRETO} caratteri"
+        )
+    return valore
 
 
 VARIABILE_CARICAMENTO = "CARICAMENTO_SCONTRINI"

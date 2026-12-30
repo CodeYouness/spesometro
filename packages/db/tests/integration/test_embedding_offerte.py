@@ -15,13 +15,15 @@ from spesometro_db.embedding import (
     offerte_senza_embedding,
 )
 from spesometro_db.models import Job, Offer
-from sqlalchemy import select, update
+from spesometro_db.pulizie import azzera_embedding_scaduti
+from sqlalchemy import func, select, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, gruppo, utente
 from packages.db.tests.integration.dati_volantini import offerta, volantino
 
 DA, A = date(2026, 12, 7), date(2026, 12, 13)
 OGGI = date(2026, 12, 9)
+DOPO = date(2026, 12, 14)
 
 
 @pytest.fixture
@@ -51,7 +53,7 @@ async def test_incorpora_le_offerte_del_volantino_col_testo_e_il_gruppo(
     libera = await offerta(fabbrica, uid, flyer, "Biscotti frollini", da=DA, a=A)
     finto = IncorporatoreFinto()
 
-    esito = await incorpora_offerte(fabbrica, finto, user_id=uid, flyer_id=flyer)
+    esito = await incorpora_offerte(fabbrica, finto, user_id=uid, oggi=OGGI, flyer_id=flyer)
 
     assert esito.offerte == 2
     assert esito.costo_usd > 0
@@ -71,9 +73,9 @@ async def test_nessuna_chiamata_se_tutte_hanno_gia_l_embedding(fabbrica: Fabbric
     flyer = await volantino(fabbrica, uid, da=DA, a=A)
     await offerta(fabbrica, uid, flyer, "Latte", da=DA, a=A)
     finto = IncorporatoreFinto()
-    await incorpora_offerte(fabbrica, finto, user_id=uid, flyer_id=flyer)
+    await incorpora_offerte(fabbrica, finto, user_id=uid, oggi=OGGI, flyer_id=flyer)
 
-    esito = await incorpora_offerte(fabbrica, finto, user_id=uid, flyer_id=flyer)
+    esito = await incorpora_offerte(fabbrica, finto, user_id=uid, oggi=OGGI, flyer_id=flyer)
 
     assert esito.offerte == 0
     assert len(finto.chiamate) == 1
@@ -88,9 +90,59 @@ async def test_solo_le_offerte_valide_e_dell_utente(fabbrica: Fabbrica) -> None:
     await offerta(fabbrica, altro, flyer_altro, "Di un altro", da=DA, a=A)
 
     async with fabbrica() as session:
-        trovate = await offerte_senza_embedding(session, user_id=uid, valide_il=OGGI)
+        trovate = await offerte_senza_embedding(session, user_id=uid, oggi=OGGI)
 
     assert [o.id for o in trovate] == [valida]
+
+
+async def test_un_volantino_scaduto_non_riceve_embedding(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    flyer = await volantino(fabbrica, uid, da=DA, a=A)
+    scaduta = await offerta(fabbrica, uid, flyer, "Latte", da=DA, a=A)
+    finto = IncorporatoreFinto()
+
+    ultimo = await incorpora_offerte(fabbrica, finto, user_id=uid, oggi=A, flyer_id=flyer)
+    assert ultimo.offerte == 1  # l'ultimo giorno vale ancora
+    assert await azzera_embedding_scaduti(fabbrica, oggi=DOPO) == 1
+    dopo = await incorpora_offerte(fabbrica, finto, user_id=uid, oggi=DOPO, flyer_id=flyer)
+
+    assert (dopo.offerte, len(finto.chiamate)) == (0, 1)
+    assert await _embedding(fabbrica, scaduta) is None
+
+
+async def test_si_azzerano_solo_le_scadute_di_tutti_gli_utenti(fabbrica: Fabbrica) -> None:
+    uid, altro = await utente(fabbrica), await utente(fabbrica)
+    scadute, vive = [], []
+    for u in (uid, altro):
+        flyer = await volantino(fabbrica, u, da=DA, a=A)
+        for testo, fine, dove in (("Scaduta", A, scadute), ("Viva", DOPO, vive)):
+            dove.append(await offerta(fabbrica, u, flyer, testo, da=DA, a=fine))
+        await incorpora_offerte(fabbrica, IncorporatoreFinto(), user_id=u, oggi=A, flyer_id=flyer)
+    async with fabbrica() as session, session.begin():
+        await session.execute(update(Offer).where(Offer.id == vive[0]).values(validita_a=None))
+
+    assert await azzera_embedding_scaduti(fabbrica, oggi=A) == 0
+    assert await azzera_embedding_scaduti(fabbrica, oggi=DOPO) == 2
+    assert await azzera_embedding_scaduti(fabbrica, oggi=DOPO) == 0
+
+    assert [await _embedding(fabbrica, o) for o in scadute] == [None, None]
+    assert all([await _embedding(fabbrica, o) is not None for o in vive])
+    async with fabbrica() as session:  # le offerte restano tutte
+        assert await session.scalar(select(func.count()).select_from(Offer)) == 4
+
+
+async def test_un_arretrato_si_smaltisce_a_blocchi(fabbrica: Fabbrica) -> None:
+    uid = await utente(fabbrica)
+    flyer = await volantino(fabbrica, uid, da=DA, a=A)
+    for n in range(5):
+        await offerta(fabbrica, uid, flyer, f"Offerta {n}", da=DA, a=A)
+    await incorpora_offerte(fabbrica, IncorporatoreFinto(), user_id=uid, oggi=A, flyer_id=flyer)
+
+    passate = [
+        await azzera_embedding_scaduti(fabbrica, oggi=DOPO, righe=2, blocchi=2) for _ in range(3)
+    ]
+
+    assert passate == [4, 1, 0]
 
 
 async def test_errore_del_servizio_sale_e_non_scrive(fabbrica: Fabbrica) -> None:
@@ -100,7 +152,11 @@ async def test_errore_del_servizio_sale_e_non_scrive(fabbrica: Fabbrica) -> None
 
     with pytest.raises(TimeoutError):
         await incorpora_offerte(
-            fabbrica, IncorporatoreFinto(errore=TimeoutError()), user_id=uid, flyer_id=flyer
+            fabbrica,
+            IncorporatoreFinto(errore=TimeoutError()),
+            user_id=uid,
+            oggi=OGGI,
+            flyer_id=flyer,
         )
 
     assert await _embedding(fabbrica, offer_id) is None
@@ -120,7 +176,7 @@ async def test_notturno_accoda_solo_chi_ha_offerte_valide_senza_embedding(
     for uid in (serve, gia_fatte):
         flyer = await volantino(fabbrica, uid, da=DA, a=A)
         await offerta(fabbrica, uid, flyer, "Latte", da=DA, a=A)
-    await incorpora_offerte(fabbrica, IncorporatoreFinto(), user_id=gia_fatte, valide_il=OGGI)
+    await incorpora_offerte(fabbrica, IncorporatoreFinto(), user_id=gia_fatte, oggi=OGGI)
     flyer = await volantino(fabbrica, scadute, da=date(2026, 11, 1), a=date(2026, 11, 7))
     await offerta(fabbrica, scadute, flyer, "Latte", da=date(2026, 11, 1), a=date(2026, 11, 7))
     del nessuna

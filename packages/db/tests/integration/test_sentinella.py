@@ -9,9 +9,10 @@ from spesometro_core.chat import MESSAGGIO_TRONCATA
 from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
 from spesometro_db.chat import apri_conversazione
+from spesometro_db.eliminazione import blocca, sblocca
 from spesometro_db.models import ChatMessage, Job, User
-from spesometro_db.sentinella import guasti_del_database
-from sqlalchemy import func, insert, update
+from spesometro_db.sentinella import guasti_del_database, spazio_mb
+from sqlalchemy import func, insert, select, update
 
 from packages.db.tests.integration.dati_magazzino import Fabbrica, utente
 
@@ -105,6 +106,14 @@ async def test_i_lavori_di_un_conto_bloccato_aspettano_senza_essere_un_guasto(fa
         await session.execute(
             update(User).where(User.id == bloccato).values(bloccato_il=func.now())
         )
+    assert await _chiavi(fabbrica) == []
+
+
+async def test_i_lavori_chiusi_da_un_blocco_non_sono_un_guasto(fabbrica, user_id):
+    bloccato = await utente(fabbrica)
+    await _job(fabbrica, bloccato, stato="pending")
+    await blocca(fabbrica, bloccato, adesso=ADESSO)
+    await sblocca(fabbrica, bloccato)
     assert await _chiavi(fabbrica) == []
 
 
@@ -215,3 +224,9 @@ async def test_dopo_un_giorno_sopra_l_allarme_la_coda_che_non_riparte_e_un_guast
         "fermo:matching_scontrino",
         "fermo:matching_volantino",
     ]
+
+
+async def test_lo_spazio_e_la_somma_dei_database_leggibili(fabbrica):
+    async with fabbrica() as session:
+        nostro = await session.scalar(select(func.pg_database_size(func.current_database())))
+        assert await spazio_mb(session) > nostro // (1024 * 1024)

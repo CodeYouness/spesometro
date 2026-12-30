@@ -83,6 +83,7 @@ def worker(
     *,
     risposte_testo: Sequence[RispostaProvider | Exception] | None = None,
     incorporatore: Incorporatore | None = None,
+    adesso: datetime = ADESSO,
 ) -> tuple[Worker, ProviderFinto]:
     provider = ProviderFinto(risposte)
     return (
@@ -91,7 +92,7 @@ def worker(
             storage=StorageFinto(),
             provider=provider,
             provider_testo=None if risposte_testo is None else ProviderFinto(risposte_testo),
-            orologio=lambda: ADESSO,
+            orologio=lambda: adesso,
             storage_volantini=storage_volantini,
             incorporatore=incorporatore,
         ),

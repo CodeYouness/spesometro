@@ -10,6 +10,9 @@ e dal comando una tantum:
 che accoda subito lo stesso `Job` per ogni utente che ne ha bisogno (connessione da
 `DATABASE_URL`, session pooler 5432: ADR 0001). Lo esegue il worker dell'app.
 
+I vettori vivono finché l'offerta non scade (`non_scaduta`, S5-17): `pulizie.py` li azzera
+nella passata oraria e qui non si rimettono.
+
 Il vettore si scrive solo se l'offerta è ancora senza: una riesecuzione non ripaga nulla di già
 scritto. Il costo lo somma chi chiama nel `risultato` del suo `Job`.
 """
@@ -28,7 +31,7 @@ from spesometro_core.chat import da_incorporare
 from spesometro_core.provider.chat import Incorporatore
 from spesometro_core.provider.listino import costo_usd
 from spesometro_core.scontrino import oggi_in_italia
-from sqlalchemy import exists, func, insert, literal, select, update
+from sqlalchemy import ColumnElement, exists, func, insert, literal, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from spesometro_db.coda import FabbricaSessioni, accoda_in_sessione
@@ -49,22 +52,26 @@ def _valida_il(giorno: date) -> Any:
     return (Offer.validita_da <= giorno) & (Offer.validita_a >= giorno)
 
 
+def non_scaduta(oggi: date) -> ColumnElement[bool]:
+    """Le sole offerte che tengono l'embedding, e che la chat cerca per significato: in corso,
+    future o senza data di fine. Una regola sola per chi scrive, chi legge e chi pulisce."""
+    return or_(Offer.validita_a.is_(None), Offer.validita_a >= oggi)
+
+
 async def offerte_senza_embedding(
     session: AsyncSession,
     *,
     user_id: uuid.UUID,
+    oggi: date,
     flyer_id: uuid.UUID | None = None,
-    valide_il: date | None = None,
 ) -> list[OffertaDaIncorporare]:
-    """Le offerte dell'utente senza embedding, del `Flyer` `flyer_id` o valide `valide_il`
-    (almeno uno dei due), col testo da incorporare."""
-    if flyer_id is None and valide_il is None:
-        raise ValueError("serve flyer_id o valide_il")
+    """Le offerte dell'utente senza embedding, col testo da incorporare: quelle non scadute del
+    `Flyer` `flyer_id`, o senza `flyer_id` tutte quelle valide `oggi`."""
     condizioni = [Offer.user_id == user_id, Offer.embedding.is_(None)]
     if flyer_id is not None:
-        condizioni.append(Offer.flyer_id == flyer_id)
-    if valide_il is not None:
-        condizioni.append(_valida_il(valide_il))
+        condizioni += [Offer.flyer_id == flyer_id, non_scaduta(oggi)]
+    else:
+        condizioni.append(_valida_il(oggi))
     righe = await session.execute(
         select(Offer.id, Offer.testo_grezzo, Offer.marca, ProductGroup.nome)
         .outerjoin(
@@ -95,8 +102,8 @@ async def incorpora_offerte(
     incorporatore: Incorporatore,
     *,
     user_id: uuid.UUID,
+    oggi: date,
     flyer_id: uuid.UUID | None = None,
-    valide_il: date | None = None,
 ) -> EsitoEmbedding:
     """Incorpora le offerte senza embedding (vedi `offerte_senza_embedding`) e scrive i
     vettori. Nessuna chiamata se non ce n'è. La chiamata al servizio sta fuori da ogni
@@ -104,7 +111,7 @@ async def incorpora_offerte(
     esito = EsitoEmbedding()
     async with session_factory() as session:
         offerte = await offerte_senza_embedding(
-            session, user_id=user_id, flyer_id=flyer_id, valide_il=valide_il
+            session, user_id=user_id, oggi=oggi, flyer_id=flyer_id
         )
     if not offerte:
         return esito

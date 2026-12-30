@@ -128,9 +128,7 @@ async def corri(
     await aggiungi_offerte(
         session_factory, user_id=user_id, s=scenario(oggi), offerte=golden.offerte_aggiuntive
     )
-    embedding = await incorpora_offerte(
-        session_factory, incorporatore, user_id=user_id, valide_il=oggi
-    )
+    embedding = await incorpora_offerte(session_factory, incorporatore, user_id=user_id, oggi=oggi)
     risposte = []
     modello = getattr(provider, "modello", "sconosciuto")
     for d in golden.domande:

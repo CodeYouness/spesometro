@@ -29,7 +29,7 @@ Se è davvero la demo, sporcata da scontrini caricati da più persone, il rifiut
 railway run sh -c 'uv run python -m spesometro_db.demo "$DEMO_USER_ID" --conferma-estranei 12'
 ```
 
-Con un numero diverso da quello contato il comando non scrive nulla (ADR 0028, precisazione del 15/12).
+Con un numero diverso da quello contato il comando non scrive nulla (ADR 0028, precisazione del 15/12). Lo stesso vale se sulla demo sono stati caricati scontrini o volantini, con `--conferma-caricamenti N`; le due conferme si possono dare insieme (`--conferma-estranei 12 --conferma-caricamenti 3`). Un assistente collegato invece ferma sempre il comando. Chi ha la demo aperta non esce.
 
 ## 2. Embedding delle offerte
 

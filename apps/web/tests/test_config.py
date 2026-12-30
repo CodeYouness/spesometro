@@ -10,7 +10,7 @@ COMPLETE = {
     "SUPABASE_URL": "https://prog.supabase.co",
     "SUPABASE_PUBLISHABLE_KEY": "sb_publishable_x",
     "DATABASE_URL": "postgresql://u:p@h:5432/db",
-    "NICEGUI_STORAGE_SECRET": "s",
+    "NICEGUI_STORAGE_SECRET": "s" * 32,
     "SUPABASE_SECRET_KEY": "sb_secret_x",
     # `VISION_PROVIDER` e `TEXT_PROVIDER` assenti: valgono `anthropic` (ADR 0027), e la sua
     # chiave è obbligatoria.
@@ -24,7 +24,7 @@ def test_legge_le_variabili() -> None:
     assert impostazioni.supabase_url == "https://prog.supabase.co"
     assert impostazioni.supabase_chiave_pubblicabile == "sb_publishable_x"
     assert impostazioni.database_url == "postgresql://u:p@h:5432/db"
-    assert impostazioni.storage_secret == "s"
+    assert impostazioni.storage_secret == "s" * 32
     assert impostazioni.supabase_chiave_segreta == "sb_secret_x"
     assert isinstance(impostazioni.provider, ProviderAnthropic)
     assert isinstance(impostazioni.provider_testo, ProviderAnthropic)
@@ -39,6 +39,13 @@ def test_variabile_mancante_o_vuota_ferma_l_avvio_nominandola(mancante: str, vuo
 
     with pytest.raises(RuntimeError, match=mancante):
         Impostazioni.da_ambiente(ambiente)
+
+
+def test_il_segreto_ha_almeno_32_caratteri_e_l_errore_non_lo_scrive() -> None:
+    with pytest.raises(RuntimeError, match="NICEGUI_STORAGE_SECRET") as errore:
+        Impostazioni.da_ambiente(COMPLETE | {"NICEGUI_STORAGE_SECRET": "x7" * 15 + "x"})
+
+    assert "x7" not in str(errore.value)
 
 
 def test_il_provider_scelto_con_vision_provider_vuole_la_sua_chiave() -> None:

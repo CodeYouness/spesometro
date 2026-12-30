@@ -9,6 +9,7 @@ from spesometro_db import sentinella
 from spesometro_db.sentinella import (
     Guasto,
     da_avvisare,
+    guasti_dello_spazio,
     guasto_del_backup,
     guasto_del_sito,
     main,
@@ -89,7 +90,7 @@ def giro(monkeypatch, tmp_path):
     """Un giro completo con un `Job` fallito e senza rete; `avvia_claude` si sostituisce."""
 
     async def database(adesso, allarme):
-        return [FALLITO], Decimal("0.31")
+        return [FALLITO], Decimal("0.31"), 42
 
     monkeypatch.setenv("HEALTH_URL", "u")
     monkeypatch.setenv("GITHUB_REPOSITORY", "r")
@@ -120,6 +121,25 @@ def test_se_l_avviso_non_parte_lo_stato_non_si_salva(giro, monkeypatch):
     monkeypatch.setattr(sentinella, "avvia_claude", rotta)
     assert main(["--stato", str(giro)]) == 1
     assert not giro.exists()
+
+
+def test_lo_spazio_avvisa_a_ogni_gradino_una_volta():
+    assert guasti_dello_spazio(349) == []
+    primo = guasti_dello_spazio(350)
+    assert [g.chiave for g in primo] == ["spazio:350"]
+    nuovi, stato = da_avvisare(primo, set())
+    assert nuovi == primo
+    assert da_avvisare(guasti_dello_spazio(360), stato)[0] == []  # già avvisato
+    nuovi, stato = da_avvisare(guasti_dello_spazio(430), stato)
+    assert [g.chiave for g in nuovi] == ["spazio:425"]
+    assert [g.chiave for g in guasti_dello_spazio(480)][-1] == "spazio:475"
+    assert "480 MB" in guasti_dello_spazio(480)[0].testo
+
+
+def test_lo_spazio_si_legge_nel_log_a_ogni_giro(giro, monkeypatch, capsys):
+    monkeypatch.setattr(sentinella, "avvia_claude", lambda testo: None)
+    assert main(["--stato", str(giro)]) == 0
+    assert "Spazio del database: 42 MB su 500" in capsys.readouterr().out
 
 
 def test_un_allarme_non_valido_ferma_il_comando(giro, monkeypatch, capsys):

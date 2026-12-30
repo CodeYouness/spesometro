@@ -38,6 +38,7 @@ from packages.db.tests.integration.dati_volantini import offerta, volantino
 
 OGGI = date(2026, 12, 7)
 DA, A = date(2026, 12, 1), date(2026, 12, 7)
+DOPO = date(2026, 12, 14)
 
 
 @pytest.fixture
@@ -229,8 +230,11 @@ async def test_cerca_nei_volantini_trova_anche_le_non_abbinate_e_paga_l_embeddin
     await offerta(fabbrica, altro, flyer_altro, "Biscotti frollini al cacao", da=DA, a=A)
     incorporatore = IncorporatoreFinto()
     for u in (uid, altro):
-        await incorpora_offerte(fabbrica, incorporatore, user_id=u, valide_il=DA)
-        await incorpora_offerte(fabbrica, incorporatore, user_id=u, valide_il=OGGI)
+        await incorpora_offerte(fabbrica, incorporatore, user_id=u, oggi=DA)
+        await incorpora_offerte(fabbrica, incorporatore, user_id=u, oggi=OGGI)
+    futuro = await volantino(fabbrica, uid, catena="coop", da=DOPO, a=DOPO)
+    await offerta(fabbrica, uid, futuro, "Tonno al naturale bio", da=DOPO, a=DOPO)
+    await incorpora_offerte(fabbrica, incorporatore, user_id=uid, oggi=OGGI, flyer_id=futuro)
     strumenti = _strumenti(fabbrica, uid, incorporatore=incorporatore)
 
     esito = await strumenti.esegui("cerca_nei_volantini", '{"domanda": "biscotti frollini"}')
@@ -247,7 +251,10 @@ async def test_cerca_nei_volantini_trova_anche_le_non_abbinate_e_paga_l_embeddin
     assert len(offerte) == 3
     assert esito.costo_usd > 0
     assert esito.fonti[0] == FonteOfferte(Catena.LIDL, date(2026, 12, 13), (5,))
-    assert json.loads(tutte.testo)["offerte"][0]["testo"] == "Tonno al naturale"
+    testi = [o["testo"] for o in json.loads(tutte.testo)["offerte"]]
+    # Senza «solo valide» arrivano anche le future; una scaduta mai, nemmeno prima della pulizia.
+    assert "Tonno al naturale bio" in testi
+    assert "Tonno al naturale" not in testi
 
 
 async def test_cerca_nei_volantini_tiene_il_costo_se_la_lettura_fallisce(
@@ -367,7 +374,7 @@ async def test_cerca_nei_volantini_di_una_catena(fabbrica: Fabbrica) -> None:
     uid = await utente(fabbrica)
     await _offerte_di_prova(fabbrica, uid)
     incorporatore = IncorporatoreFinto()
-    await incorpora_offerte(fabbrica, incorporatore, user_id=uid, valide_il=OGGI)
+    await incorpora_offerte(fabbrica, incorporatore, user_id=uid, oggi=OGGI)
     strumenti = _strumenti(fabbrica, uid, incorporatore=incorporatore)
 
     esito = await strumenti.esegui(
