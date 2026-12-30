@@ -18,6 +18,7 @@ from spesometro_web.storage import StorageFinto
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
+TENTATIVI = 30  # pause da 0,1 s (0,05 per ciò che deve sparire)
 
 type Fabbrica = async_sessionmaker[AsyncSession]
 
@@ -55,6 +56,10 @@ async def _dipendenze_di_test(
 
 
 @pytest.fixture
-def user(_dipendenze_di_test: None, user: User) -> Iterator[User]:
+def user(_dipendenze_di_test: None, user: User, monkeypatch: pytest.MonkeyPatch) -> Iterator[User]:
     # `_dipendenze_di_test` prima: il main file le legge quando il `user` originale lo esegue.
+    # Le attese di NiceGUI (0,3 e 0,15 s al più) non bastano a pagine che leggono e scrivono su
+    # Postgres, su una macchina carica. Chi trova subito ciò che cerca non aspetta di più.
+    for attesa in (User.should_see, User.should_not_see):
+        monkeypatch.setitem(attesa.__kwdefaults__, "retries", TENTATIVI)
     yield user

@@ -45,7 +45,7 @@ async def _entra(user: User) -> None:
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente", retries=20)
+    await user.should_see(marker="email-utente")
 
 
 async def _invia(user: User, nome: str, content_type: str, contenuto: bytes) -> None:

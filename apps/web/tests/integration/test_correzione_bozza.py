@@ -58,7 +58,7 @@ async def _bozza(
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente", retries=20)
+    await user.should_see(marker="email-utente")
     await user.open(f"{PREFISSO_JOB}{job_id}")
     await vista_completa(user)
     return job_id

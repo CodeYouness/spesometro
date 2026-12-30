@@ -270,7 +270,7 @@ async def test_la_pagina_di_una_bozza_scaduta_mostra_il_messaggio_della_scadenza
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente", retries=20)
+    await user.should_see(marker="email-utente")
     await user.open(f"/scontrini/job/{scaduta}")
 
     await user.should_see("Bozza scaduta: non è stata confermata entro 7 giorni.", retries=20)

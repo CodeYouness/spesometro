@@ -150,7 +150,7 @@ async def test_la_pagina_del_job_dice_data_e_totale_dello_scontrino_gia_salvato(
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente", retries=20)
+    await user.should_see(marker="email-utente")
 
     await user.open(f"/scontrini/job/{job_id}")
 
