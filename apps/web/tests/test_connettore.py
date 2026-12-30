@@ -102,22 +102,25 @@ def test_finestra_scorrevole_con_un_massimo_di_chiavi() -> None:
 @pytest.mark.parametrize(
     ("intestazioni", "atteso"),
     [
-        (["100.0.0.7"], "100.0.0.7"),
-        (["10.0.0.1, 100.0.1.5 , 100.0.0.7"], "100.0.0.7"),
-        (["10.0.0.1", "100.0.1.5, 100.0.0.7"], "100.0.0.7"),
-        ([""], ""),
-        (["100.0.0.7, 10.0.0.1"], ""),  # l'ultimo salto è una rete interna
-        (["100.0.0.7, non-un-indirizzo"], ""),
-        ([], "client"),
+        ({"x-real-ip": ["100.0.0.7"]}, "100.0.0.7"),
+        ({"x-real-ip": [" 100.0.0.7 "], "x-forwarded-for": ["100.0.0.7, 100.0.1.5"]}, "100.0.0.7"),
+        ({"x-real-ip": ["2a00:1450::7"]}, "2a00:1450::7"),
+        ({"x-real-ip": [""]}, ""),
+        ({"x-real-ip": ["10.0.0.1"]}, ""),  # una rete interna
+        ({"x-real-ip": ["non-un-indirizzo"], "x-forwarded-for": ["100.0.0.7"]}, ""),
+        ({"x-forwarded-for": ["100.0.0.7, 100.0.1.5"]}, ""),  # proxy senza `X-Real-IP`
+        ({}, "client"),
     ],
 )
-def test_l_indirizzo_e_l_ultima_voce_dell_intestazione(
-    intestazioni: list[str], atteso: str
+def test_l_indirizzo_e_quello_scritto_da_railway(
+    intestazioni: dict[str, list[str]], atteso: str
 ) -> None:
     connessione = HTTPConnection(
         {
             "type": "http",
-            "headers": [(b"x-forwarded-for", v.encode()) for v in intestazioni],
+            "headers": [
+                (n.encode(), v.encode()) for n, valori in intestazioni.items() for v in valori
+            ],
             "client": ("client", 1),
         }
     )

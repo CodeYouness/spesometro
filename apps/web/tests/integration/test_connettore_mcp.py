@@ -92,7 +92,10 @@ class Prova:
         self.registrazioni += 1
         return await self.http.post(
             "/register",
-            headers={"X-Forwarded-For": f"100.0.1.9, {da or f'indirizzo-{self.registrazioni}'}"},
+            headers={
+                "X-Real-IP": da or f"indirizzo-{self.registrazioni}",
+                "X-Forwarded-For": "100.0.1.9, 100.0.0.99",
+            },
             json={"client_name": "Claude", "redirect_uris": list(ritorni or (RITORNO,))} | campi,
         )
 
