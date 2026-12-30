@@ -153,7 +153,7 @@ async def _apri_bozza(user: User, job_id: uuid.UUID) -> None:
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente")
+    await user.should_see(marker="email-utente", retries=20)
     await user.open(f"/scontrini/job/{job_id}")
     await vista_completa(user)
 

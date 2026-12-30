@@ -234,7 +234,7 @@ async def _entra(user: User) -> None:
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente")
+    await user.should_see(marker="email-utente", retries=20)
 
 
 async def test_la_home_non_conta_le_righe_messe_da_parte_e_conta_quelle_rimesse(

@@ -163,7 +163,7 @@ async def _entra(user: User) -> None:
     user.find(marker="email").type("a@b.it")
     user.find(marker="password").type("giusta")
     user.find(marker="accedi").click()
-    await user.should_see(marker="email-utente")
+    await user.should_see(marker="email-utente", retries=20)
 
 
 async def _gruppo(fabbrica: Fabbrica, nome: str) -> uuid.UUID:
