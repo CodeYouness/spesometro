@@ -28,6 +28,7 @@ from spesometro_web.guardrail import lettura_lavori_di_oggi
 from spesometro_web.storage import StorageFinto
 from sqlalchemy import insert, update
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
 from apps.web.tests.integration.aiuti_volantini import (
     ADESSO,
     ATTESA,
@@ -478,7 +479,7 @@ async def _bozza_da_confermare(
 
 async def _conferma_scontrino(user: User, job_id: uuid.UUID) -> None:
     await user.open(f"/scontrini/job/{job_id}")
-    await user.should_see(marker="conferma", retries=ATTESA)
+    await vista_completa(user)
     user.find(marker="conferma").click()
 
 
@@ -497,9 +498,7 @@ async def test_la_conferma_di_uno_scontrino_rispetta_il_tetto_e_lascia_la_bozza_
 
     await _conferma_scontrino(user, job_id)
 
-    await user.should_see(
-        "Scontrino confermato e salvato." if confermato else TETTO_UTENTE, retries=ATTESA
-    )
+    await user.should_see("Scontrino salvato." if confermato else TETTO_UTENTE, retries=ATTESA)
     assert len(await righe(fabbrica, "SELECT id FROM receipt")) == int(confermato)
     assert len(await righe(fabbrica, MATCHING)) == int(confermato)
     [dopo] = await righe(fabbrica, "SELECT risultato FROM job WHERE id = :id", id=job_id)

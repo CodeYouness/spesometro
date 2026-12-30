@@ -48,7 +48,7 @@ Le immagini vengono dal server di sviluppo con lo storico sintetico (`scripts/de
 ### Percorso di 5 minuti
 
 1. **Home.** Le «offerte che ti riguardano», cioè le offerte sui prodotti che la famiglia compra, con il verdetto rispetto al prezzo pagato di solito («−18% rispetto a quanto lo paghi»), e la colonna «Da fare».
-2. **Caricamento di uno scontrino.** Una foto sintetica: l'app la riduce, toglie i metadati e la manda al modello vision; il JSON estratto passa dalla redazione (codice fiscale, carte, codici fedeltà) e dal controllo «somma delle righe = totale». La bozza mostra la riga «modello · tempo · costo» del lavoro. Alla conferma l'originale viene eliminato.
+2. **Caricamento di uno scontrino.** Una foto sintetica: il telefono la rimpicciolisce prima di mandarla, il server toglie i metadati e la passa al modello vision; il JSON estratto passa dalla redazione (codice fiscale, carte, codici fedeltà) e dal controllo «somma delle righe = totale». La bozza mostra la riga «modello · tempo · costo» del lavoro. Se la somma torna si conferma con un tocco; alla conferma l'originale viene eliminato e un riepilogo dice quali di quei prodotti sono in offerta. `/scontrini` li elenca tutti.
 3. **Matching e revisione.** Le righe vengono abbinate ai prodotti del catalogo e ai gruppi (il «bisogno», per esempio «latte UHT»). In `/revisione` restano gli abbinamenti a confidenza media: la persona conferma, corregge o rifiuta, e ogni conferma diventa un alias per la prossima volta.
 4. **Magazzino.** Ogni gruppo ha un livello (0, 1, 2) e una confidenza: «stima provvisoria» con pochi acquisti, quantità con «≈» al livello 1. «È finito» corregge il tasso di consumo (come «ne ho ancora» nella lista); «Ricalcola ora» fa subito il calcolo che di solito gira di notte.
 5. **Offerte.** `/offerte` mostra il registro per catena, con «conviene», «nella norma», «non conviene», «serve la carta» e «storico insufficiente» dove i dati non bastano.
@@ -245,7 +245,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 | Golden set di 30 scontrini, 10 pagine di volantino e 200 righe di matching (§5) | 10 scontrini, 7 pagine, 78 righe e 50 coppie ([ADR 0021](docs/adr/0021-matching-a-catalogo-vuoto.md)) |
 | RAGAS sulle domande della chat sui volantini (§5) | no: scorer deterministici a tolleranza ([ADR 0035](docs/adr/0035-eval-senza-ragas-scorer-a-tolleranza.md)) |
 | Colonna Qwen via OpenRouter nell'eval (§3.2) | sì: `qwen3-vl-8b-instruct` con altri modelli via OpenRouter, il 6/12 |
-| Bot Telegram e alert su Telegram | no: l'unico ingresso è l'upload web; il monitoraggio usa LangSmith, UptimeRobot, la sentinella, i tetti di spesa e il ping del backup |
+| Bot Telegram e alert su Telegram | no: gli scontrini entrano dall'app web, anche dall'icona sulla schermata Home del telefono ([ADR 0045](docs/adr/0045-scontrino-in-due-tocchi.md)), o dal connettore MCP; il monitoraggio usa LangSmith, UptimeRobot, la sentinella, i tetti di spesa e il ping del backup |
 | Notebook di forecasting (statsforecast, Chronos-2, Timestral) | no |
 | Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
 | Test Playwright sulle pagine critiche (§7, rischio 13) | no: test delle pagine col plugin `user` di NiceGUI, senza browser |

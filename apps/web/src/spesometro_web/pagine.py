@@ -15,7 +15,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import RedirectResponse
 
 from spesometro_web.controllo_sessioni import ControlloSessioni
-from spesometro_web.cornice import cornice
+from spesometro_web.cornice import ICONA, SCONTRINI, cornice
 from spesometro_web.esiti import (
     CredenzialiErrate,
     Esito,
@@ -46,6 +46,7 @@ from spesometro_web.presentazione_accesso import (
 )
 from spesometro_web.privacy import PERCORSO_PRIVACY
 from spesometro_web.revisione import PERCORSO_REVISIONE
+from spesometro_web.revisione.formati_home import FormatiHome, mostra_conferma_formati
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.salvataggio.pagina_job import percorso_job
 from spesometro_web.salvataggio.vista_bozza import NOMI_CATENA, euro, scontrino_della_bozza
@@ -158,11 +159,13 @@ def registra_pagine(
     matching_home: LetturaMatchingHome,
     riprova_matching: FunzioneRiprova,
     volantini_home: LetturaVolantiniHome,
+    formati_home: FormatiHome,
 ) -> None:
     """`volantini_home` legge preparazioni aperte e volantini in lavorazione dell'utente.
     `bozze_aperte` legge le bozze aperte dell'utente della sessione per l'elenco della home;
     `matching_home` i contatori del matching e gli scontrini con righe da abbinare;
-    `riprova_matching` accoda un `Job` di matching nuovo per uno scontrino dell'utente."""
+    `riprova_matching` accoda un `Job` di matching nuovo per uno scontrino dell'utente;
+    `formati_home` legge i formati stimati da chiedere e scrive le risposte."""
 
     @ui.page("/login")
     def login(redirect_to: str = HOME) -> RedirectResponse | None:
@@ -228,6 +231,13 @@ def registra_pagine(
                     etichetta("Da fare")
                     ui.link("Prepara la lista", "/lista").classes("sc-voce-da-fare")
                     ui.link("Controlla cosa sta finendo", "/magazzino").classes("sc-voce-da-fare")
+                    ui.link("Tutti i tuoi scontrini", SCONTRINI).classes("sc-voce-da-fare").mark(
+                        "link-tutti-gli-scontrini"
+                    )
+                    # Solo sul telefono, e non dentro l'app già sulla schermata Home.
+                    ui.link("Metti l'icona sul telefono", ICONA).classes(
+                        "sc-voce-da-fare sc-solo-telefono sc-solo-browser"
+                    ).mark("link-metti-icona")
                     laterale = ui.column().classes("w-full gap-3")
                 legenda()
 
@@ -244,6 +254,18 @@ def registra_pagine(
                 etichetta("Scontrini da confermare")
                 for bozza in bozze:
                     ui.link(testo_bozza(bozza), percorso_job(bozza.id)).mark("bozza-aperta")
+        try:
+            formati = await formati_home.leggi(user_id)
+        except asyncio.CancelledError:
+            raise
+        except Exception as errore:
+            # Database giù: la home resta usabile, senza la scheda. Solo il tipo nel log.
+            log.warning("Formati da confermare non letti: %s", type(errore).__name__)
+            formati = []
+        with principale:
+            mostra_conferma_formati(
+                user_id, formati, formati_home, percorso_revisione=PERCORSO_REVISIONE
+            )
         try:
             stato_volantini = await volantini_home(user_id)
         except asyncio.CancelledError:

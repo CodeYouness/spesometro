@@ -166,7 +166,7 @@ Contrasti (WCAG 2): inchiostro su carta 18,0; su banco 14,3; su giallo 12,8. Blu
 
 - Base 4 px; spazi 4, 8, 12, 16, 24, 40.
 - Contenuto massimo 1200 px, margini 40 px su desktop, 16 px su telefono.
-- Desktop: barra in alto bianca alta 56 px (logotipo, Offerte, Lista, Magazzino, Chat, «Carica scontrino», menu). Telefono (< 768 px): barra in basso fissa con Offerte, Lista, «Foto» al centro, Casa, Chat.
+- Desktop: barra in alto bianca alta 56 px (logotipo, Offerte, Lista, Magazzino, Chat, «Carica scontrino», menu). Telefono (< 768 px): barra in basso fissa con Offerte, Lista, «Foto» al centro, Casa, Chat. «Foto» non è un link: apre la fotocamera da ogni pagina. Mentre la foto parte, una fascia nera «Invio la foto…» in cima allo schermo.
 - Home: frase d'apertura dai dati, cartellini «conviene» in griglia a 3 colonne (1 su telefono), colonna «Da fare» a destra (sotto su telefono).
 - Più di sei elementi omogenei sono **righe**, non card.
 
@@ -195,6 +195,11 @@ Niente ombre morbide, niente vetro, niente gradienti. Una sola ombra, dura: `0 1
 - **Riga di registro** (`sc-registro`): una voce per riga, filetto tratteggiato tra le righe, numeri allineati a destra.
 - **I tuoi prezzi** (`/prezzi`): percentuale e distanza nel titolo, registro «Aumentati», «Calati», «Uguali» con segno ▲ ▼ = in inchiostro (mai giallo né rosso: un rincaro non è un verdetto), prezzi di allora e di adesso in mono; «Da controllare» in un riquadro tratteggiato. Sotto il titolo una barra sola (`sc-barra-prezzi`) con le voci aumentate (nero pieno), uguali (grigio `riga`) e calate (bianco), tutte col bordo in inchiostro e la legenda con segno, numero e parola: da almeno 3 voci, anche senza percentuale.
 - **Confidenza**: tacche ▮▮▮ alta, ▮▮▯ media, ▮▯▯ bassa, sempre con la parola accanto. Quantità con «≈» sotto il livello 2; al livello 0 in grigio, sottolineata a trattini.
+- **Tasti della foto**: «Fai una foto» nero, «Scegli dalla galleria» link blu, sempre insieme nelle pagine degli scontrini.
+- **Scontrino letto** (vista breve della bozza): catena, data e ora, righe e totale, «La somma delle righe torna con il totale.»; «Conferma» nero, «Correggi qualcosa» e «Scarta» link; sotto, le righe in sola lettura. Solo se la somma torna e data e ora ci sono.
+- **I tuoi scontrini** (`/scontrini`): righe di registro intere come link, catena, data, stato e totale; lo stato è testo, mai un badge.
+- **Mi confermi il formato?** (home): carta bianca in cima, tre domande alla volta; «Sì» nero, «No» e «Non lo so» link. Mai giallo: non è un verdetto.
+- **Icona dell'app**: cartellino bianco con l'angolo tagliato su nero, senza lettere (`scripts/genera_icone.py`).
 - **Bottoni**: primario nero pieno, testo normale (mai maiuscolo); secondari come link blu. Un'azione non è mai un badge («non è questo» è un link).
 - **Fascia demo** (`sc-fascia-demo`): non più mostrata dal 18/12 (ADR 0028, seconda precisazione); lo stile resta nel CSS. Era la prima riga di ogni pagina della demo, come la striscia «copia non fiscale».
 - **Accesso** (`/login`, `sc-accesso-*`): a sinistra logotipo, la frase «Ti dice se un'offerta conviene a te, non al volantino.», due righe su cosa fa l'app e un cartellino d'esempio con la legenda dei colori (solo desktop); a destra il riquadro bianco con i campi, «Accedi» nero a tutta larghezza, l'errore in rosso con filetto a sinistra. Nessun dato: la pagina è pubblica.

@@ -13,6 +13,7 @@ from spesometro_web import (
     chat,
     come_funziona,
     connettore,
+    icona,
     lista,
     magazzino,
     preferenze,
@@ -27,7 +28,11 @@ from spesometro_web.come_funziona.testi import ModelliInUso
 from spesometro_web.connettore import Connettore
 from spesometro_web.connettore.server import monta_spento
 from spesometro_web.controllo_sessioni import ControlloSessioni
-from spesometro_web.cornice import imposta_connettore, imposta_controllo
+from spesometro_web.cornice import (
+    imposta_caricamento,
+    imposta_connettore,
+    imposta_controllo,
+)
 from spesometro_web.demo import LetturaLavori, imposta_account_demo
 from spesometro_web.guardrail import imposta_limiti, lettura_lavori_di_oggi
 from spesometro_web.inesistente import registra_404
@@ -42,8 +47,11 @@ from spesometro_web.matching.riprova import (
 from spesometro_web.middleware import AuthMiddleware
 from spesometro_web.orologio import Orologio, orologio_utc
 from spesometro_web.pagine import FunzioneAccesso, registra_pagine
+from spesometro_web.revisione.formati_home import FormatiHome
+from spesometro_web.revisione.formati_home import formati_home as formati_home_vera
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio import crea_worker
+from spesometro_web.salvataggio.foto import ricezione
 from spesometro_web.salvataggio.letture import LetturaBozzeAperte, lettura_bozze_aperte
 from spesometro_web.sessione import DURATA_SESSIONE
 from spesometro_web.stile import applica_tema
@@ -51,6 +59,10 @@ from spesometro_web.storage import Storage
 from spesometro_web.volantini.home import LetturaVolantiniHome, lettura_volantini_home
 
 __all__ = ["Connettore", "ModelliInUso", "ServizioLista", "crea_worker", "mount_ui"]
+
+# Mentre si scatta, il telefono può sospendere la pagina e chiudere il collegamento. Coi 3 secondi
+# di NiceGUI al ritorno la pagina non esiste più sul server e la foto va persa (ADR 0045).
+ATTESA_RICOLLEGAMENTO_S = 60.0
 
 
 def mount_ui(
@@ -69,6 +81,7 @@ def mount_ui(
     matching_home: LetturaMatchingHome | None = None,
     riprova_matching: FunzioneRiprova | None = None,
     volantini_home: LetturaVolantiniHome | None = None,
+    formati_home: FormatiHome | None = None,
     servizio_lista: ServizioLista | None = None,
     demo_user_id: uuid.UUID | None = None,
     lavori_demo: LetturaLavori | None = None,
@@ -91,7 +104,8 @@ def mount_ui(
     `bozze_aperte` è la lettura dell'elenco nella home: di default quella vera dal database con
     `session_factory`; i test senza database ne passano una finta. Lo stesso per `matching_home`,
     i contatori del matching nella home, e per `volantini_home`, i volantini aperti e «le offerte
-    che ti riguardano». `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
+    che ti riguardano», e per `formati_home`, la scheda «Mi confermi il formato?».
+    `demo_user_id` è l'account demo (`DEMO_USER_ID`): le sue pagine mostrano
     la fascia «storico sintetico» con i lavori di oggi (`lavori_demo`: di default la lettura
     vera dal database). `servizio_lista` è il grafo della lista: il checkpointer
     glielo imposta il `lifespan`; senza, uno nuovo senza checkpointer e `/lista` dice
@@ -126,13 +140,18 @@ def mount_ui(
         matching_home=matching_home or lettura_matching_home(session_factory),
         riprova_matching=riprova_matching or funzione_riprova(session_factory, orologio),
         volantini_home=volantini_home or lettura_volantini_home(session_factory, orologio),
+        formati_home=formati_home or formati_home_vera(session_factory, orologio),
     )
     posti = posti_di_caricamento()  # uno solo, per le due pagine di caricamento
+    ricevi = ricezione(
+        session_factory=session_factory, storage=storage, orologio=orologio, posti=posti
+    )
+    imposta_caricamento(ricevi=ricevi, acceso=caricamento_acceso)
     salvataggio.registra_pagine(
         session_factory=session_factory,
         storage=storage,
         orologio=orologio,
-        posti=posti,
+        ricevi=ricevi,
         caricamento_acceso=caricamento_acceso,
     )
     volantini.registra_pagine(
@@ -157,6 +176,7 @@ def mount_ui(
         provider=provider_chat,
         incorporatore=incorporatore,
     )
+    icona.registra()
     privacy.registra(titolare=privacy_titolare, contatto=privacy_contatto)
     come_funziona.registra(modelli=modelli, limiti=limiti)
     connettore.registra_pagine(session_factory=session_factory, connettore=connettore_mcp)
@@ -179,4 +199,5 @@ def mount_ui(
         },
         title="Spesometro",
         language="it",
+        reconnect_timeout=ATTESA_RICOLLEGAMENTO_S,
     )

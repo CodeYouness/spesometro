@@ -71,7 +71,8 @@ def _pagina_aperta(client: TestClient, percorso: str) -> tuple[Client, ui.upload
         for c in Client.instances.values()
         if str(c.id) in pagina.text
         for elemento in c.elements.values()
-        if isinstance(elemento, ui.upload)
+        # Ogni pagina ha anche quello del tasto «Foto» della barra.
+        if isinstance(elemento, ui.upload) and "caricamento-barra" not in elemento._markers
     ]
     return trovato
 

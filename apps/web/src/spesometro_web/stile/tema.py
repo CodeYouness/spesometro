@@ -38,20 +38,27 @@ COLORI_QUASAR = {
 }
 
 
-def versione_css() -> str:
-    """Impronta del CSS, in coda all'indirizzo: a ogni deploy che cambia il CSS il browser lo
-    riscarica invece di usare la copia in cache (visto l'8/12 sul login dopo la PR 27)."""
-    contenuto = (CARTELLA_STATICA / "scaffale.css").read_bytes()
-    return hashlib.sha256(contenuto).hexdigest()[:12]
+def indirizzo(file: str) -> str:
+    """L'indirizzo di un file di `static/` con la sua impronta in coda: a ogni deploy che lo
+    cambia il browser lo riscarica invece di usare la copia in cache (visto l'8/12 col CSS sul
+    login, dopo la PR 27)."""
+    impronta = hashlib.sha256((CARTELLA_STATICA / file).read_bytes()).hexdigest()[:12]
+    return f"{PERCORSO_STATICO}/{file}?v={impronta}"
 
 
 def applica_tema() -> None:
-    """Serve `static/` sotto `/stile` e aggiunge a ogni pagina il CSS e i colori del tema."""
+    """Serve `static/` sotto `/stile` e aggiunge a ogni pagina il CSS, i colori del tema, il
+    codice della foto (`foto.js`) e ciò che serve all'icona sulla schermata Home (`icona.py`)."""
     app.add_static_files(PERCORSO_STATICO, CARTELLA_STATICA)
     ui.add_head_html(
         f'<link rel="preload" href="{PERCORSO_STATICO}/fonts/archivo-latin.woff2" as="font" '
         'type="font/woff2" crossorigin>\n'
-        f'<link rel="stylesheet" href="{PERCORSO_STATICO}/scaffale.css?v={versione_css()}">\n'
+        f'<link rel="stylesheet" href="{indirizzo("scaffale.css")}">\n'
+        f'<script src="{indirizzo("foto.js")}"></script>\n'
+        f'<link rel="manifest" href="{PERCORSO_STATICO}/manifest.webmanifest">\n'
+        f'<link rel="apple-touch-icon" href="{PERCORSO_STATICO}/icone/apple-touch-icon.png">\n'
+        '<meta name="apple-mobile-web-app-title" content="Spesometro">\n'
+        '<meta name="mobile-web-app-capable" content="yes">\n'
         f'<meta name="theme-color" content="{CARTA}">',
         shared=True,
     )

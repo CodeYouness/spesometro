@@ -3,16 +3,23 @@
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+from spesometro_core import StatoJob
 from spesometro_db.coda import condizione_da_chiudere
 from spesometro_db.models import Job, Receipt
-from sqlalchemy import ColumnElement, select
+from spesometro_db.volantini import TIPO_MATCHING_OFFERTE_VALIDE
+from sqlalchemy import ColumnElement, and_, case, exists, null, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE
+from spesometro_web.matching.esecuzione import CHIAVE_RECEIPT_ID, TIPO_MATCHING
+from spesometro_web.salvataggio.esecuzione import CHIAVE_ESITO, TIPO_ESTRAZIONE, EsitoBozza
+
+# Quanti lavori elenca `/scontrini`, e per quanto ricorda quelli finiti male.
+LAVORI_IN_ELENCO = 50
+MEMORIA_DEI_NON_RIUSCITI = timedelta(days=14)
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +50,18 @@ class BozzaAperta:
     id: uuid.UUID
     stato: str
     # La bozza da confermare (forma in `esecuzione.py`); `None` finché è in estrazione.
+    risultato: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LavoroInElenco:
+    """Uno scontrino non ancora salvato, come lo elenca `/scontrini`."""
+
+    id: uuid.UUID
+    stato: str
+    esito: str | None
+    creato_il: datetime
+    # Solo per una bozza da confermare.
     risultato: dict[str, Any] | None = None
 
 
@@ -119,3 +138,56 @@ async def scontrino_salvato(
             )
         ).one_or_none()
     return None if riga is None else ScontrinoSalvato(data_ora=riga.data_ora, totale=riga.totale)
+
+
+async def lavori_in_elenco(
+    session_factory: async_sessionmaker[AsyncSession], *, user_id: uuid.UUID, adesso: datetime
+) -> list[LavoroInElenco]:
+    """Le bozze aperte dell'utente, più ciò che negli ultimi 14 giorni non si è letto o è
+    scaduto; dalla più recente, al più 50. Scartate, duplicate e confermate non ci sono.
+
+    La riusa S6-4 per ricordare nell'email le bozze da confermare.
+    """
+    esito = Job.risultato[CHIAVE_ESITO].astext
+    non_riuscito = and_(
+        Job.tipo == TIPO_ESTRAZIONE,
+        Job.creato_il >= adesso - MEMORIA_DEI_NON_RIUSCITI,
+        or_(
+            Job.stato == StatoJob.FAILED.value,
+            and_(Job.stato == StatoJob.DONE.value, esito == EsitoBozza.SCADUTA.value),
+        ),
+    )
+    bozza = case((esito == EsitoBozza.DA_CONFERMARE.value, Job.risultato), else_=null())
+    async with session_factory() as session:
+        righe = await session.execute(
+            select(Job.id, Job.stato, esito.label("esito"), Job.creato_il, bozza.label("bozza"))
+            .where(Job.user_id == user_id, or_(condizione_bozza_aperta(), non_riuscito))
+            .order_by(Job.creato_il.desc(), Job.id)
+            .limit(LAVORI_IN_ELENCO)
+        )
+        return [LavoroInElenco(*riga) for riga in righe]
+
+
+async def abbinamento_in_corso(
+    session_factory: async_sessionmaker[AsyncSession], *, user_id: uuid.UUID, receipt_id: uuid.UUID
+) -> bool:
+    """I prodotti dello scontrino si stanno ancora riconoscendo, o le offerte dell'utente si
+    stanno riabbinando ai gruppi nuovi che ne sono nati."""
+    async with session_factory() as session:
+        return bool(
+            await session.scalar(
+                select(
+                    exists().where(
+                        Job.user_id == user_id,
+                        Job.stato.in_([StatoJob.PENDING.value, StatoJob.RUNNING.value]),
+                        or_(
+                            and_(
+                                Job.tipo == TIPO_MATCHING,
+                                Job.payload[CHIAVE_RECEIPT_ID].astext == str(receipt_id),
+                            ),
+                            Job.tipo == TIPO_MATCHING_OFFERTE_VALIDE,
+                        ),
+                    )
+                )
+            )
+        )

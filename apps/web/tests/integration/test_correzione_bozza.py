@@ -22,12 +22,14 @@ from spesometro_web.storage import StorageFinto
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
+
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
 SINTETICI = Path(__file__).parents[4] / "packages" / "core" / "tests" / "sintetici"
 PREFISSO_JOB = "/scontrini/job/"
 ATTESA = 20  # tentativi da 0,1 s: la conferma scrive sul database
-CONFERMATO = "Scontrino confermato e salvato."
+CONFERMATO = "Scontrino salvato."
 
 type Fabbrica = async_sessionmaker[AsyncSession]
 
@@ -58,7 +60,7 @@ async def _bozza(
     user.find(marker="accedi").click()
     await user.should_see(marker="email-utente")
     await user.open(f"{PREFISSO_JOB}{job_id}")
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     return job_id
 
 
@@ -258,7 +260,7 @@ async def test_un_valore_assurdo_blocca_la_conferma_e_nomina_il_campo(
     user.find(marker="conferma").click()
 
     await user.should_see(f"Da correggere prima di confermare: {campo}.", retries=ATTESA)
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     assert await _righe(fabbrica, "SELECT id FROM receipt") == []
     assert await _risultato(fabbrica, job_id) == prima
     assert f"{UID}/{job_id}" in storage.oggetti

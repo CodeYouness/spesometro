@@ -6,7 +6,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User
 from spesometro_web.limiti_file import CARICAMENTI_INSIEME
-from spesometro_web.salvataggio import pagina_caricamento as scontrini
+from spesometro_web.salvataggio import foto as scontrini
 from spesometro_web.volantini import pagina_caricamento as volantini
 
 PAGINE = [

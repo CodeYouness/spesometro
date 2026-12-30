@@ -6,7 +6,7 @@ const { chromium } = require('playwright');
 const fs = require('fs');
 
 const PAGINE = ['/', '/offerte', '/lista', '/magazzino', '/prezzi', '/chat', '/volantini', '/preferenze',
-  '/revisione', '/scontrini/carica', '/privacy'];
+  '/revisione', '/scontrini', '/scontrini/carica', '/icona', '/privacy'];
 const FORMATI = { desktop: { width: 1280, height: 900 }, telefono: { width: 390, height: 844 } };
 
 (async () => {

@@ -43,7 +43,7 @@ scontrino → riconoscimento prodotti → storico acquisti → magazzino → vol
 
 **Tagliato o rimandato in v1.4:** verifica JWKS, job notturno su GitHub Actions, statsforecast in produzione, indice HNSW, backup di `auth` e Storage, VPS d'apprendimento prima della consegna (appendice C).
 
-**Lavoro futuro (dichiarato nel README):** agente che compila il carrello online (solo account proprio, mai pagamento), download automatico dei volantini, lettura della scadenza reale dalla foto della confezione, misura dello spreco, deploy self-hosted su VPS (§8, dopo la consegna), import della cronologia degli scontrini digitali dalle app delle catene, minimo storico e ritorno delle promozioni quando lo storico basta, Hermes Agent come runtime sempre acceso.
+**Lavoro futuro (dichiarato nel README):** agente che compila il carrello online (solo account proprio, mai pagamento), download automatico dei volantini, lettura della scadenza reale dalla foto della confezione, misura dello spreco, deploy self-hosted su VPS (§8, dopo la consegna), import della cronologia degli scontrini digitali dalle app delle catene (oggi non hanno un'esportazione documentata: si carica lo screenshot, ADR 0045), scontrini da WhatsApp solo sotto la soglia di uso dell'ADR 0045, minimo storico e ritorno delle promozioni quando lo storico basta, Hermes Agent come runtime sempre acceso.
 
 ---
 
@@ -86,6 +86,7 @@ Feedback dalla lista: "ne ho ancora" / "è finito prima" corregge il **tasso**, 
 - **Soglia di viaggio**: una catena in più entra nella lista solo se il risparmio che porta è ≥ `risparmio_minimo_per_negozio` (default 5 €) e il numero di catene resta ≤ `max_negozi` (default 2); sotto soglia tutto resta nella catena abituale. Rende la divisione per catena una decisione spiegabile, non un'assegnazione riga per riga.
 - **Prezzo anomalo** (≤ −80% vs prezzo di riferimento) → avviso "prezzo anomalo, controlla l'abbinamento" al posto del verdetto, accanto a "non è questo"; mai in lista (ADR 0024).
 - **Indice dei prezzi personale** (`/prezzi`, 28/12, ADR 0043): stesso prodotto nella stessa catena, ultime 8 settimane contro le stesse di un anno fa (o le prime dello storico), quantità di allora, righe senza sconto. Percentuale solo con ≥ 5 gruppi e ≥ 30% della spesa di allora; variazioni oltre il doppio o sotto la metà «da controllare», fuori dal conto.
+- **Formato stimato dal modello** → fuori dal prezzo di riferimento finché una persona non lo conferma; dal 29/12 lo chiede anche la home, tre prodotti alla volta (ADR 0021, precisazione al punto 2).
 - **Prodotto non trovato** in nessun volantino → "senza offerta", mai inventato.
 - **Soglie minime di dati per ogni previsione** (tabella `soglie_dati` nel codice, badge di confidenza nell'UI):
 
@@ -103,7 +104,8 @@ Feedback dalla lista: "ne ho ancora" / "è finito prima" corregge il **tasso**, 
 - Scontrini con sconti riga, coupon, 2×1, resi, vuoti a rendere → somma righe ≠ totale: retry con discrepanza (§3.2).
 - Volantini con validità diverse per pagina → validità per offerta.
 - Pagine a bassa risoluzione → se precision < 70% la pagina va in "inserimento assistito".
-- Data, ora e numero documento stampati sotto il totale e il pagamento (frequente sugli scontrini italiani): l'estrazione legge lo scontrino intero, senza taglio automatico (§3.1); se la data manca viene chiesta alla conferma, mai dedotta.
+- Data, ora e numero documento stampati sotto il totale e il pagamento (frequente sugli scontrini italiani): l'estrazione legge lo scontrino intero, senza taglio automatico (§3.1); se la data manca viene chiesta alla conferma, mai dedotta. Il tasto «Oggi» (29/12) la scrive su scelta della persona, che poi conferma.
+- Scontrino più lungo di una foto → una foto sola, «Riempi lo schermo con lo scontrino»; più foto per scontrino solo se la prova su cinque scontrini lunghi di carta ne sbaglia più di uno (S6-2, ticket 10).
 - Stesso scontrino o stesso volantino caricato due volte → respinto (`impronta` e `sha256`, §2.1).
 - Più volantini per catena e settimana (Lidl: circa 6 per circa 150 pagine, molti non alimentari) → il flag `incluso` del `Flyer` decide cosa entra nell'estrazione; per Coop solo l'insegna di riferimento.
 - Volantini di tipo `catalogo` (validità di mesi) → prezzi di listino: `promo` falso in `PriceObservation`.
@@ -117,7 +119,7 @@ Feedback dalla lista: "ne ho ancora" / "è finito prima" corregge il **tasso**, 
 
 ### 3.1 Pipeline
 ```
-[foto, PDF o screenshot di scontrino · PDF o immagini di volantino] → Storage (ridimensionato ≤1540 px)
+[foto, PDF o screenshot di scontrino · PDF o immagini di volantino] → Storage (scontrini: ridotti nel telefono a ≤1540 px di larghezza, mai in altezza; ADR 0007, precisazione 29/12)
   → Deduplica (sha256 del file; chiave naturale dello scontrino dopo l'estrazione)
   → (Ritaglio manuale facoltativo nell'upload: non realizzato, dichiarato nei limiti; ADR 0007, precisazione 9/12)
   → Job → Estrazione (VLM, structured output JSON-schema → Pydantic; lo schema non chiede campi di pagamento, carta o fidelity)
@@ -239,7 +241,7 @@ Nel README: tabella "costi stimati vs costi reali misurati" a fine progetto, per
 - **Auth:** Supabase Auth email/password con **login lato server** dalla pagina NiceGUI (`sign_in_with_password`), poi `user_id` in `app.storage.user`. Nessuna verifica JWKS: NiceGUI è renderizzato dal server e nessun client presenta token all'API; `/health` e il webhook non usano token utente (ADR 0008). Se nascerà un client esterno: verifica via JWKS (chiavi asimmetriche). **Precisazione (25/12):** il client esterno è il connettore MCP, con token opachi emessi dall'app e controllati sul database, sempre senza JWKS (ADR 0038). **Precisazione (28/12):** le sessioni aperte stanno anche nella tabella `sessione_accesso`, che ricrea `app.storage.user` dopo un deploy (ADR 0042).
 - **Coda:** tabella `job` in Postgres, `FOR UPDATE SKIP LOCKED`, lease con timeout.
 - **Design:** `/impeccable init` → `DESIGN.md`; comandi `critique`/`audit`/`typeset`/`colorize` e detector via URL del dev server (live mode e regole su `.py` non funzionano) + skill `frontend-design` di Anthropic.
-- **Input:** **python-telegram-bot 22.8** in webhook (`updater(None)`, esempio `customwebhookbot`), `secret_token`, 200 immediato e processing in background task; polling in dev, webhook in prod; pairing codice 6 cifre, 10 min, monouso; `httpx` dichiarato esplicitamente. In **S4**. **Precisazione (9/12):** il bot non è stato fatto (secondo nell'ordine di taglio, §1); l'unico ingresso è l'upload web.
+- **Input:** **python-telegram-bot 22.8** in webhook (`updater(None)`, esempio `customwebhookbot`), `secret_token`, 200 immediato e processing in background task; polling in dev, webhook in prod; pairing codice 6 cifre, 10 min, monouso; `httpx` dichiarato esplicitamente. In **S4**. **Precisazione (9/12):** il bot non è stato fatto (secondo nell'ordine di taglio, §1); l'unico ingresso è l'upload web (dal 29/12 anche dall'icona sul telefono, ADR 0045) e, per chi lo collega, il connettore MCP (ADR 0038).
 - **Test:** pytest; **vcrpy + pytest-recording** (cassette `httpx2`, `filter_headers=["Authorization"]`, `--block-network`; cassette registrate su immagini sintetiche, mai su scontrini reali); **httpx2-pytest** per i mock unitari. Playwright MCP per i test end-to-end della UI.
 - **Qualità:** ruff; mypy con override permissive su `apps/web` e `apps/bot`; non `ty`.
 - **Osservabilità:** LangSmith Developer **EU** (`eu.smith.langchain.com`, 5k tracce/mese, retention 14 gg) con `LANGSMITH_HIDE_INPUTS/OUTPUTS`; log JSON; `/health` con `PORT` da env; alert Telegram; UptimeRobot (gratis) sull'URL pubblico dal 1° dicembre. **Precisazione (9/12):** gli alert Telegram non sono stati fatti (vedi §8).

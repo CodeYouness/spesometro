@@ -27,8 +27,14 @@ from spesometro_web.ricalcolo_notturno import (
     esegui_ricalcolo_magazzino,
     pianifica_ricalcoli_notturni,
 )
-from spesometro_web.salvataggio import pagina_caricamento, pagina_job
+from spesometro_web.salvataggio import (
+    pagina_caricamento,
+    pagina_elenco,
+    pagina_job,
+    pagina_riepilogo,
+)
 from spesometro_web.salvataggio.esecuzione import TIPO_ESTRAZIONE, esegui_estrazione
+from spesometro_web.salvataggio.foto import Ricezione
 from spesometro_web.salvataggio.pulizie import esegui_pulizie
 from spesometro_web.salvataggio.worker import Esecutore, Worker
 from spesometro_web.sessione import DURATA_SESSIONE
@@ -55,22 +61,24 @@ def registra_pagine(
     session_factory: FabbricaSessioni,
     storage: Storage,
     orologio: Orologio,
-    posti: asyncio.Semaphore,
+    ricevi: Ricezione,
     caricamento_acceso: bool = True,
 ) -> None:
-    """Caricamento e pagina del `Job`. `posti`: quelli del processo (`limiti_file`).
+    """Caricamento, «I tuoi scontrini», pagina del `Job` e riepilogo. `ricevi`: la ricezione
+    dell'app (`foto.ricezione`), la stessa della barra in basso.
 
-    `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alla pagina di
-    caricamento: il worker non lo legge.
+    `caricamento_acceso` (kill switch `CARICAMENTO_SCONTRINI`) arriva solo alle pagine coi
+    tasti della foto: il worker non lo legge.
     """
-    pagina_caricamento.registra(
+    pagina_caricamento.registra(ricevi=ricevi, caricamento_acceso=caricamento_acceso)
+    pagina_elenco.registra(
         session_factory=session_factory,
-        storage=storage,
-        posti=posti,
-        caricamento_acceso=caricamento_acceso,
         orologio=orologio,
+        ricevi=ricevi,
+        caricamento_acceso=caricamento_acceso,
     )
     pagina_job.registra(session_factory=session_factory, storage=storage, orologio=orologio)
+    pagina_riepilogo.registra(session_factory=session_factory, orologio=orologio)
 
 
 def crea_worker(

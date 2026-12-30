@@ -20,6 +20,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from nicegui import app, ui
 from spesometro_core.guardrail import LIMITI_DEFAULT
 from spesometro_db import create_engine, create_session_factory
+from spesometro_db.revisione import FormatoDaConfermare
 from spesometro_db.sessioni import SessioneAperta
 from spesometro_web import ServizioLista, mount_ui
 from spesometro_web.archivio_sessioni import Guasto
@@ -34,6 +35,7 @@ from spesometro_web.esiti import (
     TroppiTentativi,
 )
 from spesometro_web.matching.riprova import LetturaMatchingHome, StatoMatchingHome
+from spesometro_web.revisione.formati_home import FormatiHome
 from spesometro_web.ricalcolo import ricalcola_magazzino_dopo
 from spesometro_web.salvataggio.letture import BozzaAperta, LetturaBozzeAperte
 from spesometro_web.sessione import utente_corrente_id
@@ -84,6 +86,14 @@ async def nessun_matching(user_id: uuid.UUID) -> StatoMatchingHome:
     return StatoMatchingHome(elementi_in_revisione=0)
 
 
+async def nessun_formato(user_id: uuid.UUID) -> list[FormatoDaConfermare]:
+    return []
+
+
+async def formato_senza_database(*_: object) -> None:
+    raise ConnectionRefusedError("nessun database nei test unitari")
+
+
 async def database_giu(user_id: uuid.UUID) -> int:
     raise ConnectionRefusedError("nessun database nei test unitari")
 
@@ -125,6 +135,11 @@ if dipendenze is None:
         app.state, "matching_home_di_test", nessun_matching
     )
     volantini_home: LetturaVolantiniHome | None = nessun_volantino
+    formati_home: FormatiHome | None = getattr(
+        app.state,
+        "formati_home_di_test",
+        FormatiHome(nessun_formato, formato_senza_database, formato_senza_database),
+    )
     # I lavori della fascia demo: come col database giù (la fascia resta senza conteggio).
     lavori_demo: LetturaLavori | None = database_giu
     archivio: ArchivioInMemoria | None = ArchivioInMemoria()
@@ -133,6 +148,7 @@ else:
     bozze_aperte = None  # la lettura vera, sul Postgres usa e getta
     matching_home = None
     volantini_home = None
+    formati_home = None
     lavori_demo = None
     archivio = None
 app.state.archivio_di_test = archivio
@@ -159,6 +175,7 @@ mount_ui(
     bozze_aperte=bozze_aperte,
     matching_home=matching_home,
     volantini_home=volantini_home,
+    formati_home=formati_home,
     servizio_lista=servizio_lista,
     # Nessun account demo, salvo i test della fascia che ne mettono uno in `app.state`.
     demo_user_id=getattr(app.state, "demo_user_id_di_test", None),

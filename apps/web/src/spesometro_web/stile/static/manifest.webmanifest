@@ -1,0 +1,14 @@
+{
+  "name": "Spesometro",
+  "short_name": "Spesometro",
+  "lang": "it",
+  "start_url": "/?da=icona",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#E4E5E2",
+  "theme_color": "#FFFFFF",
+  "icons": [
+    { "src": "/stile/icone/icona-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/stile/icone/icona-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}

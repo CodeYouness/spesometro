@@ -24,6 +24,8 @@ from spesometro_web.storage import ErroreStorage, StorageFinto
 from sqlalchemy import RowMapping, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from apps.web.tests.integration.aiuti_bozza import vista_completa
+
 UID = uuid.UUID("11111111-2222-3333-4444-555555555555")  # come in nicegui_main.py
 ALTRO = uuid.UUID("66666666-7777-8888-9999-000000000000")
 ADESSO = datetime(2026, 11, 25, 12, 0, tzinfo=UTC)
@@ -153,7 +155,7 @@ async def _apri_bozza(user: User, job_id: uuid.UUID) -> None:
     user.find(marker="accedi").click()
     await user.should_see(marker="email-utente")
     await user.open(f"/scontrini/job/{job_id}")
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
 
 
 def _dialogo(user: User) -> ui.dialog:
@@ -191,6 +193,6 @@ async def test_annullando_lo_scarto_la_bozza_resta(
 
     # Chiuso, il dialog resta un elemento della pagina (NiceGUI): si guarda il suo valore.
     assert _dialogo(user).value is False
-    await user.should_see(marker="bozza")
+    await vista_completa(user)
     assert (await _job(fabbrica, job_id))["risultato"]["esito"] == "da_confermare"
     assert f"{UID}/{job_id}" in storage.oggetti

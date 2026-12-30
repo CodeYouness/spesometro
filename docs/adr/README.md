@@ -2,7 +2,7 @@
 
 Un file per decisione, numerato in ordine di tempo. Ogni ADR ha tre parti: **contesto**, **decisione**, **conseguenze** (spesso con le alternative scartate). Una decisione presa non si riscrive: quando cambia qualcosa si aggiunge in fondo una **precisazione datata**, così si vede cosa si sapeva e quando.
 
-Qui sotto gli stessi 44 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
+Qui sotto gli stessi 45 file raggruppati per tema. Per un primo giro bastano 0006, 0012, 0026, 0027 e 0035.
 
 ## Dominio e regole
 
@@ -53,6 +53,7 @@ Qui sotto gli stessi 44 file raggruppati per tema. Per un primo giro bastano 000
 | [0038](0038-connettore-mcp.md) | Connettore MCP con OAuth proprio: l'assistente dell'utente legge i suoi dati e crea bozze di scontrini |
 | [0030](0030-guardrail-contati-dai-job.md) | Guardrail contati dai `Job`: tetti di spesa, quote e caricamenti all'ora controllati agli ingressi; sopra l'allarme globale anche il worker aspetta (precisazione del 29/12) |
 | [0044](0044-limiti-dei-caricamenti.md) | Caricamenti: 40 MB, sessione e pixel controllati dal server. Coda: secondo tentativo di salvataggio, fine pagina e abbinamento insieme |
+| [0045](0045-scontrino-in-due-tocchi.md) | Scontrino in due tocchi: icona sul telefono, fotocamera diretta, foto ridotta nel browser, canali scartati |
 | [0028](0028-account-demo-sintetico.md) | Account demo con storico sintetico generato da script |
 
 ## Dati e schema
