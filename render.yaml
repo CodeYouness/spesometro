@@ -1,0 +1,62 @@
+# Spesometro su Render, piano gratuito (ADR 0047). Il piano, le misure e il passaggio da Railway
+# stanno nell'ADR. Le variabili `sync: false` si scrivono a mano nella console di Render, mai qui.
+#
+# Il dominio spesometro.younesslijassi.com si aggiunge nella console il giorno del passaggio.
+services:
+  - type: web
+    name: spesometro
+    runtime: docker
+    plan: free
+    region: frankfurt # non si cambia dopo la creazione
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # Railway scrive `X-Real-IP`, Render passa da Cloudflare: vedi `indirizzo.py`.
+      - key: INTESTAZIONE_INDIRIZZO
+        value: cf-connecting-ip
+      - key: VISION_PROVIDER
+        value: anthropic
+      - key: TEXT_PROVIDER
+        value: anthropic
+      - key: CHAT_PROVIDER
+        value: anthropic
+      - key: LANGSMITH_HIDE_INPUTS
+        value: "true"
+      - key: LANGSMITH_HIDE_OUTPUTS
+        value: "true"
+      - key: LANGSMITH_ENDPOINT
+        value: https://eu.api.smith.langchain.com
+      - key: LANGSMITH_TRACING
+        sync: false
+      - key: LANGSMITH_PROJECT
+        sync: false
+      - key: LANGSMITH_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: NICEGUI_STORAGE_SECRET
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: DEMO_USER_ID
+        sync: false
+      - key: MCP_INDIRIZZO
+        sync: false
+      - key: PRIVACY_TITOLARE
+        sync: false
+      - key: PRIVACY_CONTATTO
+        sync: false

@@ -61,6 +61,7 @@ Dettagli in `docs/adr/`.
 - **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
 - **Limiti dei caricamenti sul server, e salvataggio della coda**: 40 MB per richiesta (`FastAPI(max_body_size=...)`), 401 senza sessione, due caricamenti in memoria per processo, JPEG oltre 30 Mpx decodificati già ridotti (progressivi respinti); dopo una chiamata pagata le scritture della coda hanno un secondo tentativo, la chiamata mai; fine pagina e `matching_volantino` in una transazione. → `0044-limiti-dei-caricamenti.md`
 - **Scontrino in due tocchi**: manifest e icone senza service worker, «Foto» apre la fotocamera da ogni pagina, foto ridotta nel telefono; l'uploader nascosto si nasconde solo col CSS (con `set_visibility(False)` l'invio dà 403); dopo un aggiornamento di NiceGUI si lancia `node scripts/prova_foto.js`. → `0045-scontrino-in-due-tocchi.md`
+- **Hosting su Render, piano gratuito** (`render.yaml`, Francoforte, 512 MB e 0,1 CPU), tenuto sveglio da UptimeRobot su `/health`; `INTESTAZIONE_INDIRIZZO=cf-connecting-ip`; mai due copie sullo stesso database. Sostituisce 0013 e la parte Railway di 0034. → `0047-hosting-su-render.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni

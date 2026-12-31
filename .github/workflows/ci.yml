@@ -47,7 +47,7 @@ jobs:
       - run: docker pull pgvector/pgvector:pg17
       - run: uv run pytest -m integration
 
-  # L'immagine che Railway costruisce a ogni merge su main: se non si costruisce, si scopre qui.
+  # L'immagine che Render costruisce a ogni merge su main: se non si costruisce, si scopre qui.
   docker:
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -1,7 +1,7 @@
 # Sentinella (ADR 0040): quando qualcosa si rompe, avvia da sola Claude (attività «Allarme di
 # Spesometro»), che cerca la causa e prepara una PR in bozza. Non corregge e non riprova nulla.
 #
-# - `evento`: subito, quando fallisce CI o Backup su `main` o un deploy di Railway.
+# - `evento`: subito, quando fallisce CI o Backup su `main` o un deploy (se l'hosting lo segnala a GitHub).
 # - `controllo`: ogni mezz'ora (GitHub può ritardare): sito, `Job` falliti o fermi, ricalcolo
 #   notturno, chat, spesa, età del backup. Regole in packages/db/src/spesometro_db/sentinella.py.
 # - Prova: «Run workflow» con `prova` attivo.
@@ -51,7 +51,7 @@ jobs:
           TESTO: >-
             ${{ github.event_name == 'workflow_dispatch' && 'PROVA: nessun guasto.' ||
             github.event_name == 'workflow_run' && format('Workflow {0} fallito su main: run {1}.', github.event.workflow_run.name, github.event.workflow_run.id) ||
-            format('Deploy su Railway fallito: deployment {0}, commit {1}.', github.event.deployment.id, github.event.deployment.sha) }}
+            format('Deploy in produzione fallito: deployment {0}, commit {1}.', github.event.deployment.id, github.event.deployment.sha) }}
         run: |
           set -euo pipefail
           echo "$TESTO"
@@ -87,7 +87,7 @@ jobs:
           CLAUDE_FIRE_TOKEN: ${{ secrets.CLAUDE_FIRE_TOKEN }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           HEALTH_URL: https://spesometro.younesslijassi.com/health
-          # Non è un segreto: lo stesso valore di Railway (default dell'app: 5 $, ADR 0030).
+          # Non è un segreto: lo stesso valore della produzione (default dell'app: 5 $, ADR 0030).
           ALLARME_GLOBALE_USD: "5.00"
           GITHUB_TOKEN: ${{ github.token }}
         run: >-

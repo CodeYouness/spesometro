@@ -12,7 +12,7 @@ from spesometro_web.connettore.indirizzi import (
 from spesometro_web.connettore.oauth import LUNGHEZZA_NOME, NOME_SCONOSCIUTO, nome_pulito
 from spesometro_web.connettore.strumenti import TITOLI, elenco_strumenti
 from spesometro_web.finestra import FinestraScorrevole
-from spesometro_web.indirizzo import indirizzo_del_chiamante
+from spesometro_web.indirizzo import indirizzo_del_chiamante, intestazione_da_ambiente
 from starlette.requests import HTTPConnection
 
 ADESSO = datetime(2026, 12, 26, 12, 0, tzinfo=UTC)
@@ -124,7 +124,27 @@ def test_l_indirizzo_e_quello_scritto_da_railway(
             "client": ("client", 1),
         }
     )
-    assert indirizzo_del_chiamante(connessione) == atteso
+    assert indirizzo_del_chiamante(connessione, intestazione="x-real-ip") == atteso
+
+
+def test_su_render_vale_solo_l_intestazione_di_cloudflare() -> None:
+    def chiamante(**intestazioni: str) -> str:
+        righe = [(n.replace("_", "-").encode(), v.encode()) for n, v in intestazioni.items()]
+        connessione = HTTPConnection({"type": "http", "headers": righe, "client": ("client", 1)})
+        return indirizzo_del_chiamante(connessione, intestazione="cf-connecting-ip")
+
+    assert chiamante(cf_connecting_ip="100.0.0.7", x_real_ip="100.0.0.9") == "100.0.0.7"
+    # `X-Real-IP` la può scrivere chi chiama: senza quella di Cloudflare, nessun indirizzo.
+    assert chiamante(x_real_ip="100.0.0.9", x_forwarded_for="100.0.0.9") == ""
+
+
+def test_intestazione_dell_indirizzo_da_ambiente() -> None:
+    assert intestazione_da_ambiente({}) == "x-real-ip"
+    assert intestazione_da_ambiente({"INTESTAZIONE_INDIRIZZO": ""}) == "x-real-ip"
+    scelta = intestazione_da_ambiente({"INTESTAZIONE_INDIRIZZO": "CF-Connecting-IP"})
+    assert scelta == "cf-connecting-ip"
+    with pytest.raises(RuntimeError, match="INTESTAZIONE_INDIRIZZO"):
+        intestazione_da_ambiente({"INTESTAZIONE_INDIRIZZO": "x-forwarded-for"})
 
 
 def test_nome_del_client() -> None:
