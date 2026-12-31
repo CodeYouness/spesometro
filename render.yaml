@@ -28,6 +28,10 @@ services:
         value: cf-connecting-ip
       - key: CHAT_PROVIDER # il default del codice è `mistral` (ADR 0031)
         value: anthropic
+      - key: VISION_PROVIDER
+        value: anthropic
+      - key: TEXT_PROVIDER
+        value: anthropic
       # Tracce: regione UE, contenuti nascosti (SPEC §4). Si accendono con LANGSMITH_TRACING.
       - key: LANGSMITH_ENDPOINT
         value: https://eu.api.smith.langchain.com
@@ -35,8 +39,8 @@ services:
         value: "true"
       - key: LANGSMITH_HIDE_OUTPUTS
         value: "true"
-      # Chiesti una volta sola, alla creazione. Ogni variabile nuova si aggiunge a mano dal
-      # pannello.
+      # Chiesti una volta sola, alla creazione. Ogni altra si aggiunge a mano dal
+      # pannello: prima si confrontano i nomi con quelli di Railway (ADR 0048, passo 1).
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: MISTRAL_API_KEY
