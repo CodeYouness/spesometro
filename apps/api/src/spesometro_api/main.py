@@ -89,6 +89,13 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita, max_body_size=CARICAMENTO_MASSIMO_BYTE)
 
 
+@app.api_route("/vivo", methods=["GET", "HEAD"])
+async def vivo() -> JSONResponse:
+    """200 se il processo risponde, senza toccare il database: è il controllo di Render, che
+    riavvia l'app a ogni risposta di errore ripetuta (ADR 0047). Il database lo prova `/health`."""
+    return JSONResponse({"status": "vivo"})
+
+
 # `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
 TIMEOUT_HEALTH_S = 2.0
 

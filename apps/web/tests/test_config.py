@@ -262,3 +262,22 @@ def test_un_limite_non_valido_ferma_l_avvio_nominando_la_variabile(
 ) -> None:
     with pytest.raises(RuntimeError, match=variabile):
         Impostazioni.da_ambiente({**COMPLETE, variabile: valore})
+
+
+@pytest.mark.parametrize(
+    "ambiente",
+    [
+        {"INTESTAZIONE_INDIRIZZO": "x-forwarded-for"},
+        {"RENDER": "true"},  # su Render il default spegnerebbe i limiti per indirizzo
+        {"RENDER": "true", "INTESTAZIONE_INDIRIZZO": ""},
+    ],
+)
+def test_intestazione_dell_indirizzo_sbagliata_ferma_l_avvio(ambiente: dict[str, str]) -> None:
+    with pytest.raises(RuntimeError, match="INTESTAZIONE_INDIRIZZO"):
+        Impostazioni.da_ambiente(COMPLETE | ambiente)
+
+
+def test_intestazione_dell_indirizzo_su_render() -> None:
+    Impostazioni.da_ambiente(
+        COMPLETE | {"RENDER": "true", "INTESTAZIONE_INDIRIZZO": "CF-Connecting-IP"}
+    )

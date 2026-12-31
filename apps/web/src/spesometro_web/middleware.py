@@ -32,7 +32,7 @@ from spesometro_web.sessione import (
 )
 
 # Lista unica dei percorsi pubblici (aggiungere qui, ad es., il webhook Telegram).
-PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/privacy", "/favicon.ico"})
+PERCORSI_PUBBLICI = frozenset({"/login", "/health", "/vivo", "/privacy", "/favicon.ico"})
 # Asset statici e socket.io di NiceGUI (`/_nicegui/...`, `/_nicegui_ws/...`) e il tema con i
 # font (`/stile/...`, servono anche al login).
 PREFISSI_PUBBLICI = ("/_nicegui", "/stile/")

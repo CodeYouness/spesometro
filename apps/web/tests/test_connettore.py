@@ -109,6 +109,7 @@ def test_finestra_scorrevole_con_un_massimo_di_chiavi() -> None:
         ({"x-real-ip": ["10.0.0.1"]}, ""),  # una rete interna
         ({"x-real-ip": ["non-un-indirizzo"], "x-forwarded-for": ["100.0.0.7"]}, ""),
         ({"x-forwarded-for": ["100.0.0.7, 100.0.1.5"]}, ""),  # proxy senza `X-Real-IP`
+        ({"cf-connecting-ip": ["100.0.0.7"], "x-forwarded-for": ["8.8.8.8"]}, ""),  # non di Railway
         ({}, "client"),
     ],
 )
@@ -125,6 +126,23 @@ def test_l_indirizzo_e_quello_scritto_da_railway(
         }
     )
     assert indirizzo_del_chiamante(connessione) == atteso
+
+
+@pytest.mark.parametrize(
+    ("intestazioni", "atteso"),
+    [
+        ({"cf-connecting-ip": "100.0.0.7", "x-forwarded-for": "8.8.8.8, 100.0.0.7"}, "100.0.0.7"),
+        ({"cf-connecting-ip": "100.0.0.7", "x-real-ip": "8.8.8.8"}, "100.0.0.7"),
+        ({"x-real-ip": "8.8.8.8", "x-forwarded-for": "8.8.8.8, 100.0.0.7"}, ""),
+    ],
+)
+def test_su_render_l_indirizzo_e_quello_del_bordo(
+    monkeypatch: pytest.MonkeyPatch, intestazioni: dict[str, str], atteso: str
+) -> None:
+    monkeypatch.setenv("INTESTAZIONE_INDIRIZZO", "cf-connecting-ip")
+    testate = [(n.encode(), v.encode()) for n, v in intestazioni.items()]
+
+    assert indirizzo_del_chiamante(HTTPConnection({"type": "http", "headers": testate})) == atteso
 
 
 def test_nome_del_client() -> None:

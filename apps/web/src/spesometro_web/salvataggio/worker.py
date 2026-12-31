@@ -20,7 +20,7 @@ pianificazione dev'essere idempotente per giorno, e così un'app spenta alle 3 r
 giro. Un errore resta nei log (solo il tipo) e la pianificazione riprova al giro dopo.
 
 Riavvii (rifiniture 04, 9/12): all'avvio del ciclo i `Job` rimasti `running` tornano `pending`
-(non prima di 90 s: durante un deploy il vecchio processo lavora ancora); col database giù il
+(non prima di 180 s: durante un deploy il vecchio processo lavora ancora); col database giù il
 ciclo parte lo stesso. Alla cancellazione il `Job` in corso torna `pending` subito, poi la
 `CancelledError` risale. `priorita`: l'ordine dei tipi in coda, deciso da `crea_worker`.
 
@@ -50,7 +50,8 @@ from spesometro_web.salvataggio.pulizie import tocca_alla_pulizia
 
 log = logging.getLogger(__name__)
 
-INTERVALLO_POLLING_S = 2.0
+# A riposo è quasi tutto il traffico in uscita dell'app: circa 0,8 GB al mese (ADR 0047).
+INTERVALLO_POLLING_S = 5.0
 # Quanto aspetta, alla cancellazione, il ritorno in coda del `Job` in corso: lo spegnimento
 # non si blocca su un database lento.
 TIMEOUT_RIACCODAMENTO_S = 5.0

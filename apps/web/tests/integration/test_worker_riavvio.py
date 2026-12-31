@@ -1,5 +1,5 @@
 """Worker e riavvii (rifiniture 04): il `Job` in corso torna in coda alla cancellazione; all'avvio
-i `running` rimasti tornano `pending` dopo 90 s; la priorità di `crea_worker` vale nel worker."""
+i `running` rimasti tornano `pending` dopo 180 s; la priorità di `crea_worker` vale nel worker."""
 
 import asyncio
 import contextlib

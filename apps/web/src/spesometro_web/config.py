@@ -21,6 +21,7 @@ from spesometro_core.provider.selezione import (
 )
 
 from spesometro_web.connettore.indirizzi import IndirizzoConnettore, indirizzo_connettore
+from spesometro_web.indirizzo import intestazione_indirizzo
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,7 @@ class Impostazioni:
                 raise RuntimeError(f"Variabile d'ambiente mancante: {nome}")
             return valore
 
+        _controlla_intestazione_indirizzo(ambiente)
         return cls(
             supabase_url=richiesta("SUPABASE_URL"),
             supabase_chiave_pubblicabile=richiesta("SUPABASE_PUBLISHABLE_KEY"),
@@ -117,6 +119,14 @@ def _interruttore(
         raise RuntimeError(
             f"Variabile d'ambiente {variabile} non valida: usa acceso oppure spento"
         ) from None
+
+
+def _controlla_intestazione_indirizzo(ambiente: Mapping[str, str]) -> None:
+    """La legge `indirizzo.py` a ogni richiesta: qui si ferma l'avvio se è sbagliata."""
+    try:
+        intestazione_indirizzo(ambiente)
+    except ValueError as errore:
+        raise RuntimeError(f"Variabile d'ambiente non valida: {errore}") from None
 
 
 VARIABILE_DEMO = "DEMO_USER_ID"
