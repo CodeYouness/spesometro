@@ -13,10 +13,10 @@
 - L'indirizzo del client arriva da `CF-Connecting-IP`, scelto con `INTESTAZIONE_INDIRIZZO`. Render non lo documenta: va provato sul servizio di prova, anche mandando un valore falso. Se non regge, i limiti per indirizzo restano spenti; quelli per email no.
 - Render può sospendere un servizio gratuito con molto traffico in uscita verso database esterni, e sconsiglia il piano gratuito per la produzione. Se succede: piano da 7 $ al mese, senza altre modifiche.
 
-**Passaggio:**
-1. Servizio di prova su Render dal branch della PR, con un progetto Supabase separato. Prove: accesso, scontrino, volantino PDF, limite dei tentativi di accesso, un riavvio, 24 ore di memoria.
-2. Backup riuscito e TTL del DNS a 5 minuti, il giorno prima.
-3. Si spegne l'app su Railway e si toglie il suo deploy automatico.
-4. Sul servizio Render si mettono le variabili di produzione (le stesse di Railway, più `INTESTAZIONE_INDIRIZZO`; `NICEGUI_STORAGE_SECRET` e `MCP_INDIRIZZO` identici), si unisce la PR e si punta il servizio a `main`.
-5. Si aggiunge il dominio nella console di Render e si cambia il CNAME su Spaceship. UptimeRobot resta sul dominio; si toglie il controllo su `*.up.railway.app`.
-6. Dopo qualche giorno stabile si disdice Railway e si tolgono `.railway/`, `package.json`, `package-lock.json` e i comandi `railway run` di `docs/demo.md`. Per tornare indietro prima di allora: si sospende Render, si riaccende Railway, si rimette il vecchio CNAME.
+**Passaggio**, in una sera, senza un secondo database:
+1. Il giorno prima: backup riuscito e TTL del DNS a 5 minuti.
+2. Si spegne l'app su Railway e il suo deploy automatico. Da qui il sito è fermo.
+3. Si crea il servizio su Render dal branch della PR, con le variabili di produzione (`NICEGUI_STORAGE_SECRET` e `MCP_INDIRIZZO` identici).
+4. Prove sull'indirizzo `onrender.com`: `/health`, accesso, uno scontrino, un volantino PDF, limite dei tentativi con un `CF-Connecting-IP` falso, un riavvio.
+5. Se tutto regge: dominio nella console di Render, CNAME su Spaceship, merge della PR, servizio puntato a `main`. UptimeRobot resta sul dominio; si toglie il controllo su `*.up.railway.app`. Se qualcosa non va: si sospende Render e si riaccende Railway, il DNS non è ancora cambiato.
+6. Dopo qualche giorno stabile, guardando la memoria, si disdice Railway e si tolgono `.railway/`, `package.json`, `package-lock.json` e i comandi `railway run` di `docs/demo.md`.
