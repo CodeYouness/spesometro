@@ -1,5 +1,5 @@
-# Render, piano gratuito (ADR 0047). Il file da solo non pubblica nulla: vale solo quando il
-# progetto viene collegato da Render (Blueprint). Finché non si passa, l'app sta su Railway.
+# Render, piano gratuito (ADR 0047 e 0048). Il file da solo non pubblica nulla: vale solo quando il
+# progetto viene collegato da Render (Blueprint).
 services:
   - type: web
     name: spesometro

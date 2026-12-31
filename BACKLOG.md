@@ -96,7 +96,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-16 | Conto bloccabile e sessione ricontrollata: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011) | 12,5 h | in corso (29/12): PR #61, ticket 01, 02, 04, 05 fatti; indirizzo del client da `X-Real-IP` in una PR a parte; 03 e 06 da fare | — |
-| S5-18 | App pronta per Render gratuito: indirizzo da `INTESTAZIONE_INDIRIZZO`, `/vivo`, memoria, coda ogni 5 s, `render.yaml` (ADR 0047) | 4 h | in corso (31/12): PR #66 in bozza, ticket 01-04 fatti, pulizia manuale spostata nel 06; prova (05) e passaggio (06) da fare | S5-13 |
+| S5-18 | App pronta per Render gratuito: indirizzo da `INTESTAZIONE_INDIRIZZO`, `/vivo`, memoria, coda ogni 5 s, `render.yaml` (ADR 0047) | 4 h | fatto (31/12): PR #66, ticket 01-04; prova e passaggio nella S6-6 | S5-13 |
 
 ## Facoltativi
 
@@ -115,6 +115,7 @@ Piano 2027: dieci famiglie che usano l'app da sole entro il 31/3/2027, in tutta 
 | S6-3 | Entrare da soli: posta, inviti, conto e recupero password, benvenuto, misure d'uso, eliminazione, `/privacy`; migrazione unica dei conti (`entrare-da-soli`) | 34,5 h | spec e ticket pronti (29/12) | revisione, punti 1-3, 6, 7 |
 | S6-4 | Promemoria della settimana: una email il venerdì alle 18, senza modello, con disiscrizione (`promemoria-settimana`) | 14,5 h | spec e ticket pronti (29/12) | S6-3; S6-1/00a |
 | S6-5 | Tutta Italia: edizioni dei volantini per catena, volantini caricati solo da noi, Lidl scaricato da solo, copertura dichiarata, pagina «Chiedi un invito» (`tutta-italia`) | 39 h | spec e ticket pronti (29/12); ticket 10 sospeso | S6-1, S6-3; via di Youness sull'ADR 0039 |
+| S6-6 | Hosting da Railway a Render gratuito: passaggio in una sera, `/privacy`, README, SPEC (ADR 0048) | 3 h | in corso (31/12): PR #NN in bozza, al posto della #65; si unisce solo la sera del passaggio | conto Render e variabili di Youness |
 
 ## Seguiti
 
