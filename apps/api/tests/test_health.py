@@ -60,3 +60,11 @@ def test_col_database_che_non_risponde_in_tempo_health_risponde_503(
     monkeypatch.setattr(main, "database_raggiungibile", lento)
     with TestClient(app) as client:
         assert client.get("/health").json() == {"status": "db"}
+
+
+@pytest.mark.parametrize("metodo", ["GET", "HEAD"])
+def test_vivo_risponde_anche_col_database_irraggiungibile(metodo: str) -> None:
+    with TestClient(app) as client:
+        response = client.request(metodo, "/vivo", follow_redirects=False)
+
+    assert response.status_code == 200

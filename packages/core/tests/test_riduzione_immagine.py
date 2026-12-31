@@ -9,6 +9,7 @@ import struct
 import warnings
 
 import pytest
+import spesometro_core.riduzione_immagine as modulo
 from PIL import Image, ImageOps
 from spesometro_core.riduzione_immagine import (
     LATO_MAX_PX,
@@ -287,6 +288,25 @@ def test_un_jpeg_progressivo_nei_limiti_si_legge() -> None:
     risultato = riduci_immagine(foto)
 
     assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
+
+
+@pytest.mark.parametrize("misure", [(5712, 4284), (4284, 5712)])
+def test_un_jpeg_da_24_mpx_si_decodifica_gia_ridotto(
+    monkeypatch: pytest.MonkeyPatch, misure: tuple[int, int]
+) -> None:
+    decodificate: list[tuple[int, int]] = []
+    originale = modulo._riducibile
+
+    def spia(immagine: Image.Image) -> Image.Image:
+        decodificate.append(immagine.size)
+        return originale(immagine)
+
+    monkeypatch.setattr(modulo, "_riducibile", spia)
+
+    risultato = riduci_immagine(_codifica(Image.new("RGB", misure)))
+
+    assert decodificate == [(misure[0] // 2, misure[1] // 2)]
+    assert max(risultato.larghezza, risultato.altezza) == 1540
 
 
 def test_un_jpeg_ha_un_tetto_anche_sui_pixel_dichiarati() -> None:

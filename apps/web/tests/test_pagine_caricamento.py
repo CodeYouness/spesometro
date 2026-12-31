@@ -95,7 +95,7 @@ async def test_un_file_oltre_il_limite_non_si_legge(
 
 
 @pytest.mark.parametrize(("percorso", "marker", "modulo"), PAGINE)
-async def test_al_piu_due_caricamenti_tengono_i_file_in_memoria(
+async def test_un_caricamento_alla_volta_tiene_i_file_in_memoria(
     user: User, percorso: str, marker: str, modulo
 ) -> None:
     uploader = await _uploader(user, percorso, marker)
@@ -105,7 +105,7 @@ async def test_al_piu_due_caricamenti_tengono_i_file_in_memoria(
         await uploader.handle_uploads([_FileLento("x.png", "image/png", b"testo")])
     await asyncio.sleep(0.1)
 
-    assert _FileLento.in_lettura == CARICAMENTI_INSIEME == 2
+    assert _FileLento.in_lettura == CARICAMENTI_INSIEME == 1
     _FileLento.via.set()
     await user.should_see("Formato non accettato", retries=20)
     assert _FileLento.in_lettura == 0

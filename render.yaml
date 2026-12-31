@@ -1,0 +1,46 @@
+# Render, piano gratuito (ADR 0047). Il file da solo non pubblica nulla: vale solo quando il
+# progetto viene collegato da Render (Blueprint). Finché non si passa, l'app sta su Railway.
+services:
+  - type: web
+    name: spesometro
+    runtime: docker
+    plan: free
+    region: frankfurt # non si cambia dopo la creazione
+    branch: main
+    dockerfilePath: ./docker/Dockerfile
+    dockerContext: .
+    # Solo dopo i check di GitHub Actions, come «Wait for CI».
+    autoDeployTrigger: checksPass
+    # Senza database: con `/health` una caduta di Supabase farebbe riavviare l'app a ripetizione.
+    healthCheckPath: /vivo
+    # I documenti non cambiano l'immagine: 500 minuti di build al mese.
+    buildFilter:
+      ignoredPaths:
+        - "**/*.md"
+        - docs/**
+        - eval/**
+        - .github/**
+        - .railway/**
+    envVars:
+      - key: WEB_CONCURRENCY
+        value: "1"
+      - key: INTESTAZIONE_INDIRIZZO
+        value: cf-connecting-ip
+      - key: CHAT_PROVIDER # il default del codice è `mistral` (ADR 0031)
+        value: anthropic
+      # Chiesti una volta sola, alla creazione. Le facoltative (`.env.example`) e ogni variabile
+      # nuova si aggiungono a mano dal pannello.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: MISTRAL_API_KEY
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: NICEGUI_STORAGE_SECRET
+        sync: false

@@ -59,8 +59,9 @@ TENTATIVI_MASSIMI = 3
 ATTESA_BASE = timedelta(seconds=30)
 ERRORE_LEASE_SCADUTO = "lease scaduto: tentativi esauriti"
 # All'avvio i `Job` rimasti `running` tornano in coda, ma non prima di questo ritardo: durante un
-# deploy il vecchio processo lavora ancora per qualche istante (rifiniture 04, 9/12).
-RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=90)
+# deploy il vecchio processo lavora ancora (rifiniture 04, 9/12): su Render fino a 60 secondi dopo
+# lo scambio, più 30 per spegnersi (ADR 0047).
+RITARDO_RIPRESA_ALL_AVVIO = timedelta(seconds=180)
 ERRORE_ORFANO = "interrotto da un riavvio: tentativi esauriti"
 # Breve: il worker è uno, e il pool ha già aspettato una connessione prima di arrendersi.
 ATTESA_SECONDO_TENTATIVO_S = 1.5

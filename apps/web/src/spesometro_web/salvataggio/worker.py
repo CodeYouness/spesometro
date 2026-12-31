@@ -50,7 +50,8 @@ from spesometro_web.salvataggio.pulizie import tocca_alla_pulizia
 
 log = logging.getLogger(__name__)
 
-INTERVALLO_POLLING_S = 2.0
+# A riposo è quasi tutto il traffico in uscita dell'app: circa 0,8 GB al mese (ADR 0047).
+INTERVALLO_POLLING_S = 5.0
 # Quanto aspetta, alla cancellazione, il ritorno in coda del `Job` in corso: lo spegnimento
 # non si blocca su un database lento.
 TIMEOUT_RIACCODAMENTO_S = 5.0

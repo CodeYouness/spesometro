@@ -3,10 +3,10 @@
 Sempre ricodificata (anche se già nei limiti): prima l'orientamento EXIF, poi nessun metadato
 viene riportato in uscita. Nessun legame con upload o provider (lo fa il ticket 08).
 
-Memoria (ADR 0044): fino a `PIXEL_PER_INTERO` ogni immagine si decodifica per intero. Oltre, un
-JPEG si decodifica già ridotto (1/2, 1/4, 1/8), mai sotto la misura che serve all'uscita: il
-tetto `PIXEL_MAX` vale sul risultato, `PIXEL_MAX_DICHIARATI` su ciò che il file dichiara. Non
-possono, e sono respinti, PNG, WEBP e i JPEG scritti in più passate (i progressivi), che la
+Memoria (ADR 0044, 0047): oltre `PIXEL_DA_RIDURRE` un JPEG si decodifica già ridotto (1/2, 1/4,
+1/8), mai sotto la misura che serve all'uscita: il tetto `PIXEL_MAX` vale sul risultato,
+`PIXEL_MAX_DICHIARATI` su ciò che il file dichiara. Non possono, e oltre `PIXEL_PER_INTERO` sono
+respinti, PNG, WEBP e i JPEG scritti in più passate (i progressivi), che la
 libreria tiene interi in memoria anche quando il risultato è ridotto. Le trasparenze si
 compongono su bianco dopo la riduzione, a immagine piccola.
 """
@@ -28,8 +28,9 @@ PIXEL_MAX = 50_000_000  # JPEG, dopo la riduzione in decodifica
 # JPEG, come dichiarati. La decodifica riduce al più a 1/8 per lato: oltre (8 * LATO_MAX_PX)²,
 # circa 152 Mpx, non arriva più alla misura che serve.
 PIXEL_MAX_DICHIARATI = 150_000_000
-# Tetto di PNG, WEBP e JPEG in più passate; sopra, gli altri JPEG si riducono in decodifica.
-PIXEL_PER_INTERO = 30_000_000
+# Sopra, un JPEG in una passata si riduce in decodifica: la foto da 12 Mpx del telefono (12,19) no.
+PIXEL_DA_RIDURRE = 13_000_000
+PIXEL_PER_INTERO = 24_000_000  # tetto di PNG, WEBP e JPEG in più passate
 SOVRAPPOSIZIONE_PX = 100
 FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
@@ -110,7 +111,7 @@ def _carica(dati: bytes, *, misura_minima: tuple[int, int]) -> Image.Image:
     immagine = _apri(dati)
     massimo = PIXEL_PER_INTERO
     dichiarati = immagine.width * immagine.height
-    if dichiarati > PIXEL_PER_INTERO and _in_una_passata(immagine, dati):
+    if dichiarati > PIXEL_DA_RIDURRE and _in_una_passata(immagine, dati):
         if dichiarati > PIXEL_MAX_DICHIARATI:
             raise _troppi_pixel(PIXEL_MAX_DICHIARATI)
         massimo = PIXEL_MAX

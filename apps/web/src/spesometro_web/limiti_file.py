@@ -4,8 +4,8 @@ import asyncio
 
 MB = 1024 * 1024
 # Caricamenti che tengono i loro file in memoria nello stesso momento, scontrini e volantini
-# insieme: il processo è uno.
-CARICAMENTI_INSIEME = 2
+# insieme: il processo è uno, e ha 512 MB (ADR 0047).
+CARICAMENTI_INSIEME = 1
 
 
 def in_mb(byte: int) -> str:

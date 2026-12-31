@@ -78,6 +78,7 @@ Qui sotto gli stessi 45 file raggruppati per tema. Per un primo giro bastano 000
 |---|---|
 | [0013](0013-railway-iac.md) | Config Railway in `.railway/railway.ts`, non in `railway.json` |
 | [0034](0034-sottodominio-spesometro.md) | L'app su `spesometro.younesslijassi.com` |
+| [0047](0047-pronti-per-render-gratuito.md) | L'app pronta per Render gratuito; Railway resta finché la prova non riesce |
 | [0009](0009-ricalcolo-notturno-in-process.md) | Ricalcolo notturno nel processo, forecasting solo nei notebook |
 | [0011](0011-operativita-ridotta.md) | Operatività ridotta |
 | [0016](0016-heartbeat-del-backup.md) | Heartbeat del backup su healthchecks.io |

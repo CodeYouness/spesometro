@@ -7,3 +7,5 @@
 - Nessuna migrazione. Una foto grande da telefono chiede meno memoria di prima; una salvata come progressiva oltre i 30 Mpx, prima accettata, ora è respinta. Un volantino a immagini oltre 40 MB in tutto, prima accettato, ora è respinto: va caricato come PDF o con immagini più leggere.
 - **Rischio accettato:** se il database resta giù oltre il secondo tentativo, il `Job` torna in coda col costo già pagato, che conta nei tetti ma si ripaga; se non riesce neanche quello, aspetta i 5 minuti del lease e si ripaga senza lasciare traccia del primo costo.
 - La rasterizzazione dei PDF resta nel processo dell'app, senza un tempo massimo: va spostata fuori prima di riaprire il caricamento dei volantini agli utenti (BACKLOG). Scartati: un middleware scritto a mano per il limite di byte (FastAPI lo ha già); un tetto unico sui pixel dichiarati (respingerebbe foto da 48 Mpx che si leggono bene).
+
+**Precisazione (31/12, ADR 0047):** per stare in 512 MB i posti di caricamento passano da due a uno; un JPEG in una passata si decodifica ridotto oltre 13 Mpx e non più 30; PNG, WEBP e JPEG in più passate si respingono oltre 24 Mpx e non più 30.
