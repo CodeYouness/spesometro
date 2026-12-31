@@ -96,7 +96,7 @@ Rifiniture prima del freeze (spec `.scratch/rifiniture-freeze/spec.md`, ticket i
 | S5-14 | Riassunto in inglese in cima al README; le 14 coppie dell'F1 prodotto scritte nella sezione 5 (revisione del 29/12) | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-15 | Test di integrazione in CI: job `integration` con il Postgres usa e getta di `conftest.py` | 0,5 h | fatto (29/12): PR #60 | — |
 | S5-16 | Conto bloccabile e sessione ricontrollata: stato del conto, chiusura delle schede sul server, collegamenti MCP di 180 giorni al più, tentativi di login contati prima della verifica (migrazione 0011) | 12,5 h | in corso (29/12): PR #61, ticket 01, 02, 04, 05 fatti; indirizzo del client da `X-Real-IP` in una PR a parte; 03 e 06 da fare | — |
-| S5-18 | App pronta per Render gratuito: indirizzo da `INTESTAZIONE_INDIRIZZO`, `/vivo`, memoria, coda ogni 5 s, `render.yaml` (ADR 0047) | 4 h | in corso (31/12): ticket 01-04 fatti in questa PR; prova (05) e passaggio (06) da fare | S5-13 |
+| S5-18 | App pronta per Render gratuito: indirizzo da `INTESTAZIONE_INDIRIZZO`, `/vivo`, memoria, coda ogni 5 s, `render.yaml` (ADR 0047) | 4 h | in corso (31/12): ticket 01-04 fatti, pulizia manuale spostata nel 06; prova (05) e passaggio (06) da fare | S5-13 |
 
 ## Facoltativi
 

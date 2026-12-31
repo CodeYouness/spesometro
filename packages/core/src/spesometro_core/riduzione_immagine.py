@@ -5,10 +5,10 @@ viene riportato in uscita. Nessun legame con upload o provider (lo fa il ticket 
 
 Memoria (ADR 0044, 0047): oltre `PIXEL_DA_RIDURRE` un JPEG si decodifica già ridotto (1/2, 1/4,
 1/8), mai sotto la misura che serve all'uscita: il tetto `PIXEL_MAX` vale sul risultato,
-`PIXEL_MAX_DICHIARATI` su ciò che il file dichiara. Non possono, e oltre `PIXEL_PER_INTERO` sono
-respinti, PNG, WEBP e i JPEG scritti in più passate (i progressivi), che la
-libreria tiene interi in memoria anche quando il risultato è ridotto. Le trasparenze si
-compongono su bianco dopo la riduzione, a immagine piccola.
+`PIXEL_MAX_DICHIARATI` su ciò che il file dichiara. Non possono, e oltre `PIXEL_PER_INTERO`
+(`PIXEL_MAX_WEBP` per i WEBP) sono respinti, PNG, WEBP e i JPEG scritti in più passate (i
+progressivi), che la libreria tiene interi in memoria anche quando il risultato è ridotto. Le
+trasparenze si compongono su bianco dopo la riduzione, a immagine piccola.
 """
 
 import io
@@ -30,7 +30,8 @@ PIXEL_MAX = 50_000_000  # JPEG, dopo la riduzione in decodifica
 PIXEL_MAX_DICHIARATI = 150_000_000
 # Sopra, un JPEG in una passata si riduce in decodifica: la foto da 12 Mpx del telefono (12,19) no.
 PIXEL_DA_RIDURRE = 13_000_000
-PIXEL_PER_INTERO = 24_000_000  # tetto di PNG, WEBP e JPEG in più passate
+PIXEL_PER_INTERO = 24_000_000  # tetto di PNG e JPEG in più passate
+PIXEL_MAX_WEBP = 12_500_000  # a parità di pixel la sua decodifica chiede quasi il doppio di memoria
 SOVRAPPOSIZIONE_PX = 100
 FETTE_MAX = 8
 FORMATI_AMMESSI = frozenset({"JPEG", "PNG", "WEBP"})
@@ -109,7 +110,7 @@ def _carica(dati: bytes, *, misura_minima: tuple[int, int]) -> Image.Image:
     `misura_minima`: larghezza e altezza, viste da dritta, che la decodifica deve lasciare."""
     # Pillow, di default, non tollera i file troncati: li segnala con OSError al caricamento.
     immagine = _apri(dati)
-    massimo = PIXEL_PER_INTERO
+    massimo = PIXEL_MAX_WEBP if immagine.format == "WEBP" else PIXEL_PER_INTERO
     dichiarati = immagine.width * immagine.height
     if dichiarati > PIXEL_DA_RIDURRE and _in_una_passata(immagine, dati):
         if dichiarati > PIXEL_MAX_DICHIARATI:

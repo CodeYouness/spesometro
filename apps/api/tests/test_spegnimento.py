@@ -5,6 +5,7 @@ lo stesso, ogni suo giro fallisce senza fermarlo, e si ferma senza errori.
 """
 
 import asyncio
+import runpy
 
 from fastapi.testclient import TestClient
 from spesometro_api.main import app
@@ -52,3 +53,13 @@ def test_il_worker_parte_con_l_app_e_si_ferma_prima_della_chiusura_dell_engine(
 def test_il_worker_e_un_task_asyncio() -> None:
     with TestClient(app):
         assert isinstance(app.state.worker, asyncio.Task)
+
+
+def test_lo_spegnimento_non_aspetta_le_pagine_aperte(monkeypatch) -> None:
+    # Senza limite uvicorn aspetta i WebSocket, e il worker non rimette in coda il suo `Job`.
+    opzioni: dict[str, object] = {}
+    monkeypatch.setattr("uvicorn.run", lambda app, **altre: opzioni.update(altre))
+
+    runpy.run_module("spesometro_api", run_name="__main__")
+
+    assert opzioni["timeout_graceful_shutdown"] == 10

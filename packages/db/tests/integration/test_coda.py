@@ -378,7 +378,7 @@ async def test_l_esecuzione_superata_da_una_ripresa_dopo_il_riavvio_non_scrive(
     fabbrica: Fabbrica, utente: uuid.UUID
 ) -> None:
     # Deploy sovrapposto: il vecchio processo esegue ancora il `Job` quando il nuovo lo rimette
-    # in coda all'avvio e, passati i 90 s, lo riprende. Il `Job` è di nuovo `running`, ma con un
+    # in coda all'avvio e, passati i 180 s, lo riprende. Il `Job` è di nuovo `running`, ma con un
     # tentativo in più: l'esito del vecchio processo non deve scrivere.
     job_id = await accoda(fabbrica, user_id=utente, tipo=ESTRAZIONE, payload=None)
     vecchio = await prendi_prossimo(fabbrica, [ESTRAZIONE], adesso=ADESSO)

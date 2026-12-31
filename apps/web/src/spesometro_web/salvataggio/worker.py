@@ -20,7 +20,7 @@ pianificazione dev'essere idempotente per giorno, e così un'app spenta alle 3 r
 giro. Un errore resta nei log (solo il tipo) e la pianificazione riprova al giro dopo.
 
 Riavvii (rifiniture 04, 9/12): all'avvio del ciclo i `Job` rimasti `running` tornano `pending`
-(non prima di 90 s: durante un deploy il vecchio processo lavora ancora); col database giù il
+(non prima di 180 s: durante un deploy il vecchio processo lavora ancora); col database giù il
 ciclo parte lo stesso. Alla cancellazione il `Job` in corso torna `pending` subito, poi la
 `CancelledError` risale. `priorita`: l'ordine dei tipi in coda, deciso da `crea_worker`.
 

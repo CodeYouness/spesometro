@@ -16,6 +16,7 @@ from spesometro_core.riduzione_immagine import (
     PESO_MAX_BYTE,
     PIXEL_MAX,
     PIXEL_MAX_DICHIARATI,
+    PIXEL_MAX_WEBP,
     PIXEL_PER_INTERO,
     ErroreImmagine,
     riduci_immagine,
@@ -324,9 +325,15 @@ def test_un_jpeg_da_48_mpx_si_riduce_in_ogni_modalita(modo: str) -> None:
 
 
 def test_un_webp_oltre_il_tetto_e_respinto() -> None:
-    webp = _codifica(Image.new("RGB", (6000, 5001)), "WEBP", method=0)
+    webp = _codifica(Image.new("RGB", (4200, 3000)), "WEBP", method=0)  # 12,6 Mpx
 
-    assert _rifiuto(webp) == f"immagine con troppi pixel (massimo {PIXEL_PER_INTERO})"
+    assert _rifiuto(webp) == f"immagine con troppi pixel (massimo {PIXEL_MAX_WEBP})"
+
+
+def test_un_webp_da_12_mpx_si_legge() -> None:
+    risultato = riduci_immagine(_codifica(Image.new("RGB", (4032, 3024)), "WEBP", method=0))
+
+    assert (risultato.larghezza, risultato.altezza) == (1540, 1155)
 
 
 def _a_quadretti(modo: str) -> Image.Image:
