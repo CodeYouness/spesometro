@@ -89,7 +89,7 @@ async def _ciclo_di_vita(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="Spesometro", lifespan=_ciclo_di_vita, max_body_size=CARICAMENTO_MASSIMO_BYTE)
 
 
-# `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
+# `/health` per Render e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
 TIMEOUT_HEALTH_S = 2.0
 
 

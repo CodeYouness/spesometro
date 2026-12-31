@@ -114,6 +114,7 @@ Piano 2027: dieci famiglie che usano l'app da sole entro il 31/3/2027, in tutta 
 | S6-3 | Entrare da soli: posta, inviti, conto e recupero password, benvenuto, misure d'uso, eliminazione, `/privacy`; migrazione unica dei conti (`entrare-da-soli`) | 34,5 h | spec e ticket pronti (29/12) | revisione, punti 1-3, 6, 7 |
 | S6-4 | Promemoria della settimana: una email il venerdì alle 18, senza modello, con disiscrizione (`promemoria-settimana`) | 14,5 h | spec e ticket pronti (29/12) | S6-3; S6-1/00a |
 | S6-5 | Tutta Italia: edizioni dei volantini per catena, volantini caricati solo da noi, Lidl scaricato da solo, copertura dichiarata, pagina «Chiedi un invito» (`tutta-italia`) | 39 h | spec e ticket pronti (29/12); ticket 10 sospeso | S6-1, S6-3; via di Youness sull'ADR 0039 |
+| S6-6 | Hosting da Railway a Render gratuito: `render.yaml`, indirizzo del client da `CF-Connecting-IP`, `/privacy`, ADR 0047 | 3 h | in corso (31/12): PR in bozza; prova su Render e passaggio del dominio da fare, si unisce solo il giorno del passaggio | conto Render e variabili di Youness |
 
 ## Seguiti
 
