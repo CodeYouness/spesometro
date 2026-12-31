@@ -28,8 +28,15 @@ services:
         value: cf-connecting-ip
       - key: CHAT_PROVIDER # il default del codice è `mistral` (ADR 0031)
         value: anthropic
-      # Chiesti una volta sola, alla creazione. Le facoltative (`.env.example`) e ogni variabile
-      # nuova si aggiungono a mano dal pannello.
+      # Tracce: regione UE, contenuti nascosti (SPEC §4). Si accendono con LANGSMITH_TRACING.
+      - key: LANGSMITH_ENDPOINT
+        value: https://eu.api.smith.langchain.com
+      - key: LANGSMITH_HIDE_INPUTS
+        value: "true"
+      - key: LANGSMITH_HIDE_OUTPUTS
+        value: "true"
+      # Chiesti una volta sola, alla creazione. Ogni variabile nuova si aggiunge a mano dal
+      # pannello.
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: MISTRAL_API_KEY
@@ -43,4 +50,18 @@ services:
       - key: DATABASE_URL
         sync: false
       - key: NICEGUI_STORAGE_SECRET
+        sync: false
+      - key: DEMO_USER_ID
+        sync: false
+      - key: MCP_INDIRIZZO
+        sync: false
+      - key: PRIVACY_TITOLARE
+        sync: false
+      - key: PRIVACY_CONTATTO
+        sync: false
+      - key: LANGSMITH_TRACING
+        sync: false
+      - key: LANGSMITH_PROJECT
+        sync: false
+      - key: LANGSMITH_API_KEY
         sync: false
