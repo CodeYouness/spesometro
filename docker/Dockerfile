@@ -26,5 +26,5 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     WEB_CONCURRENCY=1
 USER app
-# PORT arriva dall'ambiente (Railway lo inietta); 1 worker uvicorn.
+# PORT arriva dall'ambiente (Render lo inietta); 1 worker uvicorn.
 CMD ["python", "-m", "spesometro_api"]

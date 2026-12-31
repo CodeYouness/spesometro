@@ -44,13 +44,13 @@ Dettagli in `docs/adr/`.
 - **Matching: alias → trigrammi `pg_trgm` → LLM**; embedding solo se l'eval lo richiede; nessun indice HNSW. → `0010-matching-trigrammi.md`
 - **Operatività ridotta**: backup settimanale del solo schema `public`; VPS dopo la consegna; deploy automatico spento dal 18/12 per la presentazione e riattivato il 25/12: ogni merge su `main` va di nuovo in produzione; credenziali demo fuori dal README; nessuna immagine o contenuto grezzo reale nel repo pubblico (foto, PDF, cassette); le annotazioni del golden set di `eval/golden/` invece ci stanno, e per gli scontrini veri contengono catena, data, ora, totale e acquisti (precisazione del 25/11). → `0011-operativita-ridotta.md`
 - **`Provider` proprio**, niente `init_chat_model` né LiteLLM. → `0012-provider-proprio.md`
-- **Config Railway in `.railway/railway.ts`** (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
+- **Config Railway in `.railway/railway.ts`** (superata dall'ADR 0048, resta fino alla disdetta) (IaC), non in `railway.json` (deprecato, fine supporto 1/12/2026); variabili `unmanaged`; modifiche con `railway config plan` / `apply`. → `0013-railway-iac.md`
 - **Nessuna licenza sul repo** fino alla presentazione. → `0025-nessuna-licenza.md`
 - **Matching con Claude Haiku 5.5 a effort `xhigh`** (`TEXT_PROVIDER=anthropic` di default; Mistral selezionabile). → `0027-matching-con-haiku.md`
-- **Chat con tool in sola lettura e RAG su `mistral-embed`**; in produzione Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic` su Railway; default del codice `mistral`). → `0031-chat-mistral-tool-sola-lettura.md`
+- **Chat con tool in sola lettura e RAG su `mistral-embed`**; in produzione Claude Haiku 5.5 dall'8/12 (`CHAT_PROVIDER=anthropic` in produzione; default del codice `mistral`). → `0031-chat-mistral-tool-sola-lettura.md`
 - **Account demo con storico sintetico** da `python -m spesometro_db.demo <uuid>`, solo se coincide con `DEMO_USER_ID`; date relative al seed, nessun dato reale. → `0028-account-demo-sintetico.md`
 - **Interfaccia «Scaffale»** descritta in `DESIGN.md` (cartellino, scontrino, registro; nero/tratteggio = macchina, blu = persona, giallo solo su «conviene»); font nel repo, mai da Google; niente testo sotto 11 px. → `0032-interfaccia-scaffale.md`
-- **App su `spesometro.younesslijassi.com`** (dominio personalizzato Railway, dichiarato in `.railway/railway.ts`; il dominio `*.up.railway.app` resta attivo; nessun proxy Cloudflare). → `0034-sottodominio-spesometro.md`
+- **App su `spesometro.younesslijassi.com`** (dominio aggiunto nella console di Render, che ha Cloudflare davanti: ADR 0048). → `0034-sottodominio-spesometro.md`
 - **Eval senza RAGAS**: scorer deterministici a tolleranza numerica, cifre errate separate tra righe allineate e non, intervalli (bootstrap, Wilson, 20 semi), baseline «mai finito» per il magazzino. → `0035-eval-senza-ragas-scorer-a-tolleranza.md`
 - **Riuso della lettura dei volantini tra account**: alla conferma, stesso `sha256` letto per intero da un altro account con stessa catena e date → copia delle offerte (contenuto, mai abbinamento né embedding), nessun `Job` di pagina, conferma `SENZA_QUOTA`; tra utenti leggono solo `volantino_da_riusare` e il catalogo comune (ADR 0039). → `0036-riuso-della-lettura-dei-volantini.md`
 - **Connettore MCP** su `/mcp`, acceso solo con `MCP_INDIRIZZO`: OAuth proprio, `user_id` solo dal token, letture più la bozza di uno scontrino. → `0038-connettore-mcp.md`
@@ -61,7 +61,8 @@ Dettagli in `docs/adr/`.
 - **Indice dei prezzi personale** (`/prezzi`): stesso prodotto nella stessa catena, 8 settimane contro 8, letto dalle righe di scontrino e non da `price_observation`; percentuale solo sopra le soglie. → `0043-indice-dei-prezzi-personale.md`
 - **Limiti dei caricamenti sul server, e salvataggio della coda**: 40 MB per richiesta (`FastAPI(max_body_size=...)`), 401 senza sessione, un caricamento in memoria per processo, JPEG oltre 13 Mpx decodificati già ridotti (PNG e progressivi respinti oltre 24, WEBP oltre 12,5; ADR 0047); dopo una chiamata pagata le scritture della coda hanno un secondo tentativo, la chiamata mai; fine pagina e `matching_volantino` in una transazione. → `0044-limiti-dei-caricamenti.md`
 - **Scontrino in due tocchi**: manifest e icone senza service worker, «Foto» apre la fotocamera da ogni pagina, foto ridotta nel telefono; l'uploader nascosto si nasconde solo col CSS (con `set_visibility(False)` l'invio dà 403); dopo un aggiornamento di NiceGUI si lancia `node scripts/prova_foto.js`. → `0045-scontrino-in-due-tocchi.md`
-- **App pronta per Render gratuito, ancora su Railway**: `INTESTAZIONE_INDIRIZZO`, `/vivo`, coda ogni 5 s, `render.yaml`; si passa solo dopo la prova e col via di Youness, mai due copie sul database vero. → `0047-pronti-per-render-gratuito.md`
+- **Codice adatto a Render gratuito**: `INTESTAZIONE_INDIRIZZO`, `/vivo`, coda ogni 5 s, `render.yaml`. → `0047-pronti-per-render-gratuito.md`
+- **Hosting su Render, piano gratuito** (`render.yaml`, Francoforte, 512 MB e 0,1 CPU), tenuto sveglio da UptimeRobot su `/health`; mai due copie sullo stesso database. Sostituisce 0013 e la parte Railway di 0034. → `0048-hosting-su-render.md`
 - **Regola decisionale:** decisione irreversibile = 30 minuti max; tutto il resto = default più semplice + ADR di 3 righe.
 
 ## Convenzioni
@@ -83,7 +84,7 @@ Dettagli in `docs/adr/`.
 ## Deploy
 
 - Le migrazioni non partono col deploy: si applicano a mano prima del merge, con l'ok di Youness (`uv run --env-file .env alembic -c packages/db/alembic.ini upgrade head`). `upgrade` non stampa nulla quando riesce: una migrazione è applicata solo se `uv run --env-file .env alembic -c packages/db/alembic.ini current` risponde `NNNN (head)`. Prima della migrazione, un run riuscito del workflow `Backup`.
-- Le PR pronte si uniscono insieme, in un solo deploy, con l'ok di Youness e mai mentre un'altra sessione sta verificando in produzione: un deploy interrompe le estrazioni in corso. Anche una PR di soli documenti è un deploy.
+- Le PR pronte si uniscono insieme, in un solo deploy, con l'ok di Youness e mai mentre un'altra sessione sta verificando in produzione: un deploy interrompe le estrazioni in corso. Una PR di soli documenti non lo è (`buildFilter` in `render.yaml`).
 - Dopo il deploy: `/health` e la verifica a mano dell'ultimo ticket.
 - Dopo un cambio di modello, effort o dimensione dei blocchi si misura il tempo di una chiamata vera contro il timeout (ADR 0027, precisazione del 25/12).
 
@@ -104,7 +105,7 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 ## Git e GitHub
 
 - Titolo della commit entro 72 caratteri, con il ticket tra parentesi in fondo; il dettaglio va nel corpo.
-- `main` è protetto: ci si arriva solo da PR con i check `test` e `docker` verdi. Ogni merge su `main` va in produzione.
+- `main` è protetto: ci si arriva solo da PR con i check `test` e `docker` verdi. Ogni merge su `main` che cambia il codice va in produzione.
 - Una PR per gruppo di ticket, aperta in draft appena c'è il primo commit: mai un branch da migliaia di righe senza PR.
 
 ## MCP (`.mcp.json`)

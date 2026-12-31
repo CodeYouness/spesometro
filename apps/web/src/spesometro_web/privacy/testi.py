@@ -121,10 +121,10 @@ SUB_PROCESSOR = (
         "https://supabase.com/legal/dpa",
     ),
     SubProcessor(
-        "Railway",
+        "Render",
         "Hosting dell'app",
-        "UE (Amsterdam) / USA",
-        "https://railway.com/legal/dpa",
+        "UE (Francoforte) / USA",
+        "https://render.com/dpa",
     ),
     SubProcessor(
         "Anthropic",

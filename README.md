@@ -8,7 +8,7 @@
 >
 > - **The model reads, the code decides.** A vision model extracts receipts and flyer pages as schema-validated JSON, and a text model matches receipt lines to products. Reference prices, stock levels, the "good deal" verdict and the choice of store are pure, tested functions in [`packages/core`](packages/core/src/spesometro_core/), with no model call.
 > - **Human approval.** The list is a fixed [LangGraph workflow](apps/web/src/spesometro_web/lista/grafo.py) that stops at an `interrupt()`, checkpoints to Postgres and survives a deploy. It is a workflow with approval, not an autonomous agent.
-> - **One process, one database.** NiceGUI mounted on FastAPI, an asyncio worker and a job queue in Postgres (`FOR UPDATE SKIP LOCKED`, leases, retries, cost recorded per job), `pg_trgm` for fuzzy matching, pgvector for search in the flyers, Alembic migrations, Docker image deployed on Railway (EU).
+> - **One process, one database.** NiceGUI mounted on FastAPI, an asyncio worker and a job queue in Postgres (`FOR UPDATE SKIP LOCKED`, leases, retries, cost recorded per job), `pg_trgm` for fuzzy matching, pgvector for search in the flyers, Alembic migrations, Docker image deployed on Render (EU).
 > - **Evaluation that states its limits.** Product matching was measured with repeated runs, because a single run looked like 85% F1 while six runs gave 72% ± 14. Raising the model's reasoning effort gave 86% ± 3.5 at about twice the cost, and the configuration was chosen for its stability. The golden set is small: 10 receipts of one household, 78 lines, and the F1 is pairwise over 14 same-product pairs, so a single pair moves it by three to six points. Stock, verdict and basket are measured on simulated households. Details in [section 5](#5-valutazione) and in the [final report](eval/reports/report-finale-2026-12-09.md).
 > - **Tests.** About 2,200 unit tests run offline on recorded cassettes, and about 840 integration tests run against a throwaway Postgres; both run in [CI](.github/workflows/ci.yml).
 > - **How it was written.** Final project of Boolean's AI Engineering master (December 2026), written with an AI coding assistant (Claude Code) from a written spec, with one short decision record per choice ([docs/adr/](docs/adr/README.md)). The method is in [docs/ai-workflow.md](docs/ai-workflow.md).
@@ -62,7 +62,7 @@ Le immagini vengono dal server di sviluppo con lo storico sintetico (`scripts/de
 ```mermaid
 flowchart LR
     U[Browser] -->|NiceGUI, login lato server| A
-    subgraph R[Railway EU: 1 servizio, 1 replica, 1 worker uvicorn]
+    subgraph R[Render EU: 1 servizio, 1 replica, 1 worker uvicorn]
         A[FastAPI + NiceGUI<br/>pagine e /health]
         W[Worker asyncio<br/>coda Job in Postgres]
         N[Ricalcolo notturno<br/>magazzino e prezzi]
@@ -79,7 +79,7 @@ flowchart LR
     GH[GitHub Actions] -->|backup settimanale cifrato| R2[(Cloudflare R2)]
 ```
 
-Un solo processo Python fa tutto: pagine web, API, worker della coda e ricalcolo notturno, avviati nel `lifespan` di FastAPI. La coda dei lavori è una tabella `job` in Postgres (`FOR UPDATE SKIP LOCKED`, lease con scadenza, priorità per tipo, ripresa dei lavori orfani all'avvio). Gira **una replica con un worker uvicorn**: NiceGUI 4 non accetta più worker e Railway non ha sessioni sticky ([ADR 0003](docs/adr/0003-nicegui-4.md)). Tutte le connessioni al database passano dal session pooler di Supabase sulla porta 5432 ([ADR 0001](docs/adr/0001-pooler-5432.md)).
+Un solo processo Python fa tutto: pagine web, API, worker della coda e ricalcolo notturno, avviati nel `lifespan` di FastAPI. La coda dei lavori è una tabella `job` in Postgres (`FOR UPDATE SKIP LOCKED`, lease con scadenza, priorità per tipo, ripresa dei lavori orfani all'avvio). Gira **una replica con un worker uvicorn**: NiceGUI 4 non accetta più worker e Render non ha sessioni sticky ([ADR 0003](docs/adr/0003-nicegui-4.md)). Tutte le connessioni al database passano dal session pooler di Supabase sulla porta 5432 ([ADR 0001](docs/adr/0001-pooler-5432.md)).
 
 Le regole del dominio (magazzino a livelli, prezzo di riferimento, verdetto, quantità in lista, soglia di viaggio, guardrail) sono funzioni pure in `packages/core`, senza dipendenze da web né database, e sono testate a parte.
 
@@ -93,10 +93,10 @@ docker          Dockerfile multi-stage dell'immagine di produzione
 scripts         backup cifrato su R2, strumenti per lo sviluppo della UI
 plugin          plugin per Claude Code e Cowork: server MCP e skill «spesa della settimana»
 docs            ADR con indice, procedura della demo, ripristino del backup, workflow con l'AI, una feature d'esempio
-.railway        configurazione di Railway come codice (railway.ts)
+render.yaml     configurazione di Render come codice (.railway resta fino alla disdetta)
 ```
 
-Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.2, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Railway (Amsterdam). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
+Stack: Python 3.13, `uv` workspaces con un solo lock e versioni esatte, NiceGUI 4.2, FastAPI, SQLAlchemy 2 async con Alembic, LangGraph 1.2, Supabase (Postgres, pgvector, Auth, Storage, regione Francoforte), Render (Francoforte). Il glossario dei termini usati nel codice è in [GLOSSARY.md](GLOSSARY.md); l'interfaccia «Scaffale» è descritta in [DESIGN.md](DESIGN.md).
 
 ### Scelte tecniche meno scontate
 
@@ -198,7 +198,7 @@ Magazzino, verdetto e carrello sono misurati su **famiglie simulate** con consum
 - **Cosa va negli USA:** con la configurazione di produzione ad Anthropic (USA, clausole contrattuali standard) vanno le immagini di scontrini e volantini, le righe da abbinare nel matching ([ADR 0027](docs/adr/0027-matching-con-haiku.md)) e le domande della chat con i risultati dei tool ([ADR 0031](docs/adr/0031-chat-mistral-tool-sola-lettura.md)). Il ritaglio manuale non è stato realizzato: se la foto comprende la zona del pagamento, arriva anche quella. Con `VISION_PROVIDER`, `TEXT_PROVIDER` e `CHAT_PROVIDER` a `mistral` tutto resta in UE, con risultati peggiori nei confronti equi dell'eval (matching e chat; per la vision il confronto non è equo).
 - **Conservazione:** l'originale caricato vive al massimo 7 giorni ed è eliminato alla conferma; restano i dati strutturati e l'estrazione grezza redatta. Su richiesta (`/privacy`), la cancellazione dell'account comprende dati e file.
 - **Tracce:** LangSmith nella regione EU, con input e output nascosti.
-- **Pagina `/privacy`** pubblica: titolare, finalità, conservazione, diritti e fornitori con i link ai DPA (Supabase, Railway, Anthropic, Mistral, OpenRouter solo per l'eval, LangSmith, Cloudflare R2).
+- **Pagina `/privacy`** pubblica: titolare, finalità, conservazione, diritti e fornitori con i link ai DPA (Supabase, Render, Anthropic, Mistral, OpenRouter solo per l'eval, LangSmith, Cloudflare R2).
 - **Repo pubblico:** niente foto di scontrini, immagini di volantini né cassette registrate su dati reali; le cassette dei test usano immagini sintetiche. Stanno invece nel repo, per scelta ([ADR 0011](docs/adr/0011-operativita-ridotta.md), precisazione del 25/11), le **annotazioni** del golden set in `eval/golden/`: per gli scontrini veri contengono catena, data, ora, totale e righe acquistate. Le chiavi sono solo in variabili d'ambiente, con gitleaks e la push protection di GitHub.
 
 ## 7. Costi, deploy, backup
@@ -223,14 +223,14 @@ Uno scontrino costa quindi circa mezzo centesimo dalla foto al magazzino. Il mat
 |---|---|---|
 | Anthropic, al mese | 1–2 $ | 14,15 $ dal 10/11 al 9/12 per tutta l'organizzazione, sviluppo ed eval compresi; tolti gli 8,43 $ dei confronti del 5/12 restano circa 5,70 $ (console, 9/12) |
 | Mistral, al mese | 1–2 $ | 0,25 € dall'1/12 al 9/12, 640 richieste (console, 9/12) |
-| Railway Hobby, 1 servizio sempre acceso, al mese | 5–8 € | consumo 0,80 $, fattura 1,10 $ dall'8/11 all'8/12 (console, 9/12) |
+| Railway Hobby, 1 servizio sempre acceso, al mese (fino al passaggio a Render, piano gratuito, ADR 0048) | 5–8 € | 6,10 $ con l'IVA; la fattura dell'8/12 era di 1,10 $ solo per un credito di 5 $ |
 | Supabase Free, LangSmith Developer, GitHub Actions, Cloudflare R2 | 0 | 0 (piani gratuiti) |
 | Un giro di `make eval` | < 1 $ | 0,13 $ l'8/12, 0,17 $ il 9/12 (report finali) |
 | Giri ripetuti per confrontare i modelli | — | 8,43 $ il 5/12 (Opus 5,74, Sonnet 2,39, Haiku 0,18, Mistral 0,11, su credito promozionale), 2,40 $ spesi davvero su OpenRouter il 6/12 (lo script ne stimava 1,30: alcuni fornitori non contano le immagini) |
 
 ### Deploy
 
-L'immagine Docker multi-stage costruita con `uv` va su Railway (Amsterdam) a ogni merge su `main`, che è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, test di integrazione su un Postgres usa e getta, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/health`, dominio) sta in [.railway/railway.ts](.railway/railway.ts) ([ADR 0013](docs/adr/0013-railway-iac.md)). Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy ricarica le pagine aperte e interrompe le estrazioni in corso. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
+L'immagine Docker multi-stage costruita con `uv` va su Render (Francoforte, piano gratuito) a ogni merge su `main` che cambia il codice, non i soli documenti; `main` è protetto: ci si arriva solo da pull request con la CI verde ([ci.yml](.github/workflows/ci.yml): ruff, pytest con cassette e senza rete, test di integrazione su un Postgres usa e getta, build dell'immagine). La configurazione del servizio (una replica, healthcheck su `/vivo`, che non tocca il database) sta in [render.yaml](render.yaml) ([ADR 0048](docs/adr/0048-hosting-su-render.md)); il dominio si aggiunge nella console. Le pull request pronte si uniscono insieme in un solo deploy, perché ogni deploy ricarica le pagine aperte e interrompe le estrazioni in corso. Il deploy automatico è stato spento dal 18 al 25/12, attorno alla presentazione ([ADR 0011](docs/adr/0011-operativita-ridotta.md)). UptimeRobot controlla `/health`, che prova anche il database, e così tiene sveglio il servizio gratuito. Una sentinella ([sentinella.yml](.github/workflows/sentinella.yml)) cerca ogni mezz'ora ciò che `/health` non vede, come i lavori falliti o fermi in coda, e avvia Claude, che cerca la causa e prepara una PR in bozza ([ADR 0040](docs/adr/0040-sentinella-che-avvia-claude.md)).
 
 ### Backup e ripristino
 
@@ -250,7 +250,7 @@ Ogni settimana un workflow di GitHub Actions ([backup.yml](.github/workflows/bac
 | Ritaglio manuale della foto (§3.1) | no: l'immagine intera, ridotta, va al provider ([ADR 0007](docs/adr/0007-minimizzazione.md)) |
 | Test Playwright sulle pagine critiche (§7, rischio 13) | no: test delle pagine col plugin `user` di NiceGUI, senza browser |
 | CI con mypy e test di integrazione (§8) | in parte: la CI esegue ruff, i test unitari con cassette, i test di integrazione su un Postgres usa e getta (dal 29/12) e la build dell'immagine; mypy no |
-| Immagine su GHCR (§8) | no: Railway costruisce dal Dockerfile |
+| Immagine su GHCR (§8) | no: Render costruisce dal Dockerfile |
 | `apps/worker` e `apps/bot` separati (§7) | no: coda e ricalcolo notturno vivono in `apps/web`, nello stesso processo; il bot non è stato fatto |
 | LangChain (§7) | no: solo LangGraph e LangSmith; i modelli passano dal `Provider` proprio ([ADR 0012](docs/adr/0012-provider-proprio.md)) |
 

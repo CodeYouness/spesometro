@@ -96,7 +96,7 @@ async def vivo() -> JSONResponse:
     return JSONResponse({"status": "vivo"})
 
 
-# `/health` per Railway e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
+# `/health` per la sentinella e UptimeRobot (guardrail S4): prova il database, entro 2 secondi.
 TIMEOUT_HEALTH_S = 2.0
 
 
